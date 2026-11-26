@@ -5,8 +5,10 @@ import (
 	"blog-server/domain/do"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +144,78 @@ func TestWeatherProviderHonorsCancellation(t *testing.T) {
 	cancel()
 	if _, err := r.LocateIP(ctx, "8.8.8.8"); err == nil {
 		t.Fatal("cancelled upstream accepted")
+	}
+}
+
+func TestWeatherProviderFailureClassificationDoesNotRetainSensitiveDetails(t *testing.T) {
+	secretURL := "https://ipwho.is/8.8.8.8?token=upstream-secret"
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct{ name, reason string }{
+		{"timeout", consts.WeatherFailureTimeout},
+		{"network", consts.WeatherFailureNetwork},
+		{"canceled", consts.WeatherFailureCanceled},
+		{"rate_limit", consts.WeatherFailureHTTP429},
+		{"server_error", consts.WeatherFailureHTTP5xx},
+		{"other_status", consts.WeatherFailureHTTPStatus},
+		{"redirect", consts.WeatherFailureRedirect},
+		{"content_type", consts.WeatherFailureContentType},
+		{"json", consts.WeatherFailureJSON},
+		{"schema", consts.WeatherFailureSchema},
+		{"stale_time", consts.WeatherFailureStaleTime},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewWeatherHTTPRepo()
+			r.now = func() time.Time { return now }
+			r.client.Transport = weatherRoundTrip(func(request *http.Request) (*http.Response, error) {
+				fixture := weatherFixture(now)
+				body, _ := json.Marshal(fixture)
+				response := weatherHTTPResponse(string(body))
+				switch tt.name {
+				case "timeout":
+					return nil, &url.Error{Op: "Get", URL: secretURL, Err: context.DeadlineExceeded}
+				case "network":
+					return nil, &url.Error{Op: "Get", URL: secretURL, Err: errors.New("upstream-secret")}
+				case "canceled":
+					return nil, &url.Error{Op: "Get", URL: secretURL, Err: context.Canceled}
+				case "rate_limit":
+					response.StatusCode = 429
+				case "server_error":
+					response.StatusCode = 503
+				case "other_status":
+					response.StatusCode = 403
+				case "redirect":
+					response.StatusCode = 302
+					response.Header.Set("Location", secretURL)
+				case "content_type":
+					response.Header.Set("Content-Type", "text/plain; upstream-secret")
+				case "json":
+					response.Body = io.NopCloser(strings.NewReader("upstream-secret " + secretURL))
+				case "schema":
+					response.Body = io.NopCloser(strings.NewReader(`{"success":true,"city":"upstream-secret"}`))
+				case "stale_time":
+					fixture["current"].(map[string]any)["time"] = now.Add(-3 * time.Hour).Unix()
+					body, _ = json.Marshal(fixture)
+					response.Body = io.NopCloser(strings.NewReader(string(body)))
+				}
+				return response, nil
+			})
+			var err error
+			if tt.name == "stale_time" {
+				_, err = r.Current(context.Background(), do.WeatherLocationDO{Latitude: 22, Longitude: 108})
+			} else {
+				_, err = r.LocateIP(context.Background(), "8.8.8.8")
+			}
+			var failure interface{ WeatherFailureReason() string }
+			if !errors.As(err, &failure) || failure.WeatherFailureReason() != tt.reason || !errors.Is(err, errWeatherProvider) {
+				t.Fatalf("未保留安全分类：%v", err)
+			}
+			for current := err; current != nil; current = errors.Unwrap(current) {
+				for _, sensitive := range []string{"https://", "8.8.8.8", "token", "upstream-secret"} {
+					if strings.Contains(current.Error(), sensitive) {
+						t.Fatalf("错误链泄露上游细节：%v", current)
+					}
+				}
+			}
+		})
 	}
 }

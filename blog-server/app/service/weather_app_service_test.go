@@ -5,29 +5,42 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainservice "blog-server/domain/service"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 type weatherProviderFake struct {
-	locates  atomic.Int32
-	currents atomic.Int32
-	start    chan struct{}
-	release  chan struct{}
-	fail     bool
+	locates                   atomic.Int32
+	currents                  atomic.Int32
+	start                     chan struct{}
+	release                   chan struct{}
+	fail                      bool
+	locateDelay, currentDelay time.Duration
 }
 
-func (p *weatherProviderFake) LocateIP(context.Context, string) (do.WeatherLocationDO, error) {
+func (p *weatherProviderFake) LocateIP(ctx context.Context, _ string) (do.WeatherLocationDO, error) {
 	p.locates.Add(1)
+	if err := weatherProviderDelay(ctx, p.locateDelay); err != nil {
+		return do.WeatherLocationDO{}, err
+	}
 	return do.WeatherLocationDO{City: "City", Country: "Country", Latitude: 1, Longitude: 2}, nil
 }
 func (p *weatherProviderFake) Current(ctx context.Context, _ do.WeatherLocationDO) (do.WeatherDO, error) {
 	p.currents.Add(1)
+	if err := weatherProviderDelay(ctx, p.currentDelay); err != nil {
+		return do.WeatherDO{}, err
+	}
 	if p.start != nil {
 		select {
 		case p.start <- struct{}{}:
@@ -45,6 +58,88 @@ func (p *weatherProviderFake) Current(ctx context.Context, _ do.WeatherLocationD
 		return do.WeatherDO{}, errors.New("upstream")
 	}
 	return do.WeatherDO{Temperature: 20, Minimum: 15, Maximum: 25, Code: 0, UpdatedAt: time.Now()}, nil
+}
+
+func weatherProviderDelay(ctx context.Context, delay time.Duration) error {
+	if delay == 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// 两次各 1.6 秒均未超旧单次 1.8 秒预算，旧总预算却在第二步中途取消。
+func TestWeatherAutomaticSlowChainHasEnoughTotalBudget(t *testing.T) {
+	p := &weatherProviderFake{locateDelay: 1600 * time.Millisecond, currentDelay: 1600 * time.Millisecond}
+	s := NewWeatherAppService(domainservice.NewWeatherDomainService(), p)
+	selection, err := s.domain.Select("", "8.8.8.8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldContext, oldCancel := context.WithTimeout(context.Background(), 2800*time.Millisecond)
+	oldResult := s.loadValue(oldContext, selection)
+	oldCancel()
+	if oldResult.Reason != consts.WeatherDataUnavailable || oldResult.Location == nil || oldResult.Weather != nil {
+		t.Fatalf("旧预算未复现定位后天气超时：%+v", oldResult)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), consts.WeatherRequestTimeout)
+	defer cancel()
+	result, err := s.Current(ctx, WeatherCurrentCommand{ClientIP: "8.8.8.8"})
+	if err != nil || result.Status != consts.WeatherReady || result.Location.Source != consts.WeatherSourceIP || result.Weather.Temperature != 20 {
+		t.Fatalf("慢请求链未恢复：%+v %v", result, err)
+	}
+	if p.locates.Load() != 2 || p.currents.Load() != 2 {
+		t.Fatal("自动模式未串行完成定位和天气查询")
+	}
+}
+
+type weatherClassifiedFailure struct {
+	reason string
+	cause  error
+}
+
+func (e weatherClassifiedFailure) Error() string                { return e.cause.Error() }
+func (e weatherClassifiedFailure) Unwrap() error                { return e.cause }
+func (e weatherClassifiedFailure) WeatherFailureReason() string { return e.reason }
+
+func TestWeatherFailureLogsKeepOnlyControlledStageAndReason(t *testing.T) {
+	secret := "upstream-secret https://ipwho.is/8.8.8.8?token=private-body"
+	for _, tt := range []struct {
+		name   string
+		err    error
+		reason string
+	}{
+		{"classified", weatherClassifiedFailure{consts.WeatherFailureHTTP429, errors.New(secret)}, consts.WeatherFailureHTTP429},
+		{"wrapped", fmt.Errorf("%s: %w", secret, weatherClassifiedFailure{consts.WeatherFailureSchema, errors.New(secret)}), consts.WeatherFailureSchema},
+		{"unsafe_classification", weatherClassifiedFailure{secret, errors.New(secret)}, consts.WeatherFailureUnknown},
+		{"raw_error", errors.New(secret), consts.WeatherFailureUnknown},
+		{"deadline", fmt.Errorf("%s: %w", secret, context.DeadlineExceeded), consts.WeatherFailureTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			core := zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&output), zap.WarnLevel)
+			zap.New(core).Warn("[APP] 天气上游暂时不可用", weatherFailureFields(consts.WeatherStageCurrent, tt.err)...)
+			for _, sensitive := range []string{"upstream-secret", "https://", "8.8.8.8", "token", "private-body"} {
+				if strings.Contains(output.String(), sensitive) {
+					t.Fatalf("日志泄露上游细节：%s", output.String())
+				}
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(output.Bytes(), &entry); err != nil {
+				t.Fatal(err)
+			}
+			if entry["stage"] != consts.WeatherStageCurrent || entry["reason"] != tt.reason {
+				t.Fatalf("日志缺少可诊断分类：%v", entry)
+			}
+		})
+	}
 }
 
 func TestWeatherCachePrivateSkipAndResponseIsolation(t *testing.T) {

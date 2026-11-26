@@ -1,5 +1,8 @@
 export const weatherMessages = {
   '天气已更新': { en: 'Weather updated', ja: '天気を更新しました', vi: 'Đã cập nhật thời tiết' },
+  '天气加载失败，请稍后重试。': { en: 'Weather could not be loaded. Please try again later.', ja: '天気を読み込めませんでした。後でお試しください。', vi: 'Chưa tải được thời tiết. Vui lòng thử lại sau.' },
+  '天气请求暂忙，请稍后重试。': { en: 'Weather requests are busy. Please try again later.', ja: '天気の取得が混み合っています。後でお試しください。', vi: 'Yêu cầu thời tiết đang bận. Vui lòng thử lại sau.' },
+  '稍后会自动重试。': { en: 'We will try again automatically shortly.', ja: 'しばらくすると自動で再試行します。', vi: 'Sẽ tự động thử lại sau ít phút.' },
   "此刻天气": {
     "en": "Weather now",
     "ja": "いまの天気",

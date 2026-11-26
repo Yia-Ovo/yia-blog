@@ -77,7 +77,7 @@ export default function HomeView() {
               <div className="article-meta"><span className="category-tag">{categoryName(article.category_id)}</span>{article.is_top === 1 && <span className="pin-label">{t('置顶')}</span>}<span>{formatDate(article.publish_at || article.created_at || article.create_at)}</span></div>
               <h3><Link to={`/articles/${article.id}`}>{article.title}</Link></h3>
               <p>{article.summary || t('打开文章，看看这次记录了什么。')}</p>
-              <div className="article-bottom"><span>{article.author?.name || t('作者')}</span><Link className="read-link" to={`/articles/${article.id}`}>{t('阅读全文')} <UiIcon name="arrow" size={16} /></Link></div>
+              <div className="article-bottom"><span>{article.author?.name || t('作者')}</span><Link className="read-link" to={`/articles/${article.id}`} aria-label={t('阅读全文：{title}', { title: article.title })}>{t('阅读全文')} <UiIcon name="arrow" size={16} /></Link></div>
             </div>
             <Link to={`/articles/${article.id}`} className={`article-thumb thumb-${index % 3}`} tabIndex={-1} aria-hidden="true">
               {safeImageURL(article.cover) ? <img src={safeImageURL(article.cover)} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <><span className="thumb-grid" /><UiIcon name={index % 2 === 0 ? 'code' : 'book'} size={40} /><small>YIA / NOTES</small></>}

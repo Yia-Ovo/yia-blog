@@ -154,6 +154,11 @@ export const publicMessages = {
     "ja": "続きを読む",
     "vi": "Đọc tiếp"
   },
+  "阅读全文：{title}": {
+    "en": "Read more: {title}",
+    "ja": "続きを読む：{title}",
+    "vi": "Đọc tiếp: {title}"
+  },
   "你好，我是 Yia": {
     "en": "Hi, I’m Yia",
     "ja": "こんにちは、Yia です",

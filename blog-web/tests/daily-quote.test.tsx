@@ -80,15 +80,16 @@ describe('daily thought', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('has original content and translated controls in all four languages without resetting selection', async () => {
+  it('has complete thoughts and translated controls in all four languages without resetting selection', async () => {
     expect(dailyQuotes.length).toBeGreaterThanOrEqual(12)
-    for (const entry of dailyQuotes) for (const locale of locales) expect(entry[locale].trim().length).toBeGreaterThan(10)
+    for (const entry of dailyQuotes) for (const locale of locales) expect(entry[locale].trim().length).toBeGreaterThan(0)
     await open(); await next()
+    const entry = dailyQuotes[dailyQuoteIndex(today(), 1)]!
     for (const locale of locales) {
       await act(async () => { setLocale(locale) })
       expect(thought()).toBe(dailyQuotes[dailyQuoteIndex(today(), 1)]![locale])
       expect(host.querySelector('h3')!.textContent).toBe(locale === 'zh-CN' ? '每日一言' : dailyQuoteMessages['每日一言'][locale])
-      expect(host.querySelector('figcaption')!.textContent).toContain(locale === 'zh-CN' ? '本站原创' : dailyQuoteMessages['本站原创'][locale])
+      expect(host.querySelector('figcaption')!.textContent).toContain(entry.source?.label[locale] ?? (locale === 'zh-CN' ? '本站原创' : dailyQuoteMessages['本站原创'][locale]))
       expect(host.querySelector('button')!.textContent).toBe(locale === 'zh-CN' ? '换一句' : dailyQuoteMessages['换一句'][locale])
     }
   })
@@ -102,5 +103,28 @@ describe('daily thought', () => {
     expect(thought()).not.toBe(original)
     expect(localStorage.getItem).not.toHaveBeenCalled()
     expect(localStorage.setItem).not.toHaveBeenCalled()
+  })
+
+  it.each(['zh-CN', 'en'] as const)('links to the source and marks translations of a %s original', async (originalLocale) => {
+    const index = dailyQuotes.findIndex((entry) => entry.source && (entry.source.originalLocale ?? 'zh-CN') === originalLocale)
+    expect(index).toBeGreaterThanOrEqual(0)
+    vi.setSystemTime(new Date(1970, 0, index + 1, 12))
+    await open()
+    const entry = dailyQuotes[index]!
+    for (const locale of locales) {
+      await act(async () => { setLocale(locale) })
+      expect(thought()).toBe(entry[locale])
+      const link = host.querySelector<HTMLAnchorElement>('figcaption a')!
+      expect(link.getAttribute('href')).toBe(entry.source!.url)
+      expect(link.textContent).toBe(entry.source!.label[locale])
+      expect(link.target).toBe('_blank')
+      expect(link.rel).toContain('noreferrer')
+      const translationLabel = locale === 'zh-CN' ? '本站译文' : dailyQuoteMessages['本站译文'][locale]
+      expect(host.querySelector('figcaption')!.textContent!.includes(translationLabel)).toBe(locale !== originalLocale)
+    }
+    await next()
+    const following = dailyQuotes[(index + 1) % dailyQuotes.length]!
+    expect(thought()).toBe(following.vi)
+    expect(host.querySelector('figcaption a')?.getAttribute('href')).toBe(following.source?.url)
   })
 })

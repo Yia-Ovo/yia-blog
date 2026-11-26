@@ -117,7 +117,7 @@ describe('home weather card', () => {
   it.each([
     ['location_unavailable', '暂时无法识别城市，请手动选择。'],
     ['weather_unavailable', '天气暂时不可用，可以换个城市或稍后重试。'],
-    ['busy', '天气暂时不可用，可以换个城市或稍后重试。'],
+    ['busy', '天气请求暂忙，请稍后重试。'],
   ] as const)('shows no invented temperature for %s and recovers on retry', async (reason, message) => {
     vi.mocked(fetch).mockResolvedValueOnce(reply({ status: 'unavailable', location: null, weather: null, stale: false, reason }))
     await render()
@@ -137,12 +137,45 @@ describe('home weather card', () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error('internal-upstream-secret'))
     await click(button('刷新'))
     expect(container.querySelector('.weather-temperature')).toBeNull()
-    expect(container.textContent).toContain('天气暂时不可用，可以换个城市或稍后重试。')
+    expect(container.textContent).toContain('天气加载失败，请稍后重试。')
     expect(container.textContent).not.toContain('internal-upstream-secret')
     await click(button('重试'))
     expect(requestURL(2).searchParams.get('city')).toBe('beijing')
     expect(container.querySelector('.weather-location strong')?.textContent).toBe('北京')
     expect(container.querySelector('.weather-temperature')?.textContent).toBe('27°C')
+  })
+
+  it('automatically retries a failed load after a minute, then returns to the normal refresh interval', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.mocked(fetch).mockResolvedValueOnce(reply({ status: 'unavailable', location: null, weather: null, stale: false, reason: 'weather_unavailable' }))
+    await render()
+    expect(container.textContent).toContain('稍后会自动重试。')
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('.weather-temperature')?.textContent).toBe('27°C')
+    await act(async () => { await vi.advanceTimersByTimeAsync(14 * 60_000) })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('waits until the page is visible before retrying and releases the retry timer on unmount', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    vi.mocked(fetch).mockResolvedValueOnce(reply({ status: 'unavailable', location: null, weather: null, stale: false, reason: 'busy' }))
+    await render()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000) })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    visibility.mockReturnValue('visible')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await act(async () => { root.render(null) })
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60_000); document.dispatchEvent(new Event('visibilitychange')) })
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('translates the accessible heading, city picker and refresh control in all four languages without refetching', async () => {

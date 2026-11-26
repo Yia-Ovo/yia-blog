@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import HomeView from '../src/views/HomeView'
 import { novel } from '../src/lib/novel'
+import { setLocale } from '../src/i18n'
 
 vi.mock('../src/components/WeatherCard', () => ({ default: () => null }))
 vi.mock('../src/components/DailyQuoteCard', () => ({ default: () => null }))
@@ -24,6 +25,7 @@ let queries: URLSearchParams[]
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
+  setLocale('zh-CN')
   queries = []
   vi.stubGlobal('fetch', vi.fn(async (input) => {
     const url = new URL(String(input), 'https://example.test')
@@ -50,6 +52,7 @@ afterEach(async () => {
   container.remove()
   vi.unstubAllGlobals()
   localStorage.clear()
+  setLocale('zh-CN')
 })
 
 async function open(path = '/') {
@@ -63,6 +66,27 @@ async function select(name: string) {
 }
 
 describe('home category filtering with novel chapters', () => {
+  it('distinguishes article reading links in all four languages without changing focus or refetching', async () => {
+    await open()
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('.read-link'))
+    expect(links).toHaveLength(2)
+    const fetches = vi.mocked(fetch).mock.calls.length
+    links[0]!.focus()
+    for (const [locale, action] of [['zh-CN', '阅读全文'], ['en', 'Read more'], ['ja', '続きを読む'], ['vi', 'Đọc tiếp']] as const) {
+      await act(async () => { setLocale(locale) })
+      const separator = locale === 'en' || locale === 'vi' ? ': ' : '：'
+      expect(links.map(link => link.getAttribute('aria-label'))).toEqual([
+        `${action}${separator}Go 接口学习笔记`,
+        `${action}${separator}小说创作随笔`,
+      ])
+      expect(links.map(link => link.textContent?.trim())).toEqual([action, action])
+      expect(links.map(link => link.getAttribute('href'))).toEqual(['/articles/77', '/articles/78'])
+      expect(document.activeElement).toBe(links[0])
+      expect(container.querySelector('.read-link')).toBe(links[0])
+      expect(fetch).toHaveBeenCalledTimes(fetches)
+    }
+  })
+
   it('includes registered chapters in their category and restores exclusion when returning to all articles', async () => {
     await open()
     expect(queries.at(-1)?.get('exclude_ids')?.split(',')).toContain(String(chapter.id))

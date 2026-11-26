@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -17,6 +18,31 @@ import (
 )
 
 var errWeatherProvider = errors.New("weather provider unavailable")
+
+// weatherProviderError 只保留受控原因，不包装可能带 IP、URL 或响应正文的原始错误。
+type weatherProviderError struct{ reason string }
+
+func (e weatherProviderError) Error() string                { return errWeatherProvider.Error() + ": " + e.reason }
+func (e weatherProviderError) Unwrap() error                { return errWeatherProvider }
+func (e weatherProviderError) WeatherFailureReason() string { return e.reason }
+
+func weatherTransportFailure(err error) error {
+	var failure weatherProviderError
+	if errors.As(err, &failure) {
+		return failure
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return weatherProviderError{consts.WeatherFailureTimeout}
+	}
+	if errors.Is(err, context.Canceled) {
+		return weatherProviderError{consts.WeatherFailureCanceled}
+	}
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		return weatherProviderError{consts.WeatherFailureTimeout}
+	}
+	return weatherProviderError{consts.WeatherFailureNetwork}
+}
 
 // WeatherHTTPRepo 仅访问两个固定 HTTPS 上游；不允许用户指定主机、URL、IP 或坐标。
 type WeatherHTTPRepo struct {
@@ -29,8 +55,10 @@ func NewWeatherHTTPRepo() *WeatherHTTPRepo {
 	transport.MaxConnsPerHost = consts.WeatherMaxFlights
 	transport.ResponseHeaderTimeout = consts.WeatherHTTPTimeout
 	return &WeatherHTTPRepo{
-		client: &http.Client{Timeout: consts.WeatherHTTPTimeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return errWeatherProvider }},
-		now:    time.Now,
+		client: &http.Client{Timeout: consts.WeatherHTTPTimeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return weatherProviderError{consts.WeatherFailureRedirect}
+		}},
+		now: time.Now,
 	}
 }
 
@@ -38,27 +66,36 @@ func NewWeatherHTTPRepo() *WeatherHTTPRepo {
 func (r *WeatherHTTPRepo) readJSON(ctx context.Context, endpoint string, result any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return errWeatherProvider
+		return weatherProviderError{consts.WeatherFailureNetwork}
 	}
 	request.Header.Set("Accept", "application/json")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return errWeatherProvider
+		return weatherTransportFailure(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return errWeatherProvider
+		reason := consts.WeatherFailureHTTPStatus
+		if response.StatusCode == http.StatusTooManyRequests {
+			reason = consts.WeatherFailureHTTP429
+		} else if response.StatusCode >= 500 && response.StatusCode < 600 {
+			reason = consts.WeatherFailureHTTP5xx
+		}
+		return weatherProviderError{reason}
 	}
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		return errWeatherProvider
+		return weatherProviderError{consts.WeatherFailureContentType}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, consts.WeatherMaxResponseBytes+1))
-	if err != nil || len(body) > consts.WeatherMaxResponseBytes {
-		return errWeatherProvider
+	if err != nil {
+		return weatherTransportFailure(err)
+	}
+	if len(body) > consts.WeatherMaxResponseBytes {
+		return weatherProviderError{consts.WeatherFailureBody}
 	}
 	if err := json.Unmarshal(body, result); err != nil {
-		return errWeatherProvider
+		return weatherProviderError{consts.WeatherFailureJSON}
 	}
 	return nil
 }
@@ -66,7 +103,7 @@ func (r *WeatherHTTPRepo) readJSON(ctx context.Context, endpoint string, result 
 func (r *WeatherHTTPRepo) LocateIP(ctx context.Context, ip string) (do.WeatherLocationDO, error) {
 	address, err := netip.ParseAddr(ip)
 	if err != nil || address.Zone() != "" || !address.IsGlobalUnicast() || address.IsLoopback() || address.IsPrivate() {
-		return do.WeatherLocationDO{}, errWeatherProvider
+		return do.WeatherLocationDO{}, weatherProviderError{consts.WeatherFailureSchema}
 	}
 	query := url.Values{"fields": {"success,city,region,country,latitude,longitude"}}
 	var value struct {
@@ -77,16 +114,18 @@ func (r *WeatherHTTPRepo) LocateIP(ctx context.Context, ip string) (do.WeatherLo
 		Latitude  *float64 `json:"latitude"`
 		Longitude *float64 `json:"longitude"`
 	}
-	if err := r.readJSON(ctx, "https://ipwho.is/"+url.PathEscape(address.Unmap().String())+"?"+query.Encode(), &value); err != nil ||
-		!value.Success || value.Latitude == nil || value.Longitude == nil {
-		return do.WeatherLocationDO{}, errWeatherProvider
+	if err := r.readJSON(ctx, "https://ipwho.is/"+url.PathEscape(address.Unmap().String())+"?"+query.Encode(), &value); err != nil {
+		return do.WeatherLocationDO{}, err
+	}
+	if !value.Success || value.Latitude == nil || value.Longitude == nil {
+		return do.WeatherLocationDO{}, weatherProviderError{consts.WeatherFailureSchema}
 	}
 	return do.WeatherLocationDO{City: value.City, Region: value.Region, Country: value.Country, Latitude: *value.Latitude, Longitude: *value.Longitude}, nil
 }
 
 func (r *WeatherHTTPRepo) Current(ctx context.Context, location do.WeatherLocationDO) (do.WeatherDO, error) {
 	if !weatherNumber(location.Latitude, -90, 90) || !weatherNumber(location.Longitude, -180, 180) {
-		return do.WeatherDO{}, errWeatherProvider
+		return do.WeatherDO{}, weatherProviderError{consts.WeatherFailureSchema}
 	}
 	query := url.Values{
 		"latitude":         {strconv.FormatFloat(location.Latitude, 'f', 2, 64)},
@@ -121,16 +160,20 @@ func (r *WeatherHTTPRepo) Current(ctx context.Context, location do.WeatherLocati
 		len(d.Time) != 1 || len(d.Minimum) != 1 || len(d.Maximum) != 1 || d.Minimum[0] == nil || d.Maximum[0] == nil ||
 		value.CurrentUnits["temperature_2m"] != "°C" || value.CurrentUnits["relative_humidity_2m"] != "%" ||
 		value.CurrentUnits["wind_speed_10m"] != "km/h" || value.DailyUnits["temperature_2m_min"] != "°C" || value.DailyUnits["temperature_2m_max"] != "°C" {
-		return do.WeatherDO{}, errWeatherProvider
+		return do.WeatherDO{}, weatherProviderError{consts.WeatherFailureSchema}
 	}
 	updated := time.Unix(*c.Time, 0).UTC()
 	now := r.now()
 	if !weatherNumber(*c.Temperature, -100, 70) || !weatherNumber(*c.Humidity, 0, 100) || !weatherNumber(*c.Wind, 0, 500) ||
 		!weatherNumber(*d.Minimum[0], -100, 70) || !weatherNumber(*d.Maximum[0], -100, 70) || *d.Minimum[0] > *d.Maximum[0] ||
-		(*c.IsDay != 0 && *c.IsDay != 1) || !validWeatherCode(*c.Code) ||
-		updated.Before(now.Add(-2*time.Hour)) || updated.After(now.Add(time.Hour)) ||
-		d.Time[0] > *c.Time || d.Time[0] <= *c.Time-26*60*60 {
-		return do.WeatherDO{}, errWeatherProvider
+		(*c.IsDay != 0 && *c.IsDay != 1) || !validWeatherCode(*c.Code) {
+		return do.WeatherDO{}, weatherProviderError{consts.WeatherFailureSchema}
+	}
+	if updated.Before(now.Add(-2*time.Hour)) || updated.After(now.Add(time.Hour)) {
+		return do.WeatherDO{}, weatherProviderError{consts.WeatherFailureStaleTime}
+	}
+	if d.Time[0] > *c.Time || d.Time[0] <= *c.Time-26*60*60 {
+		return do.WeatherDO{}, weatherProviderError{consts.WeatherFailureSchema}
 	}
 	return do.WeatherDO{Temperature: *c.Temperature, Code: *c.Code, IsDay: *c.IsDay == 1, Humidity: *c.Humidity, WindSpeed: *c.Wind,
 		Minimum: *d.Minimum[0], Maximum: *d.Maximum[0], UpdatedAt: updated}, nil

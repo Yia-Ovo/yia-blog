@@ -35,16 +35,19 @@ export default function DailyQuoteCard() {
     setSelection((previous) => ({ date: now, offset: localDateKey(previous.date) === localDateKey(now) ? previous.offset + 1 : 1 }))
   }
 
-  const quote = (dailyQuotes[dailyQuoteIndex(selection.date, selection.offset)] ?? dailyQuotes[0])[locale]
+  const entry = dailyQuotes[dailyQuoteIndex(selection.date, selection.offset)] ?? dailyQuotes[0]!
+  const quote = entry[locale]
   return <section className="daily-quote-card" aria-labelledby={titleID}>
     <header className="daily-quote-heading">
       <h3 id={titleID}>{t('每日一言')}</h3>
       <time dateTime={localDateKey(selection.date)}>{new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(selection.date)}</time>
     </header>
-    <figure className="daily-quote-thought">
+    <figure className="daily-quote-thought" aria-live="polite" aria-atomic="true">
       <span className="daily-quote-mark" aria-hidden="true">“</span>
-      <blockquote aria-live="polite" aria-atomic="true"><p>{quote}</p></blockquote>
-      <figcaption><span aria-hidden="true">— </span>{t('本站原创')}</figcaption>
+      <blockquote><p>{quote}</p></blockquote>
+      <figcaption><span aria-hidden="true">— </span>{entry.source
+        ? <><a href={entry.source.url} target="_blank" rel="noreferrer"><cite>{entry.source.label[locale]}</cite></a>{locale !== (entry.source.originalLocale ?? 'zh-CN') && <> · {t('本站译文')}</>}</>
+        : t('本站原创')}</figcaption>
     </figure>
     <footer className="daily-quote-footer">
       <span className="daily-quote-rule" aria-hidden="true" />

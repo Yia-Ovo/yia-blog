@@ -3,14 +3,18 @@ package service
 import (
 	"blog-server/api/dto"
 	"blog-server/common/consts"
+	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // WeatherCurrentCommand 的 ClientIP 来自 Handler 的可信代理解析，不来自客户端查询参数。
@@ -137,11 +141,13 @@ func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherS
 	} else {
 		located, err := s.provider.LocateIP(ctx, selection.IP)
 		if err != nil {
+			logger.Warn("[APP] 天气上游暂时不可用", weatherFailureFields(consts.WeatherStageLocation, err)...)
 			return weatherUnavailable(consts.WeatherLocationUnavailable)
 		}
 		var ok bool
 		location, ok = s.domain.NormalizeIPLocation(located)
 		if !ok {
+			logger.Warn("[APP] 天气上游暂时不可用", zap.String("stage", consts.WeatherStageLocation), zap.String("reason", consts.WeatherFailureSchema))
 			return weatherUnavailable(consts.WeatherLocationUnavailable)
 		}
 	}
@@ -149,6 +155,7 @@ func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherS
 	result.Location = &dto.WeatherLocationResp{City: location.City, Region: location.Region, Country: location.Country, Source: location.Source}
 	weather, err := s.provider.Current(ctx, location)
 	if err != nil {
+		logger.Warn("[APP] 天气上游暂时不可用", weatherFailureFields(consts.WeatherStageCurrent, err)...)
 		return result
 	}
 	result.Status = consts.WeatherReady
@@ -156,6 +163,26 @@ func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherS
 	result.Weather = &dto.WeatherDataResp{Temperature: weather.Temperature, Code: weather.Code, IsDay: weather.IsDay, Humidity: weather.Humidity,
 		WindSpeed: weather.WindSpeed, Minimum: weather.Minimum, Maximum: weather.Maximum, UpdatedAt: weather.UpdatedAt}
 	return result
+}
+
+// weatherFailureFields 仅记录白名单原因，不能把提供方原始错误或位置写入日志。
+func weatherFailureFields(stage string, err error) []zap.Field {
+	reason := consts.WeatherFailureUnknown
+	var classified interface{ WeatherFailureReason() string }
+	if errors.As(err, &classified) {
+		switch value := classified.WeatherFailureReason(); value {
+		case consts.WeatherFailureTimeout, consts.WeatherFailureCanceled, consts.WeatherFailureNetwork,
+			consts.WeatherFailureHTTP429, consts.WeatherFailureHTTP5xx, consts.WeatherFailureHTTPStatus,
+			consts.WeatherFailureRedirect, consts.WeatherFailureContentType, consts.WeatherFailureBody,
+			consts.WeatherFailureJSON, consts.WeatherFailureSchema, consts.WeatherFailureStaleTime:
+			reason = value
+		}
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		reason = consts.WeatherFailureTimeout
+	} else if errors.Is(err, context.Canceled) {
+		reason = consts.WeatherFailureCanceled
+	}
+	return []zap.Field{zap.String("stage", stage), zap.String("reason", reason)}
 }
 
 func weatherUnavailable(reason string) dto.WeatherCurrentResp {
