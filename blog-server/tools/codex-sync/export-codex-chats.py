@@ -77,13 +77,32 @@ def text_messages(thread, secrets=()):
             if not identity or identity in seen or len(identity) > 128:
                 continue
             seen.add(identity)
-            # app-server's stored items do not consistently expose per-message timestamps.
-            result.append({'id': identity, 'role': role, 'content': text, 'create_at': utc_time(thread['updatedAt'])})
+            # 同步水位可以变新，已记录的消息时间不能随整个聊天的更新时间刷新。
+            result.append({'id': identity, 'role': role, 'content': text, 'create_at': message_time(thread, turn, item)})
     return result
 
 
 def utc_time(seconds):
     return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def message_time(thread, turn, item):
+    """message_time 优先使用已记录的消息时间，再使用轮次时间；旧接口保持兼容。"""
+    # phase 缺失代表未知；只有明确的最终回答才优先使用轮次完成时间。
+    final_answer = item.get('type') == 'agentMessage' and item.get('phase') == 'final_answer'
+    item_fields = ('completedAtMs', 'startedAtMs') if final_answer else ('startedAtMs', 'completedAtMs')
+    turn_fields = ('completedAt', 'startedAt') if final_answer else ('startedAt', 'completedAt')
+    for source, fields, divisor in ((item, item_fields, 1000), (turn, turn_fields, 1)):
+        for field in fields:
+            value = source.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            try:
+                return utc_time(value / divisor if divisor != 1 else value)
+            except (ValueError, OverflowError, OSError):
+                continue
+    # 没有记录时间的旧快照无法还原准确时间，不按回合跨度猜测或均分时间。
+    return utc_time(thread['updatedAt'])
 
 
 class AppServer:
@@ -139,7 +158,8 @@ def roots_for(projects):
             raise ValueError('Only yia-blog / yia-project roots are allowed')
         roots[os.path.normcase(str(root))] = root.name
         # Match exact registered worktrees; never select a different project by title alone.
-        process = subprocess.run(['git', '-C', str(root), 'worktree', 'list', '--porcelain'], capture_output=True, text=True, encoding='utf-8')
+        # 捕获输出不会隐藏 Windows 控制台，后台校验目录时需同时禁止创建窗口。
+        process = subprocess.run(['git', '-C', str(root), 'worktree', 'list', '--porcelain'], capture_output=True, text=True, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if process.returncode == 0:
             for line in process.stdout.splitlines():
                 if line.startswith('worktree '):
