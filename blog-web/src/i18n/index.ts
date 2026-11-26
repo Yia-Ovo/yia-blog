@@ -1,5 +1,6 @@
 import { weatherMessages } from './weather'
 import { aiMessages } from './ai'
+import { learningMessages } from './learning'
 import { homeUpdatesMessages } from './homeUpdates'
 import { dailyQuoteMessages } from './dailyQuote'
 import { useSyncExternalStore } from 'react'
@@ -15,6 +16,7 @@ export const localeNames: Record<Locale, string> = { 'zh-CN': '中文', en: 'Eng
 export const localeStorageKey = 'yia.locale'
 export const messages: Record<string, { en: string; ja: string; vi: string }> = {
   ...aiMessages,
+  ...learningMessages,
   ...homeUpdatesMessages, ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...accountMessages, ...editorMessages, ...commonMessages,
 }
 export function isLocale(value: unknown): value is Locale {

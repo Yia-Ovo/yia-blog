@@ -4,11 +4,19 @@ import "time"
 
 // AISendReq 不接受 admin_id、角色、额度、模型和磁盘路径，这些由后端维护。
 type AISendReq struct {
-	ConversationID string `json:"conversation_id" binding:"required,max=64"`
-	RequestID      string `json:"request_id" binding:"required,max=64"`
-	Content        string `json:"content" binding:"required,max=4000"`
-	ContextMode    string `json:"context_mode" binding:"omitempty,oneof=general project"`
-	ImportID       string `json:"import_id" binding:"omitempty,max=64"`
+	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
+	RequestID      string         `json:"request_id" binding:"required,max=64"`
+	Content        string         `json:"content" binding:"max=4000"`
+	Attachments    []AIAttachment `json:"attachments" binding:"max=3,dive"`
+	ContextMode    string         `json:"context_mode" binding:"omitempty,oneof=general project"`
+	ImportID       string         `json:"import_id" binding:"omitempty,max=64"`
+}
+
+// AIAttachment 不接受服务器路径、外部 URL 或账号；格式和内容由 Domain 验证。
+type AIAttachment struct {
+	Name      string `json:"name" binding:"required,max=120"`
+	MediaType string `json:"media_type" binding:"required,oneof=image/jpeg image/png text/plain"`
+	Data      string `json:"data" binding:"required"`
 }
 
 type AIConversationReq struct {
@@ -25,12 +33,13 @@ type AISource struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 type AIMessage struct {
-	ID       string     `json:"id"`
-	Role     string     `json:"role"`
-	Content  string     `json:"content"`
-	Status   string     `json:"status"`
-	CreateAt time.Time  `json:"create_at"`
-	Sources  []AISource `json:"sources"`
+	ID          string         `json:"id"`
+	Role        string         `json:"role"`
+	Content     string         `json:"content"`
+	Status      string         `json:"status"`
+	CreateAt    time.Time      `json:"create_at"`
+	Sources     []AISource     `json:"sources"`
+	Attachments []AIAttachment `json:"attachments,omitempty"`
 }
 type AIConversation struct {
 	OriginImportID string      `json:"origin_import_id,omitempty"`

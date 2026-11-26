@@ -13,6 +13,9 @@ func AIStateToModel(s *do.AIState) model.AIStateModel {
 		cm := model.AIConversationModel{ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []model.AIMessageModel{}}
 		for _, v := range c.Messages {
 			mm := model.AIMessageModel{ID: v.ID, RequestID: v.RequestID, Role: v.Role, Content: v.Content, Status: v.Status, CreateAt: v.CreateAt, Sources: []model.AISourceModel{}}
+			for _, a := range v.Attachments {
+				mm.Attachments = append(mm.Attachments, model.AIAttachmentModel{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
+			}
 			for _, src := range v.Sources {
 				mm.Sources = append(mm.Sources, model.AISourceModel{Path: src.Path, Line: src.Line, UpdatedAt: src.UpdatedAt, Excerpt: src.Excerpt})
 			}
@@ -42,6 +45,9 @@ func AIModelToState(m model.AIStateModel) do.AIState {
 		cd := do.AIConversation{ID: c.ID, ContextMode: mode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []do.AIMessage{}}
 		for _, v := range c.Messages {
 			md := do.AIMessage{ID: v.ID, RequestID: v.RequestID, Role: v.Role, Content: v.Content, Status: v.Status, CreateAt: v.CreateAt, Sources: []do.AISource{}}
+			for _, a := range v.Attachments {
+				md.Attachments = append(md.Attachments, do.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
+			}
 			for _, src := range v.Sources {
 				md.Sources = append(md.Sources, do.AISource{Path: src.Path, Line: src.Line, UpdatedAt: src.UpdatedAt, Excerpt: src.Excerpt})
 			}
@@ -58,6 +64,9 @@ func AIConversationToDTO(c do.AIConversation, includeMessages bool) dto.AIConver
 		v.Messages = []dto.AIMessage{}
 		for _, m := range c.Messages {
 			x := dto.AIMessage{ID: m.ID, Role: m.Role, Content: m.Content, Status: m.Status, CreateAt: m.CreateAt, Sources: []dto.AISource{}}
+			for _, a := range m.Attachments {
+				x.Attachments = append(x.Attachments, dto.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
+			}
 			for _, src := range m.Sources {
 				x.Sources = append(x.Sources, dto.AISource{Path: src.Path, Line: src.Line, UpdatedAt: src.UpdatedAt, Excerpt: src.Excerpt})
 			}

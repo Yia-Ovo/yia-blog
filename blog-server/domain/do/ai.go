@@ -38,13 +38,21 @@ type AIConversation struct {
 
 // AIMessage 的 RequestID 由客户端生成以防提交响应丢失后重复扣额度。
 type AIMessage struct {
-	ID        string
-	RequestID string
-	Role      string
-	Content   string
-	Status    string
-	CreateAt  time.Time
-	Sources   []AISource
+	ID          string
+	RequestID   string
+	Role        string
+	Content     string
+	Status      string
+	CreateAt    time.Time
+	Sources     []AISource
+	Attachments []AIAttachment
+}
+
+// AIAttachment 仅属于上传者的对话；Data 为图片的 base64 或 UTF-8 文件正文，不是磁盘路径或 URL。
+type AIAttachment struct {
+	Name      string
+	MediaType string
+	Data      string
 }
 
 // AISource 标识被检索的资料版本；不向浏览器暴露磁盘绝对路径。
@@ -55,4 +63,7 @@ type AISource struct {
 	Excerpt   string
 }
 
-type AIModelMessage struct{ Role, Content string }
+type AIModelMessage struct {
+	Role, Content string
+	Attachments   []AIAttachment
+}

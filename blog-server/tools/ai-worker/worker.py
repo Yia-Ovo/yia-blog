@@ -153,6 +153,7 @@ class FileTools:
     def check(self, kind):
         if kind not in ('web', 'server'):
             raise ValueError('未知检查。')
+        self.root.chmod(stat.S_IMODE(self.root.stat().st_mode) | 0o555)
         for directory in ('blog-web', 'blog-server'):
             source = self.root / directory
             for p in [source, *source.rglob('*')]:
@@ -160,7 +161,7 @@ class FileTools:
                 p.chmod(stat.S_IMODE(p.stat().st_mode) | (0o555 if p.is_dir() else 0o444))
         # 只读挂载源码，容器复制后检查；测试不能改写待审的宿主源码或读取生产文件。
         name = 'yia-check-' + uuid.uuid4().hex[:16]
-        command = ['docker', 'run', '--rm', '--name', name, '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128', '--memory', '384m', '--memory-swap', '768m', '--cpus', '0.5', '--user', '10001:10001', '--tmpfs', '/tmp:rw,nosuid,size=64m,uid=10001,gid=10001', '--tmpfs', '/workspace:rw,exec,nosuid,size=300m,uid=10001,gid=10001', '--mount', 'type=bind,src=' + str(self.root) + ',dst=/source,readonly', IMAGE, 'python3', '/opt/check.py', kind]
+        command = ['docker', 'run', '--rm', '--name', name, '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '128', '--memory', '384m', '--memory-swap', '768m', '--cpus', '0.5', '--user', '10001:10001', '--tmpfs', '/tmp:rw,nosuid,size=256m,uid=10001,gid=10001', '--tmpfs', '/workspace:rw,exec,nosuid,size=300m,uid=10001,gid=10001', '--mount', 'type=bind,src=' + str(self.root) + ',dst=/source,readonly', IMAGE, 'python3', '/opt/check.py', kind]
         try:
             return run(command, timeout=180)
         finally:

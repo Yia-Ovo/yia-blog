@@ -23,6 +23,8 @@ type AISendCommand struct {
 	ConversationID, RequestID, Content string
 	ContextMode                        string
 	ImportID                           string
+	Attachments                        []do.AIAttachment
+	bridgeJobID                        string // 仅由项目原聊天自动路由填写，不接受 HTTP DTO 提交。
 }
 
 // AIAppService 编排私有资料、持久化和模型调用；不授予模型读写文件或执行命令的工具。
@@ -32,6 +34,7 @@ type AIAppService struct {
 	knowledge     repo.AIKnowledgeRepo
 	provider      repo.AIModelRepo
 	imports       repo.AIImportRepo
+	bridge        repo.AIBridgeRepo
 	workspace     repo.AIWorkspaceRepo
 	workerEnabled bool
 	workerKey     string
@@ -185,7 +188,7 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 				return err
 			}
 		}
-		c, created, err := s.domain.PrepareContextTurn(state, access, cmd.ConversationID, cmd.RequestID, cmd.Content, time.Now(), cmd.ContextMode)
+		c, created, err := s.domain.PrepareContextTurn(state, access, cmd.ConversationID, cmd.RequestID, cmd.Content, time.Now(), cmd.ContextMode, cmd.Attachments)
 		if err != nil {
 			return err
 		}
@@ -248,6 +251,7 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 		start = len(conversation.Messages) - 14
 	}
 	budget := 18000 - len([]rune(contextText.String()))
+	attachmentBudget, imageBudget := consts.AIAttachmentTextMaxRunes, consts.AIModelMaxImages
 	history := []do.AIModelMessage{}
 	for i := len(conversation.Messages) - 1; i >= start; i-- {
 		m := conversation.Messages[i]
@@ -262,7 +266,25 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 			break
 		}
 		budget -= len(runes)
-		history = append(history, do.AIModelMessage{Role: m.Role, Content: string(runes)})
+		modelMessage := do.AIModelMessage{Role: m.Role, Content: string(runes)}
+		for _, a := range m.Attachments {
+			if a.MediaType == "text/plain" {
+				size := len([]rune(a.Data))
+				if size > attachmentBudget {
+					modelMessage.Content += "\n此前附件未纳入本次上下文：" + a.Name
+					continue
+				}
+				attachmentBudget -= size
+			} else {
+				if imageBudget == 0 {
+					modelMessage.Content += "\n此前图片未纳入本次上下文：" + a.Name
+					continue
+				}
+				imageBudget--
+			}
+			modelMessage.Attachments = append(modelMessage.Attachments, a)
+		}
+		history = append(history, modelMessage)
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		messages = append(messages, history[i])
@@ -278,10 +300,30 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	}
 	saveCtx, saveCancel := context.WithTimeout(context.Background(), consts.AIRequestTimeout)
 	defer saveCancel()
+	var savedConversation do.AIConversation
 	saveErr := s.states.Update(saveCtx, cmd.AdminID, func(state *do.AIState) error {
-		return s.domain.FinishTurn(state, cmd.AdminID, cmd.ConversationID, cmd.RequestID, answer, failed, sources, time.Now())
+		if err := s.domain.FinishTurn(state, cmd.AdminID, cmd.ConversationID, cmd.RequestID, answer, failed, sources, time.Now()); err != nil {
+			return err
+		}
+		if cmd.bridgeJobID != "" {
+			c, err := s.domain.Conversation(state, cmd.AdminID, cmd.ConversationID)
+			if err != nil {
+				return err
+			}
+			savedConversation = *c
+			savedConversation.Messages = append([]do.AIMessage(nil), c.Messages...)
+		}
+		return nil
 	})
 	if saveErr != nil {
 		logger.Error("[APP] AI 回答保存失败", zap.Error(saveErr))
+		return
+	}
+	if cmd.bridgeJobID != "" {
+		bridgeCtx, bridgeCancel := context.WithTimeout(context.Background(), consts.AIRequestTimeout)
+		defer bridgeCancel()
+		if err := s.publishBridgeAPIResult(bridgeCtx, cmd.AdminID, cmd.bridgeJobID, &savedConversation); err != nil {
+			logger.Error("[APP] 离线答复回执保存失败，后续只核对已保存结果", zap.Error(err))
+		}
 	}
 }

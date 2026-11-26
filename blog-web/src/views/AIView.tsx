@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { aiApi } from '../api/ai'
-import type { AIContextMode, AIConversation, AIImportedThread, AIOverview, AISyncImport } from '../api/ai'
+import type { AIAttachment, AIBridge, AIContextMode, AIConversation, AIImportedThread, AIMessage, AIOverview, AISyncImport } from '../api/ai'
 import { errorMessage } from '../api/http'
 import UiIcon from '../components/UiIcon'
 import StatePanel from '../components/StatePanel'
 import AICodePanel from './AICodePanel'
+import AIBridgePanel from './AIBridgePanel'
 import { useSessions } from '../hooks/useSessions'
 import { useI18n } from '../i18n'
 import { renderMarkdown } from '../lib/markdown'
+import { AI_FILE_ACCEPT, attachmentImage, prepareAttachment } from '../lib/aiAttachments'
 import './ai.css'
 
 function renderAnswer(source: string) {
@@ -27,10 +29,20 @@ export default function AIView() {
 
 function AIWorkspace() {
   const { t } = useI18n()
+  const location = useLocation()
+  const learningDraftUsed = useRef('')
   const [overview, setOverview] = useState<AIOverview | null>(null)
   const [conversation, setConversation] = useState<AIConversation | null>(null)
   const [selected, setSelected] = useState('')
   const [input, setInput] = useState('')
+  const [attachments, setAttachments] = useState<AIAttachment[]>([])
+  const [attachmentBusy, setAttachmentBusy] = useState(false)
+  const attachmentLock = useRef(false)
+  const attachmentFile = useRef<HTMLInputElement>(null)
+  const cameraFile = useRef<HTMLInputElement>(null)
+  const attachmentMenu = useRef<HTMLDetailsElement>(null)
+  const imageDialog = useRef<HTMLDialogElement>(null)
+  const [imagePreview, setImagePreview] = useState<AIAttachment | null>(null)
   const [contextMode, setContextMode] = useState<AIContextMode>('general')
   const [memory, setMemory] = useState('')
   const [memorySaved, setMemorySaved] = useState(false)
@@ -45,9 +57,17 @@ function AIWorkspace() {
   const [originImportID, setOriginImportID] = useState('')
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState('')
+  const [bridge, setBridge] = useState<AIBridge | null>(null)
+  const [bridgeReadFailed, setBridgeReadFailed] = useState(false)
+  const [localContinuation, setLocalContinuation] = useState(false)
+  const bridgeRequest = useRef<{ id: string; thread: string; content: string } | null>(null)
   const [showLatest, setShowLatest] = useState(false)
+  const [readingMode, setReadingMode] = useState(false)
   const followLatest = useRef(true)
   const olderScroll = useRef<{ height: number; top: number } | null>(null)
+  const olderLoading = useRef(false)
+  const questionField = useRef<HTMLTextAreaElement>(null)
+  const resumeQuestion = useRef(false)
   const importFile = useRef<HTMLInputElement>(null)
   const importRequest = useRef<AbortController | null>(null)
   const memoryDialog = useRef<HTMLDialogElement>(null)
@@ -59,8 +79,14 @@ function AIWorkspace() {
   const bottom = useRef<HTMLDivElement>(null)
   const messagesPane = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
-  const request = useRef<{ id: string; conversation: string; content: string; contextMode: AIContextMode; importID: string } | null>(null)
-  const waiting = conversation?.messages?.some(message => message.status === 'pending') || false
+  const request = useRef<{ id: string; conversation: string; content: string; contextMode: AIContextMode; importID: string; attachments: AIAttachment[] } | null>(null)
+  const localThreadID = importSelected || originImportID
+  const originalMode = localContinuation && Boolean(localThreadID)
+  const activeHistoryID = originalMode ? localThreadID : importSelected
+  const bridgeReady = Boolean(bridge?.device_id && bridge.thread_ids.includes(localThreadID))
+  const bridgeStatus = bridgeReadFailed ? '暂时无法读取电脑连接，请稍后重试。' : !bridge?.device_id ? '请先连接电脑，消息才能发送到 Codex 原聊天。' : !bridgeReady ? '这段原聊天尚未由电脑同步，请等待同步完成。' : bridge.online ? '消息将交给电脑里的 Codex，可按需求修改项目。' : '电脑离线，将由服务器回复，使用最近同步的项目资料。'
+  const waiting = originalMode ? Boolean(bridge?.jobs.some(job => job.thread_id === localThreadID && job.executor === 'api' && ['queued', 'claimed', 'running'].includes(job.status))) : (conversation?.messages?.some(message => message.status === 'pending') || false)
+  const offlineMessageCount = originalMode ? (bridge?.jobs.filter(job => job.thread_id === localThreadID && job.executor === 'api').length || 0) * 2 : 0
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setLoadError('')
@@ -79,14 +105,62 @@ function AIWorkspace() {
   }, [load])
 
   useEffect(() => {
+    const draft = (location.state as { learningPrompt?: unknown } | null)?.learningPrompt
+    if (!overview?.private_knowledge_enabled || typeof draft !== 'string' || learningDraftUsed.current === location.key) return
+    learningDraftUsed.current = location.key
+    setInput([...draft].slice(0, 4000).join('')); setContextMode('project'); setMemory(overview.project_memory || '')
+  }, [overview, location.key, location.state])
+
+  useEffect(() => {
     if (!overview?.private_knowledge_enabled) { setImports([]); setImportSelected(''); setImportHistory(null); return }
     const abort = new AbortController()
     void aiApi.imports(abort.signal).then(value => { if (!abort.signal.aborted) setImports(value) }).catch(cause => { if (!abort.signal.aborted) setImportError(errorMessage(cause)) })
     return () => abort.abort()
   }, [overview?.private_knowledge_enabled])
 
+  const refreshBridge = useCallback(async () => {
+    const value = await aiApi.bridge()
+    if (alive.current) { setBridge(value); setBridgeReadFailed(false) }
+  }, [])
+
+  useEffect(() => {
+    if (!overview?.private_knowledge_enabled) { setBridge(null); setLocalContinuation(false); return }
+    const abort = new AbortController(); let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const [device, histories] = await Promise.all([aiApi.bridge(abort.signal), aiApi.imports(abort.signal)])
+        if (!abort.signal.aborted) { setBridge(device); setImports(histories); setBridgeReadFailed(false) }
+      } catch { if (!abort.signal.aborted) { setBridge(current => current ? { ...current, online: false } : null); setBridgeReadFailed(true) } }
+      if (!abort.signal.aborted) timer = setTimeout(() => { void poll() }, 5000)
+    }
+    void poll()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [overview?.private_knowledge_enabled])
+
+  useEffect(() => {
+    if (!activeHistoryID || importBusy) return
+    const abort = new AbortController(); let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const value = await aiApi.imported(activeHistoryID, 0, abort.signal)
+        if (abort.signal.aborted || !alive.current) return
+        setImportError('')
+        setImportHistory(current => {
+          if (!current || current.id !== value.id) return value
+          const first = current.messages?.findIndex(m => m.id === value.messages?.[0]?.id) ?? -1
+          return first >= 0 ? { ...value, next_before: current.next_before, messages: [...(current.messages || []).slice(0, first), ...(value.messages || [])] } : value
+        })
+      } catch (cause) { if (!abort.signal.aborted && alive.current) setImportError(errorMessage(cause)) }
+      if (!abort.signal.aborted) timer = setTimeout(() => { void poll() }, 5000)
+    }
+    void poll()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [activeHistoryID, importBusy])
+
   async function readImport(id: string, before = 0) {
-    if (sending || importBusy || !overview?.private_knowledge_enabled) return
+    if (sending || importBusy || olderLoading.current || attachmentLock.current || !overview?.private_knowledge_enabled) return
+    if (before) olderLoading.current = true
+    if (!before) { setAttachments([]); setLocalContinuation(true); setOriginImportID(''); setError(''); bridgeRequest.current = null }
     importRequest.current?.abort()
     const abort = new AbortController(); importRequest.current = abort
     setImportBusy(true); setImportError('')
@@ -97,7 +171,7 @@ function AIWorkspace() {
       if (before && messagesPane.current) olderScroll.current = { height: messagesPane.current.scrollHeight, top: messagesPane.current.scrollTop }
       setImportHistory(current => before && current?.id === id ? { ...value, messages: [...(value.messages || []), ...(current.messages || [])] } : value)
     } catch (cause) { if (alive.current && !abort.signal.aborted) setImportError(errorMessage(cause)) }
-    finally { if (alive.current && !abort.signal.aborted) setImportBusy(false) }
+    finally { olderLoading.current = false; if (alive.current && !abort.signal.aborted) setImportBusy(false) }
   }
 
   async function uploadImports(file?: File) {
@@ -120,7 +194,7 @@ function AIWorkspace() {
   }
 
   useEffect(() => {
-    if (!selected) { setConversation(null); return }
+    if (!selected || originalMode) { setConversation(null); return }
     const abort = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined
     async function poll() {
       try {
@@ -136,14 +210,27 @@ function AIWorkspace() {
     }
     void poll()
     return () => { abort.abort(); if (timer) clearTimeout(timer) }
-  }, [selected, sending])
+  }, [selected, sending, originalMode])
 
-  const visibleMessages = importSelected ? importHistory?.messages : conversation?.messages
+  const visibleMessages = useMemo(() => {
+    const history = activeHistoryID ? importHistory?.id === activeHistoryID ? importHistory.messages : undefined : conversation?.messages
+    if (!originalMode) return history
+    // 离线答复属于服务器的独立记录，电脑的新快照不能替换它们。
+    const offline = bridge?.jobs.filter(job => job.thread_id === localThreadID && job.executor === 'api') || []
+    if (!history && !offline.length) return undefined
+    const messages: AIMessage[] = [...(history || [])]
+    for (const job of offline) {
+      messages.push({ id: `api-user-${job.id}`, role: 'user', content: job.content, status: 'completed', create_at: job.created_at, sources: [] })
+      const status = job.status === 'completed' ? 'completed' : ['failed', 'uncertain'].includes(job.status) ? 'failed' : 'pending'
+      messages.push({ id: `api-answer-${job.id}`, role: 'assistant', content: job.answer || job.message, status, create_at: job.updated_at || job.created_at, sources: [] })
+    }
+    return messages.sort((a, b) => (Date.parse(a.create_at) || 0) - (Date.parse(b.create_at) || 0))
+  }, [activeHistoryID, importHistory, conversation?.messages, originalMode, bridge?.jobs, localThreadID])
 
   function updateScroll() {
     const pane = messagesPane.current
     if (!pane) return
-    const away = pane.scrollHeight - pane.clientHeight - pane.scrollTop > 100
+    const away = !!pane.querySelector('.ai-message') && pane.scrollHeight - pane.clientHeight - pane.scrollTop > 100
     followLatest.current = !away; setShowLatest(away)
   }
 
@@ -155,6 +242,20 @@ function AIWorkspace() {
     else pane.scrollTop = pane.scrollHeight
   }
 
+  function scrollMessages() {
+    updateScroll()
+    const pane = messagesPane.current
+    if (!pane || followLatest.current || pane.scrollTop > 24 || pane.scrollHeight <= pane.clientHeight + 100 || !activeHistoryID || importHistory?.id !== activeHistoryID || !importHistory.next_before || olderLoading.current) return
+    void readImport(activeHistoryID, importHistory.next_before)
+  }
+
+  function toggleReading() {
+    const pane = messagesPane.current
+    if (pane && !followLatest.current) olderScroll.current = { height: pane.scrollHeight, top: pane.scrollTop }
+    resumeQuestion.current = readingMode
+    setReadingMode(current => !current)
+  }
+
   useLayoutEffect(() => {
     const pane = messagesPane.current
     if (!pane) return
@@ -164,7 +265,15 @@ function AIWorkspace() {
     } else if (!visibleMessages?.length) pane.scrollTop = 0
     else if (followLatest.current) pane.scrollTop = pane.scrollHeight
     updateScroll()
-  }, [visibleMessages, waiting])
+  }, [visibleMessages, waiting, originalMode ? bridge?.jobs : null, readingMode])
+
+  useLayoutEffect(() => {
+    const field = questionField.current
+    if (!field || readingMode) return
+    field.style.height = 'auto'
+    field.style.height = `${field.scrollHeight}px`
+    if (resumeQuestion.current) { resumeQuestion.current = false; field.focus({ preventScroll: true }) }
+  }, [input, readingMode])
 
   useEffect(() => {
     const pane = messagesPane.current
@@ -174,20 +283,30 @@ function AIWorkspace() {
     return () => observer.disconnect()
   }, [loading])
 
-  function choose(id: string) { if (sending || importBusy) return; followLatest.current = true; const item = overview?.conversations.find(value => value.id === id); const mode = item?.context_mode || contextMode; setImportSelected(''); setImportHistory(null); setOriginImportID(item?.origin_import_id || ''); setContextMode(mode); setMemory(mode === 'project' ? overview?.project_memory || '' : overview?.memory || ''); setSelected(id); setConversation(null); setError(''); historyDialog.current?.close(); request.current = null }
+  function choose(id: string) { if (sending || importBusy || attachmentLock.current) return; setAttachments([]); followLatest.current = true; const item = overview?.conversations.find(value => value.id === id); const mode = item?.context_mode || contextMode; setImportSelected(''); setImportHistory(null); setOriginImportID(item?.origin_import_id || ''); setLocalContinuation(Boolean(item?.origin_import_id)); setContextMode(mode); setMemory(mode === 'project' ? overview?.project_memory || '' : overview?.memory || ''); setSelected(id); setConversation(null); setError(''); setImportError(''); historyDialog.current?.close(); request.current = null; bridgeRequest.current = null }
 
   function continueImport() {
-    if (!importHistory || importBusy) return
-    setOriginImportID(importHistory.id); setImportSelected(''); setImportHistory(null)
-    setSelected(''); setConversation(null); request.current = null; setContextMode('project')
-    setMemory(overview?.project_memory || ''); setError(''); document.getElementById('ai-question')?.focus()
+    if (!localThreadID || importBusy || sending || attachmentLock.current) return
+    setAttachments([])
+    setOriginImportID(localThreadID); setImportSelected(''); setLocalContinuation(false)
+    // 只切换查看路线，保留可能已入队但丢失回执的原聊天请求编号。
+    setConversation(null); request.current = null; setContextMode('project')
+    setMemory(overview?.project_memory || ''); setError(''); setImportError(''); document.getElementById('ai-question')?.focus()
+  }
+
+  function continueOriginal() {
+    if (!localThreadID || importBusy || sending || attachmentLock.current || attachments.length) return
+    setLocalContinuation(true); request.current = null
+    setError(''); setImportError(''); followLatest.current = true; document.getElementById('ai-question')?.focus()
   }
 
   function changeContext(mode: AIContextMode) {
-    if (sending || waiting || importBusy) return
+    if (sending || waiting || importBusy || attachmentLock.current) return
+    setAttachments([])
     // 每段对话使用固定模式，切换后开始新对话，不继承私人历史。
     setSelected(''); setConversation(null); request.current = null; setContextMode(mode)
     setImportSelected(''); setImportHistory(null); setOriginImportID('')
+    setLocalContinuation(false); bridgeRequest.current = null; setImportError('')
     setMemory(mode === 'project' ? overview?.project_memory || '' : overview?.memory || '')
     setMemorySaved(false); setError('')
   }
@@ -195,22 +314,63 @@ function AIWorkspace() {
   async function send(event: FormEvent) {
     event.preventDefault()
     const content = input.trim()
-    if (!content || sending || waiting || importBusy || (importSelected && !importHistory)) return
+    if ((!content && !attachments.length) || sending || waiting || importBusy || attachmentLock.current || (activeHistoryID && importHistory?.id !== activeHistoryID)) return
     if ([...content].length > 4000) { setError(t('问题最多 4000 字。')); return }
+    if (originalMode) {
+      if (!content || attachments.length) { setError(t('电脑接续暂时只支持文字，请使用网页聊天发送附件。')); return }
+      if (!bridgeReady) { setError(t(bridgeStatus)); return }
+      setSending(true); setError('')
+      if (!bridgeRequest.current || bridgeRequest.current.thread !== localThreadID || bridgeRequest.current.content !== content) bridgeRequest.current = { id: crypto.randomUUID(), thread: localThreadID, content }
+      const abort = new AbortController(); activeRequest.current = abort
+      try {
+        const job = await aiApi.sendBridge(bridgeRequest.current.id, localThreadID, content, abort.signal)
+        if (!alive.current || abort.signal.aborted) return
+        setBridge(current => current ? { ...current, jobs: [...current.jobs.filter(value => value.id !== job.id), job] } : current)
+        setInput(''); bridgeRequest.current = null; followLatest.current = true
+        // 任务已接受；状态刷新失败不能提示发送失败，避免用户重复发送。
+        try { await refreshBridge() } catch { if (alive.current) { setBridgeReadFailed(true); setBridge(current => current ? { ...current, online: false } : null) } }
+      } catch (cause) { if (alive.current && !abort.signal.aborted) setError(errorMessage(cause)) }
+      finally { if (alive.current) setSending(false) }
+      return
+    }
     setSending(true); setError('')
     const importID = importSelected || originImportID
     const mode = importID ? 'project' : contextMode
     const id = selected || (request.current?.content === content ? request.current.conversation : crypto.randomUUID())
-    if (!request.current || request.current.content !== content || request.current.conversation !== id || request.current.contextMode !== mode || request.current.importID !== importID) request.current = { id: crypto.randomUUID(), conversation: id, content, contextMode: mode, importID }
+    if (!request.current || request.current.content !== content || request.current.conversation !== id || request.current.contextMode !== mode || request.current.importID !== importID || request.current.attachments !== attachments) request.current = { id: crypto.randomUUID(), conversation: id, content, contextMode: mode, importID, attachments }
     const abort = new AbortController(); activeRequest.current = abort
     try {
-      const value = await aiApi.send(id, request.current.id, content, abort.signal, mode, importID || undefined)
+      const value = await aiApi.send(id, request.current.id, content, abort.signal, mode, importID || undefined, attachments.length ? attachments : undefined)
       if (!alive.current) return
-      followLatest.current = true; setInput(''); setImportSelected(''); setImportHistory(null); setOriginImportID(importID); setContextMode(mode); setConversation(value); setSelected(id); request.current = null
+      followLatest.current = true; setInput(''); setAttachments([]); setImportSelected(''); setImportHistory(null); setOriginImportID(importID); setContextMode(mode); setConversation(value); setSelected(id); request.current = null
       const latest = await aiApi.overview(abort.signal)
       if (alive.current) setOverview(latest)
     } catch (cause) { if (alive.current && !abort.signal.aborted) setError(errorMessage(cause)) }
     finally { if (alive.current) setSending(false) }
+  }
+
+  async function addAttachments(files: FileList | null) {
+    if (originalMode) { setError(t('电脑接续暂时只支持文字，请使用网页聊天发送附件。')); return }
+    if (!files?.length || sending || waiting || importBusy || attachmentLock.current) return
+    if (attachments.length + files.length > 3) { setError(t('每次最多添加 3 个附件。')); return }
+    attachmentLock.current = true; setAttachmentBusy(true); setError('')
+    try {
+      const prepared: AIAttachment[] = []
+      for (const file of Array.from(files)) prepared.push(await prepareAttachment(file))
+      if (!alive.current) return
+      const next = [...attachments, ...prepared]
+      if (next.filter(a => a.media_type === 'text/plain').reduce((total, a) => total + [...a.data].length, 0) > 12000) throw new Error('本次文字附件合计最多 12000 字。')
+      setAttachments(next)
+    } catch (cause) { if (alive.current) setError(t(errorMessage(cause))) }
+    finally { attachmentLock.current = false; if (alive.current) setAttachmentBusy(false) }
+  }
+
+  function selectFiles(camera = false) {
+    if (attachmentMenu.current) attachmentMenu.current.open = false
+    if (sending || waiting || importBusy || attachmentBusy || attachmentLock.current) { setError(t(attachmentBusy || attachmentLock.current ? '正在处理附件…' : importBusy ? '正在读取对话…' : '正在回答…')); return }
+    if (originalMode) { setError(t('电脑接续暂时只支持文字，请使用网页聊天发送附件。')); return }
+    const picker = camera ? cameraFile.current : attachmentFile.current
+    if (picker) { picker.value = ''; picker.click() }
   }
 
   async function saveMemory(value = memory) {
@@ -263,43 +423,76 @@ function AIWorkspace() {
       <p className="small-help">{t('仅超管可同步和读取；只包含 yia-blog / yia-project。')}</p>
       {importError && <p className="form-error" role="alert">{importError}</p>}
     </div>}
-    <div className="ai-rail-footer"><span><i className="ai-status-dot" />{privateKnowledge ? t('已关联 {count} 份资料', { count: overview.knowledge_documents }) : t('通用聊天 · 未关联站主私有资料')}</span><small>{t('对话自动保存，可以跨设备继续。')}</small></div>
+    <div className="ai-rail-footer"><span><i className="ai-status-dot" />{originalMode ? t('Codex 原聊天') : privateKnowledge ? t('已关联 {count} 份资料', { count: overview.knowledge_documents }) : t('通用聊天 · 未关联站主私有资料')}</span><small>{t(originalMode ? '电脑在线时接续原聊天，离线时由服务器回复。' : '对话自动保存，可以跨设备继续。')}</small></div>
   </>
 
-  return <section className="ai-page" aria-labelledby="ai-title">
+  return <section className="ai-page" data-reading={readingMode ? 'true' : undefined} aria-labelledby="ai-title">
     <header className="ai-heading">
-      <div className="ai-heading-title"><button type="button" className="icon-button ai-mobile-history" aria-label={t('历史对话')} onClick={() => historyDialog.current?.showModal()} disabled={!overview}><UiIcon name="clock" size={18} /></button><h1 id="ai-title">{t('AI 助手')}<span className="accent-dot">.</span></h1><span className="ai-model">{overview?.model || 'yia-blog'}</span></div>
-      <div className="ai-heading-actions">{overview?.private_knowledge_enabled && <button type="button" className="ai-tool-button" aria-label={t('代码任务')} onClick={() => { setCodeOpen(true); codeDialog.current?.showModal() }}><UiIcon name="code" size={16} /><span>{t('代码任务')}</span></button>}<button type="button" className="ai-tool-button" aria-label={t('长期记忆')} disabled={!overview} onClick={() => memoryDialog.current?.showModal()}><UiIcon name="book" size={16} /><span>{t('长期记忆')}</span></button><Link className="ai-tool-button ai-return" to="/admin/articles" aria-label={t('返回管理')}><UiIcon name="back" size={16} /><span>{t('返回管理')}</span></Link></div>
+      <div className="ai-heading-title"><button type="button" className="icon-button ai-mobile-history" aria-label={t('历史对话')} onClick={() => historyDialog.current?.showModal()} disabled={!overview}><UiIcon name="clock" size={18} /></button><h1 id="ai-title">{t('AI 助手')}<span className="accent-dot">.</span></h1><span className="ai-model">{originalMode ? t('Codex 原聊天') : overview?.model || 'yia-blog'}</span></div>
+      <div className="ai-heading-actions">
+        {overview?.private_knowledge_enabled && <AIBridgePanel value={bridge} refresh={refreshBridge} />}
+        {overview?.private_knowledge_enabled && <button type="button" className="ai-tool-button ai-heading-optional" aria-label={t('代码任务')} onClick={() => { setCodeOpen(true); codeDialog.current?.showModal() }}><UiIcon name="code" size={16} /><span>{t('代码任务')}</span></button>}
+        <button type="button" className="ai-tool-button ai-heading-optional" aria-label={t('长期记忆')} disabled={!overview} onClick={() => memoryDialog.current?.showModal()}><UiIcon name="book" size={16} /><span>{t('长期记忆')}</span></button>
+        <Link className="ai-tool-button ai-return ai-heading-optional" to="/admin/articles" aria-label={t('返回管理')}><UiIcon name="back" size={16} /><span>{t('返回管理')}</span></Link>
+        <details className="ai-mobile-tools" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
+          <summary aria-label={t('聊天工具')}><UiIcon name="grip" size={18} /></summary>
+          <div className="ai-mobile-tool-menu">
+            {overview?.private_knowledge_enabled && <button type="button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setCodeOpen(true); codeDialog.current?.showModal() }}><UiIcon name="code" size={16} />{t('代码任务')}</button>}
+            <button type="button" disabled={!overview} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); memoryDialog.current?.showModal() }}><UiIcon name="book" size={16} />{t('长期记忆')}</button>
+            <Link to="/admin/articles" onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}><UiIcon name="back" size={16} />{t('返回管理')}</Link>
+          </div>
+        </details>
+      </div>
     </header>
       {loading ? <StatePanel kind="loading" title={t('正在读取对话…')} /> : loadError ? <StatePanel kind="error" message={loadError} onRetry={() => { void load() }} /> : overview && <>
         <div className="ai-layout">
           {overview.private_knowledge_enabled && <input ref={importFile} type="file" accept=".json,application/json" hidden aria-label={t('同步本地历史')} onChange={event => { void uploadImports(event.target.files?.[0]) }} />}
           <aside className="ai-sidebar">{history}</aside>
           <div className="ai-chat">
-            <div className="ai-context-switch" aria-label={t('对话资料模式')}><button type="button" aria-pressed={contextMode === 'general'} disabled={sending || waiting || importBusy} onClick={() => changeContext('general')}>{t('通用聊天')}</button>{overview.private_knowledge_enabled && <button type="button" aria-pressed={contextMode === 'project'} disabled={sending || waiting || importBusy} onClick={() => changeContext('project')}><UiIcon name="folder" size={14} />{t('项目资料')}</button>}<small>{t(privateKnowledge ? '已开启项目资料；切换模式会新建对话。' : '不发送项目资料与项目记忆。')}</small></div>
-            <div className="ai-chat-toolbar"><h2>{importSelected ? importHistory?.title || t('本地 Codex 历史') : conversation?.title || t(originImportID ? '继续本地对话' : '新建对话')}</h2><span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>{selected && <button type="button" className="icon-button" aria-label={t('删除对话')} title={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
-            <div className="ai-message-area"><div ref={messagesPane} className="ai-messages" onScroll={updateScroll} aria-live="polite" aria-relevant="additions text">
-              {!importSelected && !conversation?.messages?.length && <div className="ai-empty"><div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div><p className="eyebrow">YIA-BLOG / YOUR WORKSPACE</p><h2>{t('今天想聊什么？')}</h2><p>{t('练一道面试题，或把项目里的一个问题讲清楚。')}</p><div className="ai-prompts">{prompts.map(prompt => <button type="button" key={prompt.title} onClick={() => { setInput(t(prompt.question)); document.getElementById('ai-question')?.focus() }}><UiIcon name={prompt.icon} size={19} /><strong>{t(prompt.title)}</strong><span>{t(prompt.question)}</span><UiIcon name="arrow" size={15} /></button>)}</div></div>}
-              {importSelected && <div className="ai-import-banner"><p>{t('本地历史副本 · 不会修改桌面会话')}</p>{importHistory && <><small>{t('已显示 {shown} / {total} 条消息', { shown: importHistory.messages?.length || 0, total: importHistory.total_messages })}</small>{importHistory.next_before > 0 && <button type="button" className="ai-tool-button" disabled={importBusy} onClick={() => { void readImport(importSelected, importHistory.next_before) }}>{t('加载更早消息')}</button>}<button type="button" className="ai-tool-button" disabled={importBusy} onClick={continueImport}>{t('继续本地对话')}</button></>}{importError && <p className="form-error" role="alert">{importError}</p>}</div>}
+            <div className="ai-context-switch" aria-label={t('对话资料模式')}><button type="button" aria-pressed={contextMode === 'general'} disabled={sending || waiting || importBusy} onClick={() => changeContext('general')}>{t('通用聊天')}</button>{overview.private_knowledge_enabled && <button type="button" aria-pressed={contextMode === 'project'} disabled={sending || waiting || importBusy} onClick={() => changeContext('project')}><UiIcon name="folder" size={14} />{t('项目资料')}</button>}<small>{t(originalMode ? '电脑在线时沿用原聊天；离线使用最近同步的资料。' : privateKnowledge ? '已开启项目资料；切换模式会新建对话。' : '不发送项目资料与项目记忆。')}</small></div>
+            <div className="ai-chat-toolbar"><h2>{activeHistoryID ? importHistory?.id === activeHistoryID ? importHistory.title : t('本地 Codex 历史') : conversation?.title || t(originImportID ? '继续本地对话' : '新建对话')}</h2>{!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}<button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}</button>{selected && !originalMode && <button type="button" className="icon-button" aria-label={t('删除对话')} title={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
+            <div className="ai-message-area"><div ref={messagesPane} className="ai-messages" onScroll={scrollMessages} aria-live="polite" aria-relevant="additions text">
+              {!activeHistoryID && !conversation?.messages?.length && <div className="ai-empty"><div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div><p className="eyebrow">YIA-BLOG / YOUR WORKSPACE</p><h2>{t('今天想聊什么？')}</h2><p>{t('练一道面试题，或把项目里的一个问题讲清楚。')}</p><div className="ai-prompts">{prompts.map(prompt => <button type="button" key={prompt.title} onClick={() => { setInput(t(prompt.question)); document.getElementById('ai-question')?.focus() }}><UiIcon name={prompt.icon} size={19} /><strong>{t(prompt.title)}</strong><span>{t(prompt.question)}</span><UiIcon name="arrow" size={15} /></button>)}</div></div>}
+              {localThreadID && <div className="ai-import-banner">
+                <p>{t(originalMode ? 'Codex 原聊天 · 在线电脑接续，离线服务器回复' : '网页副本 · 不会同步到 Codex 原聊天')}</p>
+                {activeHistoryID && importHistory?.id === activeHistoryID && <><small>{t('已显示 {shown} / {total} 条消息', { shown: (importHistory.messages?.length || 0) + offlineMessageCount, total: importHistory.total_messages + offlineMessageCount })}</small>{importHistory.next_before > 0 && <button type="button" className="ai-tool-button" disabled={importBusy} onClick={() => { void readImport(activeHistoryID, importHistory.next_before) }}>{t('加载更早消息')}</button>}</>}
+                {originalMode ? <button type="button" className="ai-tool-button" disabled={importBusy || sending || (!selected && !importHistory)} onClick={continueImport}>{t(selected ? '查看网页副本' : '新建网页副本')}</button> : <button type="button" className="ai-tool-button" disabled={importBusy || sending || attachments.length > 0} onClick={continueOriginal}>{t('在 Codex 原聊天继续')}</button>}
+                {originalMode && <p className="small-help">{t(bridgeStatus)}</p>}
+                {activeHistoryID && !importHistory && !importError && <p className="small-help">{t('正在读取对话…')}</p>}
+                {activeHistoryID && importError && <p className="form-error" role="alert">{importError}</p>}
+              </div>}
               {visibleMessages?.map(message => <article className={`ai-message ai-message-${message.role}`} key={message.id}>
-                <span className="ai-message-label">{message.role === 'assistant' && <span className="ai-author-mark" aria-hidden="true">Y.</span>}{t(message.role === 'user' ? '你' : 'AI 助手')}</span>
+                <span className="ai-message-label">{message.role === 'assistant' && <span className="ai-author-mark" aria-hidden="true">Y.</span>}{t(message.role === 'user' ? '你' : message.id.startsWith('api-answer-') ? '服务器回复' : 'AI 助手')}</span>
+                {!!message.attachments?.length && <div className="ai-message-attachments">{message.attachments.map((a, index) => attachmentImage(a) ? <figure key={index}><button type="button" aria-label={t('查看图片 {name}', { name: a.name })} onClick={() => { setImagePreview(a); imageDialog.current?.showModal() }}><img src={attachmentImage(a)} alt={a.name} loading="lazy" onLoad={() => { if (followLatest.current && messagesPane.current) messagesPane.current.scrollTop = messagesPane.current.scrollHeight; updateScroll() }} /></button><figcaption>{a.name}</figcaption></figure> : <details className="ai-text-attachment" key={index}><summary><UiIcon name="code" size={15} />{a.name}</summary><pre>{a.data}</pre></details>)}</div>}
                 {message.status === 'pending' ? <p className="ai-waiting" role="status">{t(privateKnowledge ? '正在结合资料回答，离开页面后仍会继续…' : '正在回答，离开页面后仍会继续…')}</p> : message.role === 'user' || message.status === 'failed' ? <p className={message.status === 'failed' ? 'form-error' : ''}>{message.content}</p> : <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(message.content) }} />}
                 {!!message.sources?.length && <details className="ai-sources"><summary>{t('参考了 {count} 段资料', { count: message.sources.length })}</summary>{message.sources.map((source, index) => <details key={index}><summary>{source.path}:{source.line}<span>{t('资料更新于')} {new Date(source.updated_at).toLocaleString()}</span></summary><pre>{source.excerpt}</pre></details>)}</details>}
-                {!importSelected && message.id === lastAnswer?.id && <button type="button" className="ai-save-conclusion" disabled={waiting || sending || memoryBusy} onClick={rememberConclusion}><UiIcon name="plus" size={14} />{t('保存当前结论')}</button>}
-              </article>)}<div ref={bottom} />
-            </div>{showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /></button>}</div>
-            <form className="ai-composer" onSubmit={event => { void send(event) }} aria-busy={sending || waiting}>
+                {!activeHistoryID && message.id === lastAnswer?.id && <button type="button" className="ai-save-conclusion" disabled={waiting || sending || memoryBusy} onClick={rememberConclusion}><UiIcon name="plus" size={14} />{t('保存当前结论')}</button>}
+              </article>)}{originalMode && bridge?.jobs.filter(job => job.thread_id === localThreadID && job.executor !== 'api').slice(-5).map(job => <article className="ai-bridge-job" key={job.id}><p>{job.content}</p><small>{t(({ queued: '等待电脑处理', claimed: '电脑已领取', running: '电脑正在回答', completed: '已同步原会话', failed: '任务未完成', uncertain: '执行状态待本机核对' } as const)[job.status])}</small>{job.message && <p className="small-help">{job.message}</p>}</article>)}<div ref={bottom} />
+            </div>{showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /><span>{t('最新消息')}</span></button>}</div>
+            <form id="ai-composer" className="ai-composer" onSubmit={event => { void send(event) }} aria-busy={sending || waiting}>
               <div className="ai-input-box"><label className="sr-only" htmlFor="ai-question">{t('向 AI 提问')}</label>
-                <textarea id="ai-question" value={input} rows={2} maxLength={8000} placeholder={t(importSelected ? '接着这段对话提问…' : '输入问题…')} disabled={sending} onChange={event => setInput(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
-                <div className="ai-input-actions"><span>{importSelected || originImportID ? t('已关联本地对话 · 项目资料') : overview.model}</span><button type="submit" className="ai-send" aria-label={t(sending || waiting ? '正在回答…' : '发送')} title={t(sending || waiting ? '正在回答…' : '发送')} disabled={sending || waiting || importBusy || (Boolean(importSelected) && !importHistory) || !input.trim()}><UiIcon name="up" size={19} /></button></div>
+                <input ref={attachmentFile} type="file" multiple accept={AI_FILE_ACCEPT} hidden aria-label={t('选择附件')} onChange={event => { void addAttachments(event.target.files) }} />
+                <input ref={cameraFile} type="file" accept="image/*" capture="environment" hidden aria-label={t('拍照提问')} onChange={event => { void addAttachments(event.target.files) }} />
+                {!!attachments.length && <div className="ai-attachment-drafts" aria-label={t('待发送附件')}>{attachments.map((a, index) => <div className="ai-attachment-draft" key={index}>{attachmentImage(a) ? <img src={attachmentImage(a)} alt={a.name} /> : <UiIcon name="code" size={23} />}<span title={a.name}>{a.name}<small>{t(a.media_type === 'text/plain' ? '文字文件' : '图片')}</small></span><button type="button" aria-label={t('移除附件 {name}', { name: a.name })} disabled={sending || waiting || attachmentBusy} onClick={() => setAttachments(current => current.filter((_, i) => i !== index))}><UiIcon name="close" size={14} /></button></div>)}</div>}
+                <textarea ref={questionField} id="ai-question" value={input} rows={1} maxLength={8000} placeholder={t(importSelected ? '接着这段对话提问…' : '输入问题…')} disabled={sending} onChange={event => setInput(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+                <div className="ai-input-actions"><details ref={attachmentMenu} className="ai-attach-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
+                  <summary aria-label={t('添加附件')} aria-disabled={sending || waiting || importBusy || attachmentBusy} onClick={event => { if (sending || waiting || importBusy || attachmentBusy || attachmentLock.current) { event.preventDefault(); setError(t(attachmentBusy || attachmentLock.current ? '正在处理附件…' : importBusy ? '正在读取对话…' : '正在回答…')) } }}><UiIcon name="plus" size={19} /></summary>
+                  <div className="ai-attach-options">{originalMode ? <>
+                    <small>{t('电脑接续暂时只支持文字，请使用网页聊天发送附件。')}</small>
+                    <small>{t('网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</small>
+                    <button type="button" disabled={sending || waiting || importBusy || attachmentBusy} onClick={() => { if (attachmentMenu.current) attachmentMenu.current.open = false; continueImport() }}><UiIcon name="comment" size={16} />{t('切换到网页副本')}</button>
+                  </> : <><button type="button" onClick={() => selectFiles()}><UiIcon name="folder" size={16} />{t('照片或文件')}</button><button type="button" onClick={() => selectFiles(true)}><UiIcon name="eye" size={16} />{t('拍照提问')}</button><small>{t('图片、文字与代码 · 最多 3 个')}</small></>}</div>
+                </details><span>{attachmentBusy ? t('正在处理附件…') : originalMode ? t('Codex 原聊天') : localThreadID ? t('网页副本 · 项目资料') : overview.model}</span><button type="submit" className="ai-send" aria-label={t(sending || waiting ? '正在回答…' : '发送')} title={t(sending || waiting ? '正在回答…' : '发送')} disabled={sending || waiting || importBusy || attachmentBusy || (Boolean(activeHistoryID) && importHistory?.id !== activeHistoryID) || (originalMode && !bridgeReady) || (!input.trim() && !attachments.length)}><UiIcon name="up" size={19} /></button></div>
               </div>
-              <p className="ai-composer-hint">{t('回车发送，Shift + 回车换行。')}</p>
-              {importSelected && <p className="ai-composer-hint">{t('发送会带入这段历史，新建网页项目对话。')}</p>}
+              <p className="ai-composer-hint ai-composer-shortcut">{t('回车发送，Shift + 回车换行。')}</p>
+              {!!attachments.length && <p className="ai-composer-hint">{t('附件随对话保存，并发送给模型服务。')}</p>}
+              {localThreadID && <p className="ai-composer-hint">{t(originalMode ? '电脑在线可操作项目；离线 API 只回答，不会修改电脑文件。' : '网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</p>}
               {error && <p className="form-error" role="alert">{error}</p>}
             </form>
           </div>
         </div>
         <dialog ref={historyDialog} className="ai-history-dialog" aria-label={t('历史对话')}><button type="button" className="icon-button ai-dialog-close" aria-label={t('关闭历史对话')} onClick={() => historyDialog.current?.close()}><UiIcon name="close" size={18} /></button>{history}</dialog>
+        <dialog ref={imageDialog} className="ai-memory ai-image-preview" aria-label={t('查看附件图片')} onClose={() => setImagePreview(null)}><header><strong>{imagePreview?.name}</strong><button type="button" className="icon-button" aria-label={t('关闭图片')} onClick={() => imageDialog.current?.close()}><UiIcon name="close" size={18} /></button></header>{imagePreview && <img src={attachmentImage(imagePreview)} alt={imagePreview.name} />}</dialog>
         <dialog ref={memoryDialog} className="ai-memory" aria-labelledby="ai-memory-title">
           <header><div><p className="eyebrow">YIA-BLOG / MEMORY</p><h2 id="ai-memory-title">{t('长期记忆与学习进度')}</h2></div><button type="button" className="icon-button" aria-label={t('关闭记忆面板')} onClick={() => memoryDialog.current?.close()}><UiIcon name="close" size={18} /></button></header>
           <p className="small-help">{t('写下你希望持续记住的背景、薄弱点和当前进度。保存后，新对话和其他设备都会使用。')}</p><label className="sr-only" htmlFor="ai-memory">{t('长期记忆')}</label><textarea id="ai-memory" value={memory} rows={8} maxLength={8000} onChange={event => { setMemory(event.target.value); setMemorySaved(false) }} />

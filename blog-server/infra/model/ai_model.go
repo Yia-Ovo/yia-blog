@@ -25,13 +25,21 @@ type AIConversationModel struct {
 }
 
 type AIMessageModel struct {
-	ID        string          `json:"id"`
-	RequestID string          `json:"request_id"`
-	Role      string          `json:"role"`
-	Content   string          `json:"content"`
-	Status    string          `json:"status"`
-	CreateAt  time.Time       `json:"create_at"`
-	Sources   []AISourceModel `json:"sources"`
+	ID          string              `json:"id"`
+	RequestID   string              `json:"request_id"`
+	Role        string              `json:"role"`
+	Content     string              `json:"content"`
+	Status      string              `json:"status"`
+	CreateAt    time.Time           `json:"create_at"`
+	Sources     []AISourceModel     `json:"sources"`
+	Attachments []AIAttachmentModel `json:"attachments,omitempty"`
+}
+
+// AIAttachmentModel 跟随私有状态原子保存，删除对话时一并删除，不公开静态访问地址。
+type AIAttachmentModel struct {
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
 }
 
 type AISourceModel struct {

@@ -58,14 +58,18 @@ func (h *AIHandler) Conversation(c *gin.Context) {
 	aiWrite(c, data, err)
 }
 func (h *AIHandler) Send(c *gin.Context) {
-	ctx, cancel, id := aiRequest(c)
+	ctx, cancel, id := aiSizedRequest(c, consts.AISendMaxBytes)
 	defer cancel()
 	var req dto.AISendReq
 	if c.ShouldBindJSON(&req) != nil {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	data, err := h.app.Send(ctx, service.AISendCommand{AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ImportID: req.ImportID})
+	cmd := service.AISendCommand{AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ImportID: req.ImportID}
+	for _, a := range req.Attachments {
+		cmd.Attachments = append(cmd.Attachments, do.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
+	}
+	data, err := h.app.Send(ctx, cmd)
 	aiWrite(c, data, err)
 }
 func (h *AIHandler) SetMemory(c *gin.Context) {

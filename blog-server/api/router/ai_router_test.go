@@ -49,3 +49,33 @@ func TestAIImportRoutesRejectAuthenticatedRegularAdmin(t *testing.T) {
 		}
 	}
 }
+
+func TestAIBridgeRoutesRejectAnonymousAndOrdinaryAdmin(t *testing.T) {
+	c, _ := managementHTTPContainer(t)
+	c.AIApp = appservice.NewAIAppService(nil, nil, nil, nil, false, "", 50)
+	engine := publicTestEngine(c)
+	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/bridge", "/bridge/pair", "/bridge/revoke", "/bridge/send"} {
+		method := "POST"
+		if path == "/bridge" {
+			method = "GET"
+		}
+		for _, header := range []string{"", token} {
+			w, code := managementRequest(t, engine, method, "/admin/ai"+path, consts.AdminTokenKey, header, `{}`)
+			if (header != "" && code != common.PermissionDeniedErr.Code) || (header == "" && code != 401 && code != common.LoginNotLoginErr.Code) {
+				t.Fatalf("bridge passed authentication: %s", w.Body.String())
+			}
+		}
+	}
+	for _, path := range []string{"heartbeat", "claim", "report", "sync"} {
+		w := httptest.NewRecorder()
+		request := httptest.NewRequest("POST", "/api/blog/v1/device/ai/"+path, strings.NewReader(`{}`))
+		engine.ServeHTTP(w, request)
+		if strings.Contains(w.Body.String(), `"code":200`) {
+			t.Fatalf("public device route accepted: %s", path)
+		}
+	}
+}

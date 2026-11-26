@@ -29,6 +29,7 @@ var AppContainer *Container
 // Container 真正的DI容器，所有依赖放在结构体里
 type Container struct {
 	AIApp                   *appSrv.AIAppService
+	LearningApp             *appSrv.LearningAppService
 	WeatherApp              *appSrv.WeatherAppService
 	ArticleImageRepo        domainRepo.ArticleImageRepo
 	ArticleImageDomain      *domainSrv.ArticleImageDomainService
@@ -142,6 +143,8 @@ func NewContainer(
 	c.AppearanceApp = appSrv.NewAppearanceAppService(c.AppearanceDomain)
 	c.WeatherApp = appSrv.NewWeatherAppService(domainSrv.NewWeatherDomainService(), infraRepo.NewWeatherHTTPRepo())
 	ai := conf.AI.Effective()
+	readingAccess := domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit)
+	c.LearningApp = appSrv.NewLearningAppService(domainSrv.NewLearningDomainService(readingAccess), infraRepo.NewLearningFileRepo(ai.KnowledgeDir), infraRepo.NewLearningProgressFileRepo(ai.LearningDir))
 	c.AIApp = appSrv.NewAIAppService(
 		domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit),
 		infraRepo.NewAIStateFileRepo(ai.DataDir), infraRepo.NewAIKnowledgeFileRepo(ai.KnowledgeDir),
@@ -150,5 +153,6 @@ func NewContainer(
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
+	c.AIApp.ConfigureBridge(infraRepo.NewAIBridgeFileRepo(ai.BridgeDir))
 	return c
 }

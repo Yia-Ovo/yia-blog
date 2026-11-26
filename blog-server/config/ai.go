@@ -19,6 +19,8 @@ type AIConfig struct {
 	DataDir                  string   `yaml:"data_dir"`
 	KnowledgeDir             string   `yaml:"knowledge_dir"`
 	ImportsDir               string   `yaml:"imports_dir"`
+	BridgeDir                string   `yaml:"bridge_dir"`
+	LearningDir              string   `yaml:"learning_dir"`
 	WorkspaceDir             string   `yaml:"workspace_dir"`
 	WorkerEnabled            bool     `yaml:"worker_enabled"`
 	WorkerKey                string   `yaml:"-" json:"-"`
@@ -27,6 +29,12 @@ type AIConfig struct {
 
 // Effective 仅补充助手自身默认值；环境密钥优先于本地配置，禁用状态不会自动开启。
 func (c AIConfig) Effective() AIConfig {
+	if c.LearningDir == "" && c.DataDir != "" {
+		c.LearningDir = filepath.Join(filepath.Dir(c.DataDir), "learning")
+	}
+	if c.BridgeDir == "" && c.DataDir != "" {
+		c.BridgeDir = filepath.Join(filepath.Dir(c.DataDir), "bridge")
+	}
 	c.WorkerKey = strings.TrimSpace(os.Getenv(consts.AIWorkerKeyEnv))
 	if c.WorkspaceDir == "" && c.DataDir != "" {
 		c.WorkspaceDir = filepath.Join(filepath.Dir(c.DataDir), "workspace")

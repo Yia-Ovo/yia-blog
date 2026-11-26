@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIView from '../src/views/AIView'
 import { clearSession, saveSession } from '../src/stores/session'
 import { setLocale } from '../src/i18n'
+import * as attachmentTools from '../src/lib/aiAttachments'
 
 let container: HTMLDivElement
 let root: Root
@@ -66,7 +67,7 @@ it('submits an idempotent request then reads the answer and source with safe Mar
   expect(container.textContent).toContain('.private/02-面试资料/README.md:1')
   await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '保存当前结论')!.click() })
   expect(savedMemory).toContain('账号级撤销')
-  expect(container.querySelector<HTMLDialogElement>('.ai-memory')!.open).toBe(true)
+  expect(container.querySelector<HTMLDialogElement>('[aria-labelledby="ai-memory-title"]')!.open).toBe(true)
 })
 
 it('keeps the same request and conversation IDs after the submit response is lost', async () => {
@@ -111,7 +112,7 @@ it('sends Enter, preserves Shift+Enter and input-method confirmation, and defaul
   expect(submit).toHaveBeenCalledOnce(); expect(sent).toMatchObject({ context_mode: 'general' })
 })
 
-it('reads imported history without sending it and requires an explicit project continuation', async () => {
+it('reads original history without sending and uses a web copy only when explicitly selected', async () => {
   const original = vi.mocked(fetch).getMockImplementation()!
   vi.mocked(fetch).mockImplementation(async (url, options) => {
     if (String(url).includes('/imports')) return reply([{ id: 'import-00000000001', title: '本地项目讨论', updated_at: '2026-11-07T08:00:00Z' }])
@@ -120,10 +121,111 @@ it('reads imported history without sending it and requires an explicit project c
   })
   await open()
   await act(async () => { container.querySelector('.ai-import-rail nav button')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-  expect(container.textContent).toContain('本地历史副本'); expect(sent).toBeNull()
+  expect(container.textContent).toContain('Codex 原聊天'); expect(sent).toBeNull()
   expect(container.querySelector('#ai-question')).not.toBeNull()
-  expect(container.textContent).toContain('发送会带入这段历史')
+  expect(container.textContent).toContain('请先连接电脑')
+  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '新建网页副本')!.click() })
+  expect(container.textContent).toContain('网页副本 · 不会同步到 Codex 原聊天')
   await change('#ai-question', '接着这个问题')
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(sent).toMatchObject({ context_mode: 'project', import_id: 'import-00000000001', content: '接着这个问题' })
+})
+
+it('lets regular admins attach code, remove it, and send without a typed question', async () => {
+  privateKnowledge = false
+  const file = { name: 'main.go', media_type: 'text/plain' as const, data: 'package main' }
+  vi.spyOn(attachmentTools, 'prepareAttachment').mockResolvedValue(file)
+  await open()
+  expect(container.querySelector('[aria-label="添加附件"]')).not.toBeNull()
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  const camera = container.querySelector<HTMLInputElement>('input[aria-label="拍照提问"]')!
+  const fileClick = vi.spyOn(picker, 'click').mockImplementation(() => {})
+  const cameraClick = vi.spyOn(camera, 'click').mockImplementation(() => {})
+  const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
+  const readsBeforeMenu = vi.mocked(fetch).mock.calls.length
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  expect(menu.open).toBe(true)
+  await act(async () => Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!.click())
+  expect(fileClick).toHaveBeenCalledOnce(); expect(cameraClick).not.toHaveBeenCalled(); expect(menu.open).toBe(false)
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  await act(async () => Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!.click())
+  expect(cameraClick).toHaveBeenCalledOnce(); expect(fileClick).toHaveBeenCalledOnce(); expect(menu.open).toBe(false)
+  expect(sent).toBeNull(); expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeMenu)
+  const attach = async () => { Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['package main'], 'main.go')] }); await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) }) }
+  await attach()
+  expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain('main.go')
+  await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="移除附件 main.go"]')!.click() })
+  expect(container.querySelector('.ai-attachment-draft')).toBeNull()
+  await attach()
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(sent).toMatchObject({ content: '', context_mode: 'general', attachments: [file] })
+  expect(container.querySelector('.ai-attachment-draft')).toBeNull()
+})
+
+it('blocks stale file-picker actions while an attachment is being prepared', async () => {
+  const file = { name: 'busy.txt', media_type: 'text/plain' as const, data: 'still preparing' }
+  let finishAttachment!: (value: typeof file) => void
+  const prepared = new Promise<typeof file>(resolve => { finishAttachment = resolve })
+  const prepare = vi.spyOn(attachmentTools, 'prepareAttachment').mockReturnValue(prepared)
+  await open()
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  const camera = container.querySelector<HTMLInputElement>('input[aria-label="拍照提问"]')!
+  const fileClick = vi.spyOn(picker, 'click').mockImplementation(() => {})
+  const cameraClick = vi.spyOn(camera, 'click').mockImplementation(() => {})
+  const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  const photoAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!
+  const cameraAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!
+  Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['still preparing'], 'busy.txt')] })
+  await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  expect(prepare).toHaveBeenCalledOnce()
+  await act(async () => { photoAction.click(); cameraAction.click(); menu.querySelector<HTMLElement>('summary')!.click() })
+  expect(fileClick).not.toHaveBeenCalled(); expect(cameraClick).not.toHaveBeenCalled()
+  expect(menu.open).toBe(false); expect(container.textContent).toContain('正在处理附件…'); expect(sent).toBeNull()
+  await act(async () => { finishAttachment(file); await prepared })
+  expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain('busy.txt')
+})
+
+it('blocks file pickers from an open menu while a question is being sent', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!
+  let finishRequest!: () => void
+  const waiting = new Promise<void>(resolve => { finishRequest = resolve })
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/admin/ai/send')) await waiting
+    return original(url, options)
+  })
+  await open(); await change('#ai-question', '保留发送中的问题')
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  const camera = container.querySelector<HTMLInputElement>('input[aria-label="拍照提问"]')!
+  const fileClick = vi.spyOn(picker, 'click').mockImplementation(() => {})
+  const cameraClick = vi.spyOn(camera, 'click').mockImplementation(() => {})
+  const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  const photoAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!
+  const cameraAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(container.querySelector<HTMLButtonElement>('.ai-send')!.disabled).toBe(true)
+  await act(async () => { photoAction.click(); cameraAction.click(); menu.querySelector<HTMLElement>('summary')!.click() })
+  expect(fileClick).not.toHaveBeenCalled(); expect(cameraClick).not.toHaveBeenCalled()
+  expect(menu.open).toBe(false); expect(container.textContent).toContain('正在回答…')
+  await act(async () => { finishRequest(); await waiting })
+})
+
+it('retains attachment drafts and request IDs after a network failure', async () => {
+  vi.spyOn(attachmentTools, 'prepareAttachment').mockResolvedValue({ name: 'a.txt', media_type: 'text/plain', data: 'attachment marker' })
+  const original = vi.mocked(fetch).getMockImplementation()!
+  const attempts: unknown[] = []
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/send')) { attempts.push(JSON.parse(options!.body as string)); if (attempts.length === 1) throw new TypeError('connection lost') }
+    return original(url, options)
+  })
+  await open()
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  Object.defineProperty(picker, 'files', { value: [new File(['attachment marker'], 'a.txt')] })
+  await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  await change('#ai-question', '分析附件')
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(container.querySelector('.ai-attachment-draft')).not.toBeNull()
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(attempts).toHaveLength(2); expect(attempts[1]).toEqual(attempts[0])
 })

@@ -85,15 +85,19 @@ func (s *AIDomainService) PrepareTurn(state *do.AIState, adminID uint64, convers
 	return s.prepareTurn(state, adminID, conversationID, requestID, content, now, consts.AIContextGeneral)
 }
 
-func (s *AIDomainService) PrepareContextTurn(state *do.AIState, access do.AIAccess, conversationID, requestID, content string, now time.Time, requestedMode string) (*do.AIConversation, bool, error) {
+func (s *AIDomainService) PrepareContextTurn(state *do.AIState, access do.AIAccess, conversationID, requestID, content string, now time.Time, requestedMode string, files ...[]do.AIAttachment) (*do.AIConversation, bool, error) {
 	mode, err := s.ContextMode(access, requestedMode)
 	if err != nil {
 		return nil, false, err
 	}
-	return s.prepareTurn(state, access.AdminID, conversationID, requestID, content, now, mode)
+	var attachments []do.AIAttachment
+	if len(files) > 0 {
+		attachments = files[0]
+	}
+	return s.prepareTurn(state, access.AdminID, conversationID, requestID, content, now, mode, attachments)
 }
 
-func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, conversationID, requestID, content string, now time.Time, mode string) (*do.AIConversation, bool, error) {
+func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, conversationID, requestID, content string, now time.Time, mode string, files ...[]do.AIAttachment) (*do.AIConversation, bool, error) {
 	if state.AdminID != adminID {
 		return nil, false, common.PermissionErr
 	}
@@ -110,14 +114,22 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 		}
 	}
 	content = strings.TrimSpace(content)
-	if !aiIDPattern.MatchString(conversationID) || !aiIDPattern.MatchString(requestID) || content == "" || !utf8.ValidString(content) || utf8.RuneCountInString(content) > consts.AIMessageMaxRunes {
+	var attachments []do.AIAttachment
+	if len(files) > 0 {
+		var err error
+		attachments, err = s.NormalizeAttachments(files[0])
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if !aiIDPattern.MatchString(conversationID) || !aiIDPattern.MatchString(requestID) || (content == "" && len(attachments) == 0) || !utf8.ValidString(content) || utf8.RuneCountInString(content) > consts.AIMessageMaxRunes {
 		return nil, false, common.ParamErr.WithMsg("问题不能为空且须在 4000 字以内。")
 	}
 	s.ExpirePending(state, now)
 	for i := range state.Conversations {
 		for _, message := range state.Conversations[i].Messages {
 			if message.RequestID == requestID && message.Role == consts.AIRoleUser {
-				if state.Conversations[i].ID != conversationID || message.Content != content {
+				if state.Conversations[i].ID != conversationID || message.Content != content || !slices.Equal(message.Attachments, attachments) {
 					return nil, false, common.ParamErr.WithMsg("重复请求内容不一致。")
 				}
 				return &state.Conversations[i], false, nil
@@ -126,6 +138,9 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 				return nil, false, common.Errno{Code: 429, Msg: "已有问题正在回答，请稍候。"}
 			}
 		}
+	}
+	if err := s.CheckAttachmentCapacity(state, attachments); err != nil {
+		return nil, false, err
 	}
 	day := now.In(time.FixedZone("Asia/Shanghai", 8*60*60)).Format("2006-01-02")
 	if state.Day != day {
@@ -145,6 +160,9 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 			return nil, false, common.ParamErr.WithMsg("对话数量已达上限，请先删除旧对话。")
 		}
 		title := []rune(content)
+		if len(title) == 0 {
+			title = []rune(attachments[0].Name)
+		}
 		if len(title) > 24 {
 			title = title[:24]
 		}
@@ -155,7 +173,7 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 		return nil, false, common.ParamErr.WithMsg("此对话已达上限，请新建对话。")
 	}
 	conversation.Messages = append(conversation.Messages,
-		do.AIMessage{ID: requestID + "-u", RequestID: requestID, Role: consts.AIRoleUser, Content: content, Status: consts.AIStatusCompleted, CreateAt: now},
+		do.AIMessage{ID: requestID + "-u", RequestID: requestID, Role: consts.AIRoleUser, Content: content, Attachments: attachments, Status: consts.AIStatusCompleted, CreateAt: now},
 		do.AIMessage{ID: requestID + "-a", RequestID: requestID, Role: consts.AIRoleAssistant, Status: consts.AIStatusPending, CreateAt: now})
 	conversation.UpdateAt = now
 	state.Requests++

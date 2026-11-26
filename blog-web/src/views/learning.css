@@ -1,0 +1,72 @@
+.studio-shell[data-workspace="learning"] .studio-workspace { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+.studio-shell[data-workspace="learning"] .site-header { flex-shrink: 0; }
+.studio-shell[data-workspace="learning"] .write-link, .studio-shell[data-workspace="learning"] .site-footer { display: none; }
+.studio-shell[data-workspace="learning"] #main { flex: 1; min-height: 0; }
+.studio-shell[data-workspace="learning"] .page-transition { height: 100%; }
+.learning-workspace { height: 100%; min-height: 0; display: flex; flex-direction: column; padding: 24px 32px 28px; }
+.learning-heading { display: flex; justify-content: space-between; align-items: center; padding-bottom: 22px; }
+.learning-heading h1 { margin: 0; font-size: 27px; }
+.learning-heading > div:last-child { display: flex; align-items: center; gap: 12px; }
+.learning-layout { min-height: 0; flex: 1; display: grid; grid-template-columns: 285px minmax(0,1fr); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; background: var(--bg-elevated); }
+.learning-catalog { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface-raised); padding: 22px 16px 0; }
+.learning-catalog-heading h2 { font-size: 18px; margin: 8px 0; }
+.learning-catalog-heading small { color: var(--muted); }
+.learning-search { margin: 20px 0 14px; display: flex; align-items: center; gap: 6px; }
+.learning-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.learning-search input { width: 100%; min-width: 0; font-size: 12px; padding: 10px; }
+.learning-directory { overflow-y: auto; flex: 1; min-height: 0; padding-bottom: 20px; }
+.learning-directory details { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.learning-directory summary { cursor: pointer; font-size: 13px; padding: 4px; }
+.learning-directory summary small { float: right; color: var(--muted); }
+.learning-directory nav { display: grid; gap: 4px; margin-top: 12px; }
+.learning-directory nav button { width: 100%; border: 0; background: transparent; color: var(--text); display: flex; gap: 9px; text-align: left; padding: 11px 9px; border-radius: 8px; cursor: pointer; }
+.learning-directory nav button:hover, .learning-directory nav button[aria-current="page"] { background: var(--accent-soft); }
+.learning-directory nav button span { min-width: 0; }
+.learning-directory strong { display: block; font-weight: 500; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.learning-directory nav small { display: block; color: var(--muted); font-size: 10px; margin-top: 4px; overflow-wrap: anywhere; }
+.learning-reader { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.learning-document-heading { padding: 24px 30px 18px; border-bottom: 1px solid var(--border); }
+.learning-path { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.learning-document-heading h2 { font-size: 22px; line-height: 1.5; margin: 12px 0; overflow-wrap: anywhere; }
+.learning-document-heading > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.learning-document-heading small { color: var(--muted); font-size: 11px; }
+.learning-reader button.text-link, .learning-welcome button.text-link { background:transparent; border:0; padding:0; color:var(--accent); cursor:pointer; }
+.learning-scroll { min-height: 0; flex: 1; overflow: auto; padding: 24px 30px 60px; scroll-behavior: auto; }
+.learning-body { max-width: 850px; margin: 0 auto; overflow-wrap: anywhere; }
+.learning-body pre, .learning-body table { max-width: 100%; overflow-x: auto; }
+.learning-body h1 { font-size: 27px; }
+.learning-code { white-space: pre; overflow: auto; font-size: 13px; line-height: 1.8; }
+.learning-progress { border-top: 1px solid var(--border); padding: 14px 30px; display: flex; gap: 16px; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+.learning-welcome { margin: auto; max-width: 500px; padding: 40px 25px; text-align: center; }
+.learning-mark { display: block; font-family: Georgia,serif; font-size: 65px; color: var(--accent); margin-bottom: 25px; }
+.learning-welcome h2 { font-size: 30px; font-family: Georgia,serif; }
+.learning-welcome p:not(.eyebrow) { color: var(--muted); margin-bottom: 30px; }
+.learning-mobile-directory { display: none; }
+.learning-drawer { width: min(92vw,380px); max-height: 85dvh; padding: 20px; background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border); border-radius: 16px; }
+.learning-drawer[open] { display: flex; flex-direction: column; }
+.learning-drawer::backdrop { background: #0008; backdrop-filter: blur(4px); }
+.learning-drawer > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.learning-drawer .learning-directory { max-height: 52dvh; }
+@media(max-width:1100px) { .learning-workspace { padding: 18px; } .learning-layout { grid-template-columns: 235px minmax(0,1fr); } .learning-document-heading, .learning-scroll { padding-inline: 22px; } }
+@media(max-width:760px) {
+  .studio-shell[data-workspace="learning"] .site-sidebar { display:none; }
+  .studio-shell[data-workspace="learning"] .header-inner { height:54px; }
+  .studio-shell[data-workspace="learning"] .page-breadcrumb { display:flex; font-size:11px; }
+  .studio-shell[data-workspace="learning"] .page-breadcrumb > span:not(:first-child), .studio-shell[data-workspace="learning"] .page-breadcrumb strong, .studio-shell[data-workspace="learning"] .account-name { display:none; }
+  .learning-workspace { padding: 16px 12px 12px; }
+  .learning-heading { padding-bottom: 14px; }
+  .learning-heading .eyebrow { font-size:8px; }
+  .learning-heading h1 { font-size:22px; }
+  .learning-layout { display:flex; border-radius:12px; }
+  .learning-catalog { display:none; }
+  .learning-reader { width:100%; flex:1; }
+  .learning-mobile-directory { display:inline-flex; }
+  .learning-document-heading { padding: 14px 17px; }
+  .learning-document-heading h2 { font-size:18px; margin:8px 0; }
+  .learning-scroll { padding:20px 17px 45px; }
+  .learning-body { font-size:14px; }
+  .learning-body h1 { font-size:23px; }
+  .learning-body h2 { font-size:21px; }
+  .learning-progress { padding:12px 16px; }
+  .learning-welcome h2 { font-size:25px; }
+}

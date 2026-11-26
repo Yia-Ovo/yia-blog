@@ -9,6 +9,8 @@ RUN npm ci --ignore-scripts && chmod -R a+rX /opt/deps
 COPY blog-server/go.mod blog-server/go.sum /opt/server/
 RUN cd /opt/server && GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download && chmod -R a+rX /opt/go
 COPY blog-server/ /opt/server/
+ENV GOGC=20 GOMEMLIMIT=300MiB GOFLAGS="-gcflags=github.com/ugorji/go/codec=-l"
+ENV GOGC=20 GOMEMLIMIT=300MiB GOFLAGS="-gcflags=github.com/ugorji/go/codec=-l"
 RUN cd /opt/server && go test -run '^$' -p 1 ./... && chown -R 10001:10001 /opt/go-cache
 COPY blog-server/tools/ai-worker/check.py /opt/check.py
 USER 10001:10001
