@@ -19,6 +19,16 @@
 
 Yia Blog is built with Go and React. It supports reading and writing articles, categories, comment moderation, and authentication. The backend organizes business rules using DDD layers, while the frontend offers multiple interface languages and daily themes.
 
+## AI-Assisted Development
+
+AI coding tools, including Codex, played a significant role in building Yia Blog.
+
+- **Backend**: AI-assisted implementation of parts of the codebase.
+- **Frontend**: Primarily developed with AI coding tools.
+- **Testing and deployment**: Completed with AI assistance.
+
+I was responsible for project planning, requirements, and technical direction, and also participated in backend development.
+
 ## ✨ Features
 
 - **Content creation**: Publish articles, edit drafts, upload images, import Markdown, and browse by category.
