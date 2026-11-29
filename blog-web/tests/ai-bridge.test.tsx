@@ -9,7 +9,7 @@ import * as attachmentTools from '../src/lib/aiAttachments'
 
 let root: Root, container: HTMLDivElement
 const local = { id: 'import-00000000001', title: '本地项目讨论', updated_at: '2026-11-07T08:00:00Z', total_messages: 1, next_before: 0, messages: [{ id: 'u1', role: 'user', status: 'completed', content: '项目问题', sources: [] }] }
-const reply = (data: unknown) => new Response(JSON.stringify({ code: 200, data }))
+const reply = (data: unknown, code = 200) => new Response(JSON.stringify({ code, data }))
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -247,8 +247,12 @@ it('retains an accepted queued message when the subsequent status refresh fails'
   await changeQuestion('已排队的原聊天消息'); await submitQuestion()
   expect(requests).toHaveLength(1)
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('')
-  expect(container.querySelector('.ai-bridge-job')?.textContent).toContain('已排队的原聊天消息')
-  expect(container.querySelector('.ai-bridge-job')?.textContent).toContain('等待电脑处理')
+  const pending = container.querySelector<HTMLDetailsElement>('.ai-bridge-pending')!
+  expect(pending.open).toBe(false)
+  expect(pending.querySelector('summary')?.textContent).toBe('待电脑处理记录（1）')
+  await act(async () => pending.querySelector<HTMLElement>('summary')!.click())
+  expect(pending.querySelector('li')?.textContent).toContain('已排队的原聊天消息')
+  expect(pending.querySelector('li')?.textContent).toContain('等待电脑处理')
   expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
 })
 
@@ -323,6 +327,263 @@ it('changes the request ID when the same text is sent to a different original ch
   await submitQuestion()
   expect(attempts).toHaveLength(2); expect(attempts[0]?.thread_id).toBe(local.id)
   expect(attempts[1]?.thread_id).toBe(other.id); expect(attempts[1]?.id).not.toBe(attempts[0]?.id)
+})
+
+it('keeps synchronized messages in the chat and folds completed receipts into the connection dialog', async () => {
+  vi.useFakeTimers()
+  const question = '原聊天真实同步的问题'
+  const answer = '原聊天真实同步的回答'
+  const snapshot = { ...local, total_messages: 2, messages: [
+    { ...local.messages[0], id: 'real-user', content: question, create_at: '2026-11-27T00:00:00Z' },
+    { ...local.messages[0], id: 'real-assistant', role: 'assistant', content: '**' + answer + '**', create_at: '2026-11-27T00:00:01Z' },
+  ] }
+  const completed = { id: 'legacy-completed', thread_id: local.id, content: question, status: 'completed', message: '成功附加诊断不应重复展示', created_at: '2026-11-27T00:00:00Z', updated_at: '2026-11-27T00:00:01Z' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply(paired([completed]))
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([snapshot])
+    if (url.includes('/import?')) return reply(snapshot)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  expect(container.querySelector('.ai-bridge-history')).toBeNull()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
+  expect(pane.querySelectorAll('.ai-message')).toHaveLength(2)
+  expect(pane.querySelector('.ai-message-user > p')?.textContent).toBe(question)
+  expect(pane.querySelector('.ai-message-assistant .ai-answer strong')?.textContent).toBe(answer)
+  expect(pane.querySelectorAll('.ai-bridge-job')).toHaveLength(0)
+  expect(pane.textContent).not.toContain('已同步原会话')
+  const readsBeforeDialog = vi.mocked(fetch).mock.calls.length
+  await click('电脑离线')
+  const dialog = container.querySelector<HTMLDialogElement>('.ai-bridge-dialog')!
+  expect(dialog.open).toBe(true)
+  const history = dialog.querySelector<HTMLDetailsElement>('.ai-bridge-history')!
+  expect(history.open).toBe(false)
+  expect(history.querySelector('summary')?.textContent).toBe('最近同步记录（1）')
+  await act(async () => history.querySelector<HTMLElement>('summary')!.click())
+  expect(history.open).toBe(true)
+  expect(history.querySelectorAll('ol > li')).toHaveLength(1)
+  expect(history.querySelector('li > p')?.textContent).toBe(question)
+  expect(history.querySelectorAll('small')).toHaveLength(1)
+  expect(history.querySelector('small')?.textContent).toBe('已同步原会话')
+  expect(history.textContent).not.toContain(completed.message)
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeDialog)
+})
+
+it('groups pending tasks and scopes review and completed receipts to the selected original chat', async () => {
+  vi.useFakeTimers()
+  const states = [
+    { status: 'queued', label: '等待电脑处理' }, { status: 'claimed', label: '电脑已领取' },
+    { status: 'running', label: '电脑正在回答' }, { status: 'failed', label: '任务未完成' },
+    { status: 'uncertain', label: '执行状态待本机核对' },
+  ]
+  const active = states.map(item => ({ id: 'active-' + item.status, thread_id: local.id, executor: 'desktop', status: item.status, content: '尚需处理 ' + item.status, message: item.status === 'failed' ? '失败原因仍然可见' : '', created_at: '2026-11-27T00:00:00Z', updated_at: '2026-11-27T00:00:01Z' }))
+  const completed = Array.from({ length: 15 }, (_, index) => ({ id: 'completed-' + index, thread_id: local.id, executor: 'desktop', status: 'completed', content: '已完成问题 ' + index, message: '不展示的成功诊断', created_at: new Date(Date.UTC(2026, 10, 27, 0, index)).toISOString(), updated_at: new Date(Date.UTC(2026, 10, 27, 0, index, 1)).toISOString() }))
+  const other = { ...completed[0], id: 'other-completed', thread_id: 'other-original-0001', content: '其他原聊天的完成回执' }
+  const api = { ...completed[0], id: 'api-completed', executor: 'api', content: 'API 问题不属于电脑同步记录', answer: 'API 回答仍在当前主聊天' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply(paired([...active, ...completed, other, api]))
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
+  const tasks = Array.from(pane.querySelectorAll('.ai-bridge-job'))
+  expect(tasks).toHaveLength(0)
+  const pending = pane.querySelector<HTMLDetailsElement>('.ai-bridge-pending')!
+  expect(pending.open).toBe(false)
+  expect(pending.querySelector('summary')?.textContent).toBe('待电脑处理记录（3）')
+  await act(async () => pending.querySelector<HTMLElement>('summary')!.click())
+  const waitingRows = Array.from(pending.querySelectorAll('ol > li'))
+  expect(waitingRows).toHaveLength(3)
+  for (const [index, item] of active.slice(0, 3).reverse().entries()) {
+    expect(waitingRows[index]?.querySelector('p')?.textContent).toBe(item.content)
+    expect(waitingRows[index]?.querySelector('small')?.textContent).toBe(states.find(state => state.status === item.status)?.label)
+  }
+  expect(pane.textContent).not.toContain('失败原因仍然可见')
+  expect(pane.textContent).toContain(local.messages[0]!.content)
+  expect(pane.textContent).toContain(api.answer)
+  expect(tasks.map(task => task.textContent).join('')).not.toContain('已完成问题')
+  const readsBeforeDialog = vi.mocked(fetch).mock.calls.length
+  expect(container.querySelector('.ai-bridge-review-count')?.textContent).toBe('待核对 2')
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-open')!.click())
+  const review = container.querySelector<HTMLDetailsElement>('.ai-bridge-dialog .ai-bridge-review')!
+  expect(review.open).toBe(false)
+  expect(review.querySelector('summary')?.textContent).toBe('待核对记录（2）')
+  await act(async () => review.querySelector<HTMLElement>('summary')!.click())
+  expect(review.querySelectorAll('ol > li')).toHaveLength(2)
+  expect(review.textContent).toContain('尚需处理 failed')
+  expect(review.textContent).toContain('尚需处理 uncertain')
+  expect(review.textContent).toContain('失败原因仍然可见')
+  const history = container.querySelector<HTMLDetailsElement>('.ai-bridge-dialog .ai-bridge-history')!
+  expect(history.open).toBe(false)
+  expect(history.querySelector('summary')?.textContent).toBe('最近同步记录（10）')
+  await act(async () => history.querySelector<HTMLElement>('summary')!.click())
+  const records = Array.from(history.querySelectorAll('ol > li'))
+  expect(records).toHaveLength(10)
+  expect(records.map(record => record.querySelector('p')?.textContent)).toEqual([
+    '已完成问题 14', '已完成问题 13', '已完成问题 12', '已完成问题 11', '已完成问题 10',
+    '已完成问题 9', '已完成问题 8', '已完成问题 7', '已完成问题 6', '已完成问题 5',
+  ])
+  expect(records.every(record => record.querySelectorAll('small').length === 1 && record.querySelector('small')?.textContent === '已同步原会话')).toBe(true)
+  expect(history.textContent).not.toContain(other.content)
+  expect(history.textContent).not.toContain(api.content)
+  expect(history.textContent).not.toContain(api.answer)
+  expect(history.textContent).not.toContain('不展示的成功诊断')
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeDialog)
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="关闭电脑连接"]')!.click())
+  await click('新建网页副本')
+  expect(container.querySelector('.ai-bridge-history')).toBeNull()
+  expect(container.querySelector('.ai-bridge-review')).toBeNull()
+  expect(container.querySelector('.ai-bridge-review-count')).toBeNull()
+  expect(container.querySelector('.ai-bridge-pending')).toBeNull()
+})
+
+it('keeps sixteen historical desktop receipts out of the chat while all failed questions and diagnostics remain readable', async () => {
+  const reviewJobs = Array.from({ length: 10 }, (_, index) => ({
+    id: 'historical-' + index, thread_id: local.id, executor: 'desktop', status: index < 8 ? 'failed' : 'uncertain',
+    content: '旧问题 ' + index, message: index < 8 ? '任务超时请求停止，请在本机检查 ' + index : '待电脑核对 ' + index,
+    attachments: [{ id: 'old-file-' + index, name: `原文件-${index}.pdf`, media_type: 'application/pdf', size: 4, sha256: 'a'.repeat(64) }],
+    created_at: '2026-11-26T00:00:00Z', updated_at: '2026-11-26T00:00:01Z',
+  }))
+  const completed = Array.from({ length: 6 }, (_, index) => ({ ...reviewJobs[0], id: 'completed-old-' + index, content: '已完成旧问题 ' + index, status: 'completed', message: '不重复展示的成功说明' }))
+  const other = { ...reviewJobs[0], id: 'foreign-review', thread_id: 'other-original-0001', content: '其他聊天的待核对问题' }
+  const api = { ...reviewJobs[0], id: 'api-history', executor: 'api', status: 'completed', content: '网站模型的真实问题', answer: '网站模型的真实回答保持可见' }
+  const jobs = [...reviewJobs, ...completed, other, api]
+  const before = JSON.stringify(jobs)
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply(paired(jobs))
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
+  expect(pane.querySelector('.ai-bridge-job')).toBeNull()
+  expect(pane.querySelector('.ai-bridge-pending')).toBeNull()
+  expect(pane.textContent).toContain(local.messages[0]!.content)
+  expect(pane.textContent).toContain(api.answer)
+  expect(pane.textContent).not.toContain('旧问题')
+  expect(pane.textContent).not.toContain('任务超时请求停止')
+  expect(container.querySelector('.ai-bridge-review-count')?.textContent).toBe('待核对 10')
+  const readsBeforeDialog = vi.mocked(fetch).mock.calls.length
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-open')!.click())
+  const review = container.querySelector<HTMLDetailsElement>('.ai-bridge-review')!
+  expect(review.open).toBe(false)
+  expect(review.querySelector('summary')?.textContent).toBe('待核对记录（10）')
+  await act(async () => review.querySelector<HTMLElement>('summary')!.click())
+  expect(review.querySelectorAll('ol > li')).toHaveLength(10)
+  for (const job of reviewJobs) {
+    expect(review.textContent).toContain(job.content)
+    expect(review.textContent).toContain(job.message)
+    expect(review.textContent).toContain(job.attachments[0]!.name)
+  }
+  expect(review.textContent).toContain('任务未完成')
+  expect(review.textContent).toContain('执行状态待本机核对')
+  expect(review.textContent).not.toContain(other.content)
+  expect(review.textContent).not.toContain(api.content)
+  expect(review.querySelector('button')).toBeNull()
+  expect(container.querySelector('.ai-bridge-history summary')?.textContent).toBe('最近同步记录（6）')
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeDialog)
+  expect(JSON.stringify(jobs)).toBe(before)
+})
+
+it('moves a failed pending question into review without clearing a file draft or retrying the task', async () => {
+  vi.useFakeTimers()
+  const jobs = [{ id: 'current-job-00001', thread_id: local.id, executor: 'desktop', status: 'running', content: '待处理的真实问题', message: '电脑正在处理这段对话，稍后继续', attachments: [{ id: 'current-file-0001', name: '原附件.pdf', media_type: 'application/pdf', size: 4, sha256: 'a'.repeat(64) }], created_at: local.updated_at, updated_at: local.updated_at }]
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply({ ...paired(jobs), files_enabled: true })
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await changeQuestion('还未发送的草稿')
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['draft bytes'], '新草稿.pdf', { type: 'application/pdf' })] })
+  await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+  const pending = container.querySelector<HTMLDetailsElement>('.ai-bridge-pending')!
+  expect(pending.open).toBe(false)
+  expect(pending.querySelector('summary')?.textContent).toBe('待电脑处理记录（1）')
+  await act(async () => pending.querySelector<HTMLElement>('summary')!.click())
+  expect(pending.textContent).toContain(jobs[0]!.content)
+  expect(pending.textContent).toContain(jobs[0]!.message)
+  expect(pending.textContent).toContain('原附件.pdf')
+  jobs[0] = { ...jobs[0]!, status: 'failed', message: '任务超时请求停止，请在本机检查' }
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(container.querySelector('.ai-bridge-pending')).toBeNull()
+  expect(container.querySelector('.ai-bridge-review-count')?.textContent).toBe('待核对 1')
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('还未发送的草稿')
+  expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain('新草稿.pdf')
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-open')!.click())
+  const review = container.querySelector<HTMLDetailsElement>('.ai-bridge-review')!
+  await act(async () => review.querySelector<HTMLElement>('summary')!.click())
+  expect(review.textContent).toContain('待处理的真实问题')
+  expect(review.textContent).toContain('原附件.pdf')
+  expect(review.textContent).toContain('任务超时请求停止，请在本机检查')
+  expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+})
+
+it('keeps successful bridge file capability when directory polling fails and preserves the original request ID', async () => {
+  vi.useFakeTimers()
+  let failDirectory = false, filesEnabled = false
+  const requests: Record<string, string>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/send')) {
+      const body = JSON.parse(options.body as string); requests.push(body)
+      if (requests.length === 1) throw new TypeError('receipt lost')
+      return reply({ ...body, status: 'queued', executor: 'desktop', message: '' })
+    }
+    if (url.endsWith('/bridge')) return reply({ ...paired(), files_enabled: filesEnabled })
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return failDirectory ? reply(null, 500) : reply([local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await changeQuestion('轮询后保留的原问题'); await submitQuestion()
+  expect(requests).toHaveLength(1)
+  expect(container.querySelector('.ai-attach-options')?.textContent).toContain('电脑同步需要更新')
+  failDirectory = true; filesEnabled = true
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('轮询后保留的原问题')
+  expect(container.querySelector('.ai-attach-options')?.textContent).toContain('照片或文件')
+  expect(container.querySelector('.ai-attach-options')?.textContent).not.toContain('切换到网页副本')
+  expect(requests).toHaveLength(1)
+  await submitQuestion()
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toEqual(requests[0])
+})
+
+it('keeps a successful updated directory when bridge polling fails without clearing the question draft', async () => {
+  vi.useFakeTimers()
+  let failBridge = false
+  const updated = { ...local, id: 'new-original-00001', title: '刚同步的新聊天' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return failBridge ? reply(null, 500) : reply({ ...paired(), files_enabled: true })
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply(failBridge ? [local, updated] : [local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await changeQuestion('目录刷新仍保留的草稿')
+  failBridge = true
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(container.querySelector('.ai-import-rail nav')?.textContent).toContain(updated.title)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('目录刷新仍保留的草稿')
+  expect(container.querySelector('.ai-import-banner')?.textContent).toContain('暂时无法读取电脑连接')
+  expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })
 
 it('preserves the draft and original request receipt when entering and leaving reading mode', async () => {

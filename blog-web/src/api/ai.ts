@@ -2,7 +2,7 @@ import { request } from './http'
 
 export interface AISource { path: string; line: number; updated_at: string; excerpt: string }
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
-export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; attachments?: AIAttachment[] }
+export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[] }
 export type AIContextMode = 'general' | 'project'
 export interface AIConversation { id: string; context_mode: AIContextMode; origin_import_id?: string; title: string; update_at: string; messages?: AIMessage[] }
 export interface AIImportedThread { id: string; title: string; updated_at: string; total_messages: number; next_before: number; messages?: AIMessage[] }
@@ -10,8 +10,9 @@ export interface AISyncImport { id: string; title: string; workspace: 'yia-blog'
 export interface AIOverview { model: string; memory: string; project_memory?: string; daily_limit: number; used: number; knowledge_documents: number; private_knowledge_enabled: boolean; conversations: AIConversation[] }
 export interface AICodeJob { id: string; prompt: string; context_mode: AIContextMode; status: string; summary: string; diff?: string; checks?: string; branch: string; url?: string; tests_passed: boolean; review_digest?: string; created_at: string; updated_at: string }
 export interface AIWorkspace { enabled: boolean; daily_limit: number; jobs: AICodeJob[] }
-export interface AIBridgeJob { id: string; thread_id: string; content: string; status: 'queued' | 'claimed' | 'running' | 'completed' | 'failed' | 'uncertain'; executor?: 'desktop' | 'api'; answer?: string; turn_id?: string; message: string; created_at: string; updated_at: string }
-export interface AIBridge { device_id: string; device_name: string; online: boolean; last_seen: string; thread_ids: string[]; jobs: AIBridgeJob[] }
+export interface AIBridgeAttachment { id: string; name: string; media_type: string; size: number; sha256: string }
+export interface AIBridgeJob { id: string; thread_id: string; content: string; status: 'queued' | 'claimed' | 'running' | 'completed' | 'failed' | 'uncertain'; executor?: 'desktop' | 'api'; answer?: string; turn_id?: string; message: string; created_at: string; updated_at: string; attachments?: AIBridgeAttachment[] }
+export interface AIBridge { device_id: string; device_name: string; online: boolean; last_seen: string; thread_ids: string[]; jobs: AIBridgeJob[]; files_enabled?: boolean }
 export interface AIBridgePair { code: string; expires_at: string }
 
 export const aiApi = {
@@ -27,7 +28,13 @@ export const aiApi = {
   bridge: (signal?: AbortSignal) => request<AIBridge>('/admin/ai/bridge', { identity: 'admin', signal }),
   pairBridge: () => request<AIBridgePair>('/admin/ai/bridge/pair', { identity: 'admin', method: 'POST', body: {} }),
   revokeBridge: () => request<null>('/admin/ai/bridge/revoke', { identity: 'admin', method: 'POST', body: {} }),
-  sendBridge: (id: string, thread_id: string, content: string, signal?: AbortSignal) => request<AIBridgeJob>('/admin/ai/bridge/send', { identity: 'admin', method: 'POST', body: { id, thread_id, content }, signal, preferServerMessage: true }),
+  uploadBridgeAttachment: (id: string, thread_id: string, file: File, signal?: AbortSignal) => {
+    const body = new FormData()
+    body.append('id', id); body.append('thread_id', thread_id); body.append('file', file)
+    return request<AIBridgeAttachment>('/admin/ai/bridge/attachment', { identity: 'admin', method: 'POST', body, signal, timeoutMs: 60000, preferServerMessage: true })
+  },
+  previewBridgeAttachment: (thread_id: string, attachment_id: string, original = false, signal?: AbortSignal) => request<Blob>('/admin/ai/bridge/attachment/preview', { identity: 'admin', method: 'POST', body: { thread_id, attachment_id, original }, responseType: 'image', signal, preferServerMessage: true }),
+  sendBridge: (id: string, thread_id: string, content: string, signal?: AbortSignal, attachment_ids?: string[]) => request<AIBridgeJob>('/admin/ai/bridge/send', { identity: 'admin', method: 'POST', body: { id, thread_id, content, ...(attachment_ids?.length ? { attachment_ids } : {}) }, signal, preferServerMessage: true }),
   createJob: (id: string, prompt: string, context_mode: AIContextMode) => request<AICodeJob>('/admin/ai/job', { identity: 'admin', method: 'POST', body: { id, prompt, context_mode }, preferServerMessage: true }),
   publishJob: (id: string, review_digest: string) => request<null>('/admin/ai/job/publish', { identity: 'admin', method: 'POST', body: { id, review_digest }, preferServerMessage: true }),
 }

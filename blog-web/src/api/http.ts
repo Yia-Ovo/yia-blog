@@ -32,7 +32,9 @@ export interface RequestOptions {
   query?: Query
   identity?: Identity
   signal?: AbortSignal
+  timeoutMs?: number
   preferServerMessage?: boolean
+  responseType?: 'image'
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -40,7 +42,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   for (const [key, value] of Object.entries(options.query || {})) {
     if (value !== undefined && value !== null) params.set(key, String(value))
   }
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: options.responseType === 'image' ? 'image/jpeg,image/png,application/json' : 'application/json' }
   const token = options.identity ? sessions[options.identity]?.token : undefined
   if (options.identity && !token) throw new ApiError(11009, messages[11009]!)
   if (options.identity && token) headers[options.identity === 'user' ? 'Authorization' : 'Admin-Authorization'] = `Bearer ${token}`
@@ -52,7 +54,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   options.signal?.addEventListener('abort', abort, { once: true })
   if (options.signal?.aborted) controller.abort()
   let timedOut = false
-  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, 12000)
+  const timeout = options.timeoutMs !== undefined && Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 120000 ? options.timeoutMs : 12000
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort() }, timeout)
   const invalidate = (code: number) => {
     if (options.identity && expiredCodes.has(code)) clearSession(options.identity, token)
   }
@@ -66,6 +69,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       invalidate(response.status)
       throw new ApiError(response.status, messages[response.status] || '服务暂时无法完成请求，请稍后重试。')
     }
+    if (options.responseType === 'image' && /^image\/(jpeg|png)(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
+      const image = await response.blob()
+      if (!image.size) throw new ApiError(0, '服务响应格式不正确，请稍后重试。')
+      return image as T
+    }
     let envelope: unknown
     try { envelope = await response.json() } catch { throw new ApiError(0, '服务响应格式不正确，请稍后重试。') }
     if (!envelope || typeof envelope !== 'object' || !('code' in envelope) || typeof envelope.code !== 'number' || !('data' in envelope)) {
@@ -77,6 +85,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       const publicMessage = options.preferServerMessage && envelope.code === 400 ? message : ''
       throw new ApiError(envelope.code, publicMessage || messages[envelope.code] || message || '操作未完成，请稍后重试。')
     }
+    if (options.responseType === 'image') throw new ApiError(0, '服务响应格式不正确，请稍后重试。')
     return envelope.data as T
   } catch (error) {
     if (timedOut) throw new ApiError(0, '请求超时，请检查服务状态后重试。')
