@@ -1355,4 +1355,38 @@ class ExportTimestampTests(unittest.TestCase):
         ])
 
 
+class ExportClientRequestTests(unittest.TestCase):
+    def export(self, items):
+        return bridge.exporter.text_messages({'updatedAt': 1800, 'turns': [{'items': items}]})
+
+    def user(self, identity, client_id=None):
+        return {'id': identity, 'type': 'userMessage', 'clientId': client_id,
+                'content': [{'type': 'text', 'text': 'phone attachment question'}]}
+
+    def test_user_client_id_links_original_request_without_replacing_native_message_id(self):
+        request = 'c521d065-709c-4488-8642-311e6d896477'
+        value = self.export([self.user('native-user-message', request)])[0]
+        self.assertEqual(value['id'], 'native-user-message')
+        self.assertEqual(value['client_request_id'], request)
+        self.assertEqual(value['content'], 'phone attachment question')
+
+    def test_assistant_never_exports_a_client_request_id(self):
+        value = self.export([{'id': 'native-answer', 'type': 'agentMessage', 'text': 'answer',
+                              'clientId': 'c521d065-709c-4488-8642-311e6d896477'}])[0]
+        self.assertNotIn('client_request_id', value)
+
+    def test_invalid_or_absent_client_id_keeps_legacy_snapshot_shape(self):
+        for identity in (None, False, 1234567890123456, '', 'short', 'a' * 65, '../phone-request-0001', 'phone request 0001'):
+            with self.subTest(identity=identity):
+                value = self.export([self.user('native-user', identity)])[0]
+                self.assertNotIn('client_request_id', value)
+                self.assertEqual(set(value), {'id', 'role', 'content', 'create_at'})
+
+    def test_duplicate_client_ids_preserve_both_native_messages_for_server_ambiguity_check(self):
+        request = 'c521d065-709c-4488-8642-311e6d896477'
+        values = self.export([self.user('first-native-user', request), self.user('second-native-user', request)])
+        self.assertEqual([value['id'] for value in values], ['first-native-user', 'second-native-user'])
+        self.assertEqual([value['client_request_id'] for value in values], [request, request])
+
+
 if __name__ == '__main__': unittest.main()

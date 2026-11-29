@@ -4,25 +4,36 @@ import "time"
 
 // AIBridgeView 不包含配对码、设备令牌摘要或执行租约。
 type AIBridgeView struct {
-	DeviceID   string        `json:"device_id"`
-	DeviceName string        `json:"device_name"`
-	Online     bool          `json:"online"`
-	LastSeen   time.Time     `json:"last_seen"`
-	ThreadIDs  []string      `json:"thread_ids"`
-	Jobs       []AIBridgeJob `json:"jobs"`
+	DeviceID     string        `json:"device_id"`
+	DeviceName   string        `json:"device_name"`
+	Online       bool          `json:"online"`
+	LastSeen     time.Time     `json:"last_seen"`
+	ThreadIDs    []string      `json:"thread_ids"`
+	Jobs         []AIBridgeJob `json:"jobs"`
+	FilesEnabled bool          `json:"files_enabled"`
 }
 
 type AIBridgeJob struct {
-	ID        string    `json:"id"`
-	ThreadID  string    `json:"thread_id"`
-	Content   string    `json:"content"`
-	Status    string    `json:"status"`
-	TurnID    string    `json:"turn_id,omitempty"`
-	Message   string    `json:"message"`
-	Executor  string    `json:"executor"`
-	Answer    string    `json:"answer,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          string               `json:"id"`
+	ThreadID    string               `json:"thread_id"`
+	Content     string               `json:"content"`
+	Status      string               `json:"status"`
+	TurnID      string               `json:"turn_id,omitempty"`
+	Message     string               `json:"message"`
+	Executor    string               `json:"executor"`
+	Answer      string               `json:"answer,omitempty"`
+	CreatedAt   time.Time            `json:"created_at"`
+	UpdatedAt   time.Time            `json:"updated_at"`
+	Attachments []AIBridgeAttachment `json:"attachments,omitempty"`
+}
+
+// AIBridgeAttachment 只返回已保存原文件的元数据，不暴露文件正文、服务器路径或账号归属字段。
+type AIBridgeAttachment struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
 }
 
 type AIBridgePair struct {
@@ -41,9 +52,29 @@ type AIBridgeRegisterReq struct {
 }
 
 type AIBridgeSendReq struct {
-	ID       string `json:"id" binding:"required,max=64"`
-	ThreadID string `json:"thread_id" binding:"required,max=64"`
-	Content  string `json:"content" binding:"required,max=4000"`
+	ID            string   `json:"id" binding:"required,max=64"`
+	ThreadID      string   `json:"thread_id" binding:"required,max=64"`
+	Content       string   `json:"content" binding:"max=4000"`
+	AttachmentIDs []string `json:"attachment_ids" binding:"max=3,dive,required,min=16,max=64"`
+}
+
+// AIBridgeClientReq 的缺失字段兼容旧设备；只有本次请求明确支持时才可领取附件任务。
+type AIBridgeClientReq struct {
+	SupportsAttachments bool `json:"supports_attachments"`
+}
+
+// AIBridgeAttachmentReq 必须使用当前设备令牌及任务租约，文件不能通过公开 URL 读取。
+type AIBridgeAttachmentReq struct {
+	JobID        string `json:"job_id" binding:"required,min=16,max=64"`
+	AttachmentID string `json:"attachment_id" binding:"required,min=16,max=64"`
+	Lease        string `json:"lease" binding:"required,max=64"`
+}
+
+// AIBridgeAttachmentPreviewReq 只指定原会话和附件标识；身份来自管理员鉴权，默认读取缩略图。
+type AIBridgeAttachmentPreviewReq struct {
+	ThreadID     string `json:"thread_id" binding:"required,min=16,max=64"`
+	AttachmentID string `json:"attachment_id" binding:"required,min=16,max=64"`
+	Original     bool   `json:"original"`
 }
 
 type AIBridgeReportReq struct {

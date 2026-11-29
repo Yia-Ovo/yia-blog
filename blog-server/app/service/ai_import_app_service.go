@@ -56,6 +56,9 @@ func (s *AIAppService) ImportedThread(ctx context.Context, adminID uint64, id st
 		return nil, err
 	}
 	conversation := convert.AIConversationToDTO(do.AIConversation{Messages: messages}, true)
+	if err := s.importedBridgeAttachments(ctx, value, messages, conversation.Messages); err != nil {
+		return nil, err
+	}
 	return &dto.AIImportedThread{ID: value.ID, Title: value.Title, UpdatedAt: value.UpdatedAt, TotalMessages: len(value.Messages), Messages: conversation.Messages, NextBefore: next}, nil
 }
 

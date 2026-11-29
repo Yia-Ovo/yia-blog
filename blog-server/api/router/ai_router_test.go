@@ -58,7 +58,7 @@ func TestAIBridgeRoutesRejectAnonymousAndOrdinaryAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/bridge", "/bridge/pair", "/bridge/revoke", "/bridge/send"} {
+	for _, path := range []string{"/bridge", "/bridge/pair", "/bridge/revoke", "/bridge/send", "/bridge/attachment", "/bridge/attachment/preview"} {
 		method := "POST"
 		if path == "/bridge" {
 			method = "GET"
@@ -70,7 +70,7 @@ func TestAIBridgeRoutesRejectAnonymousAndOrdinaryAdmin(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"heartbeat", "claim", "report", "sync"} {
+	for _, path := range []string{"heartbeat", "claim", "report", "sync", "attachment"} {
 		w := httptest.NewRecorder()
 		request := httptest.NewRequest("POST", "/api/blog/v1/device/ai/"+path, strings.NewReader(`{}`))
 		engine.ServeHTTP(w, request)

@@ -43,6 +43,7 @@ func (s *AIDomainService) ValidateImportedThread(value *do.AIImportedThread, acc
 		return common.ParamErr
 	}
 	ids := make(map[string]bool, len(value.Messages))
+	requestIDs := make(map[string]bool)
 	for _, message := range value.Messages {
 		if message.Role != consts.AIRoleUser && message.Role != consts.AIRoleAssistant {
 			return common.ParamErr
@@ -51,6 +52,12 @@ func (s *AIDomainService) ValidateImportedThread(value *do.AIImportedThread, acc
 			return common.ParamErr
 		}
 		ids[message.ID] = true
+		if message.RequestID != "" {
+			if message.Role != consts.AIRoleUser || !aiIDPattern.MatchString(message.RequestID) || requestIDs[message.RequestID] {
+				return common.ParamErr
+			}
+			requestIDs[message.RequestID] = true
+		}
 	}
 	return nil
 }

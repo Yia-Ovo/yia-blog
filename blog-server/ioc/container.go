@@ -19,6 +19,7 @@ import (
 	domainRepo "blog-server/domain/repo"
 	domainSrv "blog-server/domain/service"
 	infraRepo "blog-server/infra/repo"
+	"path/filepath"
 
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
@@ -154,5 +155,8 @@ func NewContainer(
 	)
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
 	c.AIApp.ConfigureBridge(infraRepo.NewAIBridgeFileRepo(ai.BridgeDir))
+	if ai.BridgeDir != "" {
+		c.AIApp.ConfigureBridgeAttachments(infraRepo.NewAIBridgeAttachmentFileRepo(filepath.Join(ai.BridgeDir, "attachments")))
+	}
 	return c
 }

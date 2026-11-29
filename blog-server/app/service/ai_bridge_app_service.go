@@ -43,6 +43,9 @@ func (s *AIAppService) Bridge(ctx context.Context, id uint64) (*dto.AIBridgeView
 		if err := s.domain.AuthorizeBridge(st, a); err != nil {
 			return err
 		}
+		if err := s.pruneBridgeAttachments(ctx, st, a, time.Now()); err != nil {
+			return err
+		}
 		if err := s.reconcileBridgeAPIResults(ctx, a, st); err != nil {
 			return err
 		}
@@ -60,6 +63,11 @@ func (s *AIAppService) Bridge(ctx context.Context, id uint64) (*dto.AIBridgeView
 		for _, j := range st.Jobs {
 			v.Jobs = append(v.Jobs, convert.AIBridgeJobToDTO(j))
 		}
+		filesEnabled, err := s.domain.BridgeAttachmentsEnabled(st, a, version)
+		if err != nil {
+			return err
+		}
+		v.FilesEnabled = s.bridgeFiles != nil && filesEnabled
 		return nil
 	})
 	return v, aiStorageError(err)
@@ -140,13 +148,19 @@ func (s *AIAppService) bridgeDevice(ctx context.Context, token string, change fu
 		if err := s.domain.AuthenticateBridge(st, a, v[1], bridgeHash(token), version); err != nil {
 			return err
 		}
+		if err := s.pruneBridgeAttachments(ctx, st, a, time.Now()); err != nil {
+			return err
+		}
 		st.Device.LastSeen = time.Now()
 		return change(st, a)
 	}))
 }
 
-func (s *AIAppService) BridgeHeartbeat(ctx context.Context, token string) error {
-	return s.bridgeDevice(ctx, token, func(*do.AIBridgeState, do.AIAccess) error { return nil })
+func (s *AIAppService) BridgeHeartbeat(ctx context.Context, token string, supportsAttachments ...bool) error {
+	supports := len(supportsAttachments) > 0 && supportsAttachments[0]
+	return s.bridgeDevice(ctx, token, func(st *do.AIBridgeState, a do.AIAccess) error {
+		return s.domain.SetBridgeAttachmentSupport(st, a, supports)
+	})
 }
 
 func (s *AIAppService) SyncBridgeThread(ctx context.Context, token string, value do.AIImportedThread) error {
@@ -166,10 +180,13 @@ func (s *AIAppService) SyncBridgeThread(ctx context.Context, token string, value
 	})
 }
 
-func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, threadID, content string) (*dto.AIBridgeJob, error) {
+func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, threadID, content string, attachmentIDs ...[]string) (*dto.AIBridgeJob, error) {
 	a, version, err := s.bridgeOwner(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if len(attachmentIDs) > 0 && len(attachmentIDs[0]) > 0 && s.bridgeFiles == nil {
+		return nil, common.ServerErr.WithMsg("电脑附件同步尚未配置。")
 	}
 	var result dto.AIBridgeJob
 	var apiCommand AISendCommand
@@ -177,7 +194,7 @@ func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, thr
 	var apiMemory string
 	reserved, started := false, false
 	err = s.bridge.Update(ctx, id, func(st *do.AIBridgeState) error {
-		j, created, e := s.domain.CreateRoutedBridgeJob(st, a, version, requestID, threadID, content, time.Now())
+		j, created, e := s.domain.CreateRoutedBridgeJob(st, a, version, requestID, threadID, content, time.Now(), attachmentIDs...)
 		if e != nil {
 			return e
 		}
@@ -320,7 +337,7 @@ func (s *AIAppService) BridgeOfflineHistory(ctx context.Context, token, threadID
 	return result, aiStorageError(err)
 }
 
-func (s *AIAppService) ClaimBridge(ctx context.Context, token string) (*dto.AIBridgeClaim, error) {
+func (s *AIAppService) ClaimBridge(ctx context.Context, token string, supportsAttachments ...bool) (*dto.AIBridgeClaim, error) {
 	lease, err := bridgeRandom()
 	if err != nil {
 		return nil, common.ServerErr
@@ -330,7 +347,7 @@ func (s *AIAppService) ClaimBridge(ctx context.Context, token string) (*dto.AIBr
 		if err := s.reconcileBridgeAPIResults(ctx, a, st); err != nil {
 			return err
 		}
-		j, e := s.domain.ClaimBridgeJob(st, a, lease, time.Now())
+		j, e := s.domain.ClaimBridgeJob(st, a, lease, time.Now(), supportsAttachments...)
 		if j != nil {
 			result = &dto.AIBridgeClaim{Job: convert.AIBridgeJobToDTO(*j), Lease: j.Lease}
 		}

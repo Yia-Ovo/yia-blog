@@ -65,7 +65,7 @@ func (r *AIImportFileRepo) Get(ctx context.Context, adminID uint64, id string) (
 		if (m.Role != "user" && m.Role != "assistant") || len(m.Content) > 100000 {
 			return nil, errors.New("invalid imported message")
 		}
-		value.Messages = append(value.Messages, do.AIMessage{ID: m.ID, Role: m.Role, Content: RedactAIKnowledge(m.Content), Status: consts.AIStatusCompleted, CreateAt: m.CreateAt})
+		value.Messages = append(value.Messages, do.AIMessage{ID: m.ID, RequestID: m.RequestID, Role: m.Role, Content: RedactAIKnowledge(m.Content), Status: consts.AIStatusCompleted, CreateAt: m.CreateAt})
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -150,7 +150,7 @@ func (r *AIImportFileRepo) Put(ctx context.Context, value do.AIImportedThread) e
 	}
 	stored := model.AIImportedThreadModel{Version: 1, ID: value.ID, Title: RedactAIKnowledge(value.Title), Workspace: value.Workspace, UpdatedAt: value.UpdatedAt, Messages: []model.AIMessageModel{}}
 	for _, m := range value.Messages {
-		stored.Messages = append(stored.Messages, model.AIMessageModel{ID: m.ID, Role: m.Role, Content: RedactAIKnowledge(m.Content), Status: consts.AIStatusCompleted, CreateAt: m.CreateAt})
+		stored.Messages = append(stored.Messages, model.AIMessageModel{ID: m.ID, RequestID: m.RequestID, Role: m.Role, Content: RedactAIKnowledge(m.Content), Status: consts.AIStatusCompleted, CreateAt: m.CreateAt})
 	}
 	data, err := json.Marshal(stored)
 	if err != nil {

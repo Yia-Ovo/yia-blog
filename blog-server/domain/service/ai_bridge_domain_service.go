@@ -129,7 +129,7 @@ func (s *AIDomainService) ExpireBridge(st *do.AIBridgeState, now time.Time) {
 	}
 }
 
-func (s *AIDomainService) CreateBridgeJob(st *do.AIBridgeState, a do.AIAccess, version uint64, id, threadID, content string, now time.Time) (*do.AIBridgeJob, error) {
+func (s *AIDomainService) CreateBridgeJob(st *do.AIBridgeState, a do.AIAccess, version uint64, id, threadID, content string, now time.Time, attachmentIDs ...[]string) (*do.AIBridgeJob, error) {
 	if err := s.AuthorizeBridge(st, a); err != nil {
 		return nil, err
 	}
@@ -140,7 +140,11 @@ func (s *AIDomainService) CreateBridgeJob(st *do.AIBridgeState, a do.AIAccess, v
 	if st.Device.TokenVersion != version {
 		return nil, common.PermissionErr.WithMsg("密码已更新，请重新配对电脑。")
 	}
-	if !aiIDPattern.MatchString(id) || !aiImportedIDPattern.MatchString(threadID) || content == "" || !utf8.ValidString(content) || utf8.RuneCountInString(content) > 4000 {
+	var fileIDs []string
+	if len(attachmentIDs) > 0 {
+		fileIDs = attachmentIDs[0]
+	}
+	if len(fileIDs) > consts.AIBridgeAttachmentMaxCount || !aiIDPattern.MatchString(id) || !aiImportedIDPattern.MatchString(threadID) || (content == "" && len(fileIDs) == 0) || !utf8.ValidString(content) || utf8.RuneCountInString(content) > 4000 {
 		return nil, common.ParamErr
 	}
 	if st.Threads[threadID] != "yia-blog" && st.Threads[threadID] != "yia-project" {
@@ -149,11 +153,21 @@ func (s *AIDomainService) CreateBridgeJob(st *do.AIBridgeState, a do.AIAccess, v
 	for i := range st.Jobs {
 		j := &st.Jobs[i]
 		if j.ID == id {
-			if j.ThreadID != threadID || j.Content != content {
+			if content == "" && len(j.Attachments) > 0 {
+				content = bridgeAttachmentQuestion(j.Attachments)
+			}
+			if j.ThreadID != threadID || j.Content != content || !sameBridgeAttachmentIDs(j.Attachments, fileIDs) {
 				return nil, common.ParamErr
 			}
 			return j, nil
 		}
+	}
+	files, err := s.bridgeAttachmentsForSend(st, a, threadID, id, fileIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	if content == "" {
+		content = bridgeAttachmentQuestion(files)
 	}
 	s.ExpireBridge(st, now)
 	pending := 0
@@ -187,12 +201,22 @@ func (s *AIDomainService) CreateBridgeJob(st *do.AIBridgeState, a do.AIAccess, v
 		}
 	}
 	st.Requests++
-	st.Jobs = append(st.Jobs, do.AIBridgeJob{ID: id, ThreadID: threadID, Content: content, Executor: consts.AIBridgeExecutorDesktop, Status: consts.AIBridgeQueued, CreatedAt: now, UpdatedAt: now})
+	for i := range files {
+		files[i].JobID = id
+		files[i].ExpiresAt = now.Add(consts.AIBridgeAttachmentRetention)
+		for n := range st.Attachments {
+			if st.Attachments[n].ID == files[i].ID {
+				st.Attachments[n] = files[i]
+				break
+			}
+		}
+	}
+	st.Jobs = append(st.Jobs, do.AIBridgeJob{ID: id, ThreadID: threadID, Content: content, Attachments: files, Executor: consts.AIBridgeExecutorDesktop, Status: consts.AIBridgeQueued, CreatedAt: now, UpdatedAt: now})
 	return &st.Jobs[len(st.Jobs)-1], nil
 }
 
 // CreateRoutedBridgeJob 在保存队列的同一临界区选择执行端；重试始终返回原执行端。
-func (s *AIDomainService) CreateRoutedBridgeJob(st *do.AIBridgeState, a do.AIAccess, version uint64, id, threadID, content string, now time.Time) (*do.AIBridgeJob, bool, error) {
+func (s *AIDomainService) CreateRoutedBridgeJob(st *do.AIBridgeState, a do.AIAccess, version uint64, id, threadID, content string, now time.Time, attachmentIDs ...[]string) (*do.AIBridgeJob, bool, error) {
 	exists := false
 	for _, j := range st.Jobs {
 		if j.ID == id {
@@ -200,11 +224,11 @@ func (s *AIDomainService) CreateRoutedBridgeJob(st *do.AIBridgeState, a do.AIAcc
 			break
 		}
 	}
-	j, err := s.CreateBridgeJob(st, a, version, id, threadID, content, now)
+	j, err := s.CreateBridgeJob(st, a, version, id, threadID, content, now, attachmentIDs...)
 	if err != nil || exists {
 		return j, false, err
 	}
-	if !st.Device.LastSeen.Add(consts.AIBridgeOnlineDuration).After(now) {
+	if len(j.Attachments) == 0 && !st.Device.LastSeen.Add(consts.AIBridgeOnlineDuration).After(now) {
 		j.Executor = consts.AIBridgeExecutorAPI
 	}
 	return j, true, nil
@@ -339,10 +363,12 @@ func (s *AIDomainService) BridgeAPIContext(st *do.AIBridgeState, a do.AIAccess, 
 	return do.AIConversation{ContextMode: consts.AIContextProject, OriginImportID: imported.ID, Messages: messages}, nil
 }
 
-func (s *AIDomainService) ClaimBridgeJob(st *do.AIBridgeState, a do.AIAccess, lease string, now time.Time) (*do.AIBridgeJob, error) {
+func (s *AIDomainService) ClaimBridgeJob(st *do.AIBridgeState, a do.AIAccess, lease string, now time.Time, supportsAttachments ...bool) (*do.AIBridgeJob, error) {
 	if err := s.AuthorizeBridge(st, a); err != nil {
 		return nil, err
 	}
+	supports := len(supportsAttachments) > 0 && supportsAttachments[0]
+	st.Device.SupportsAttachments = supports
 	s.ExpireBridge(st, now)
 	for i := range st.Jobs {
 		j := &st.Jobs[i]
@@ -350,6 +376,9 @@ func (s *AIDomainService) ClaimBridgeJob(st *do.AIBridgeState, a do.AIAccess, le
 			continue
 		}
 		if j.Status == consts.AIBridgeRunning || j.Status == consts.AIBridgeClaimed {
+			if len(j.Attachments) > 0 && !supports {
+				return nil, nil
+			}
 			return j, nil
 		}
 	}
@@ -362,6 +391,9 @@ func (s *AIDomainService) ClaimBridgeJob(st *do.AIBridgeState, a do.AIAccess, le
 	for i := range st.Jobs {
 		j := &st.Jobs[i]
 		if j.Executor != consts.AIBridgeExecutorAPI && j.Status == consts.AIBridgeQueued {
+			if len(j.Attachments) > 0 && !supports {
+				return nil, nil
+			}
 			j.Status = consts.AIBridgeClaimed
 			j.Lease = lease
 			j.LeaseUntil = now.Add(consts.AIBridgeClaimDuration)

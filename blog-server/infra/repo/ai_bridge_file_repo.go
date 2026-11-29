@@ -51,7 +51,7 @@ func (r *AIBridgeFileRepo) Update(ctx context.Context, id uint64, change func(*d
 			return err
 		}
 		var v model.AIBridgeModel
-		if json.Unmarshal(data, &v) != nil || (v.Version != 1 && v.Version != consts.AIBridgeStateVersion) || v.AdminID != id {
+		if json.Unmarshal(data, &v) != nil || (v.Version != 1 && v.Version != 2 && v.Version != consts.AIBridgeStateVersion) || v.AdminID != id {
 			return errors.New("invalid bridge owner")
 		}
 		storedVersion = v.Version

@@ -122,7 +122,7 @@ func (h *AIHandler) SyncImportedThread(c *gin.Context) {
 	}
 	value := do.AIImportedThread{AdminID: id, ID: req.ID, Title: req.Title, Workspace: req.Workspace, UpdatedAt: req.UpdatedAt}
 	for _, m := range req.Messages {
-		value.Messages = append(value.Messages, do.AIMessage{ID: m.ID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
+		value.Messages = append(value.Messages, do.AIMessage{ID: m.ID, RequestID: m.ClientRequestID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
 	}
 	aiWrite(c, nil, h.app.SyncImportedThread(ctx, value))
 }

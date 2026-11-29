@@ -94,7 +94,7 @@ func TestAIBridgeInvalidVersionAndOwnerNeverModifyExistingFile(t *testing.T) {
 	for _, test := range []struct {
 		version int
 		owner   uint64
-	}{{3, 1}, {2, 2}} {
+	}{{consts.AIBridgeStateVersion + 1, 1}, {2, 2}} {
 		directory := t.TempDir()
 		path := filepath.Join(directory, "admin-1.json")
 		data, err := json.Marshal(model.AIBridgeModel{Version: test.version, AdminID: test.owner, Jobs: []model.AIBridgeJobModel{{Answer: "must preserve"}}})
@@ -112,5 +112,39 @@ func TestAIBridgeInvalidVersionAndOwnerNeverModifyExistingFile(t *testing.T) {
 		if err != nil || string(data) != string(after) {
 			t.Fatal("unsupported existing state was overwritten")
 		}
+	}
+}
+
+func TestAIBridgeVersionTwoUpgradeRetainsAnswersAndAttachmentMetadata(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "admin-1.json")
+	now := time.Now().UTC().Truncate(time.Second)
+	legacy := model.AIBridgeModel{Version: 2, AdminID: 1, Device: model.AIBridgeDeviceModel{ID: "device", TokenHash: "synthetic", TokenVersion: 7}, Threads: map[string]string{"thread-00000000001": "yia-blog"}, Jobs: []model.AIBridgeJobModel{{ID: "api-request-00001", Executor: consts.AIBridgeExecutorAPI, Answer: "saved answer", Status: consts.AIBridgeCompleted}}}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := do.AIBridgeAttachment{ID: "attachment-file01", Name: "原文件.pdf", AdminID: 1, ThreadID: "thread-00000000001", JobID: "request-file-0001", Size: 5, SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", MediaType: "application/pdf", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := NewAIBridgeFileRepo(directory).Update(context.Background(), 1, func(st *do.AIBridgeState) error {
+		if st.Device.TokenVersion != 7 || st.Jobs[0].Answer != "saved answer" {
+			t.Fatal("version-two state lost")
+		}
+		st.Device.SupportsAttachments = true
+		st.Attachments = []do.AIBridgeAttachment{file}
+		st.Jobs = append(st.Jobs, do.AIBridgeJob{ID: file.JobID, ThreadID: file.ThreadID, Attachments: []do.AIBridgeAttachment{file}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewAIBridgeFileRepo(directory).Update(context.Background(), 1, func(st *do.AIBridgeState) error {
+		if !st.Device.SupportsAttachments || st.Jobs[0].Answer != "saved answer" || len(st.Attachments) != 1 || st.Attachments[0] != file || len(st.Jobs[1].Attachments) != 1 || st.Jobs[1].Attachments[0] != file {
+			t.Fatal("attachment metadata changed across restart")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

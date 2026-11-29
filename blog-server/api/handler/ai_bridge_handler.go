@@ -7,6 +7,7 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"github.com/gin-gonic/gin"
+	"io"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ func (h *AIHandler) SendBridge(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	v, e := h.app.SendBridge(ctx, id, req.ID, req.ThreadID, req.Content)
+	v, e := h.app.SendBridge(ctx, id, req.ID, req.ThreadID, req.Content, req.AttachmentIDs)
 	aiWrite(c, v, e)
 }
 
@@ -58,7 +59,12 @@ func bridgeToken(c *gin.Context) string {
 func (h *AIHandler) BridgeHeartbeat(c *gin.Context) {
 	ctx, cancel, _ := aiRequest(c)
 	defer cancel()
-	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c)))
+	var request dto.AIBridgeClientReq
+	if err := c.ShouldBindJSON(&request); err != nil && err != io.EOF {
+		aiWrite(c, nil, common.ParamErr)
+		return
+	}
+	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
 }
 
 func (h *AIHandler) BridgeOfflineHistory(c *gin.Context) {
@@ -75,7 +81,12 @@ func (h *AIHandler) BridgeOfflineHistory(c *gin.Context) {
 func (h *AIHandler) ClaimBridge(c *gin.Context) {
 	ctx, cancel, _ := aiRequest(c)
 	defer cancel()
-	v, e := h.app.ClaimBridge(ctx, bridgeToken(c))
+	var request dto.AIBridgeClientReq
+	if err := c.ShouldBindJSON(&request); err != nil && err != io.EOF {
+		aiWrite(c, nil, common.ParamErr)
+		return
+	}
+	v, e := h.app.ClaimBridge(ctx, bridgeToken(c), request.SupportsAttachments)
 	aiWrite(c, v, e)
 }
 func (h *AIHandler) ReportBridge(c *gin.Context) {
@@ -98,7 +109,7 @@ func (h *AIHandler) SyncBridgeThread(c *gin.Context) {
 	}
 	v := do.AIImportedThread{ID: r.ID, Title: r.Title, Workspace: r.Workspace, UpdatedAt: r.UpdatedAt}
 	for _, m := range r.Messages {
-		v.Messages = append(v.Messages, do.AIMessage{ID: m.ID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
+		v.Messages = append(v.Messages, do.AIMessage{ID: m.ID, RequestID: m.ClientRequestID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
 	}
 	aiWrite(c, nil, h.app.SyncBridgeThread(ctx, bridgeToken(c), v))
 }

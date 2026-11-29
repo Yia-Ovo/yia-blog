@@ -40,6 +40,9 @@ type AIMessage struct {
 	CreateAt    time.Time      `json:"create_at"`
 	Sources     []AISource     `json:"sources"`
 	Attachments []AIAttachment `json:"attachments,omitempty"`
+	// ClientRequestID 和 BridgeAttachments 由原会话与私人附件任务核对后返回，不包含图片字节或文件路径。
+	ClientRequestID   string               `json:"client_request_id,omitempty"`
+	BridgeAttachments []AIBridgeAttachment `json:"bridge_attachments,omitempty"`
 }
 type AIConversation struct {
 	OriginImportID string      `json:"origin_import_id,omitempty"`
@@ -78,6 +81,8 @@ type AISyncImportMessage struct {
 	Role     string    `json:"role" binding:"required,oneof=user assistant"`
 	Content  string    `json:"content" binding:"required,max=100000"`
 	CreateAt time.Time `json:"create_at"`
+	// ClientRequestID 是 Codex 用户消息保留的客户端请求标识；旧同步器可省略。
+	ClientRequestID string `json:"client_request_id" binding:"omitempty,min=16,max=64"`
 }
 type AIOverview struct {
 	Model                   string           `json:"model"`

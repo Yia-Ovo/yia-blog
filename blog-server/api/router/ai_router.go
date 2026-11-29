@@ -27,6 +27,8 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	private.POST("/bridge/pair", h.PairBridge)
 	private.POST("/bridge/revoke", h.RevokeBridge)
 	private.POST("/bridge/send", h.SendBridge)
+	private.POST("/bridge/attachment", h.UploadBridgeAttachment)
+	private.POST("/bridge/attachment/preview", h.PreviewBridgeAttachment)
 	g.POST("/send", h.Send)
 	g.POST("/memory", h.SetMemory)
 	g.POST("/delete", h.DeleteConversation)
@@ -41,4 +43,5 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	bridge.POST("/sync", h.SyncBridgeThread)
 	bridge.POST("/claim", h.ClaimBridge)
 	bridge.POST("/report", h.ReportBridge)
+	bridge.POST("/attachment", h.DownloadBridgeAttachment)
 }

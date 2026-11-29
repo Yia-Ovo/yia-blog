@@ -8,6 +8,7 @@ blog-server/.env
 logs/
 blog-server/logs/
 .gocache/
+__pycache__/
 
 # Claude Code local guidance
 CLAUDE.md

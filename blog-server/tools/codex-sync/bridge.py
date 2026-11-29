@@ -5,6 +5,7 @@ import ctypes
 from ctypes import wintypes
 import datetime as dt
 import hashlib
+import http.client
 import importlib.util
 import json
 import math
@@ -21,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 spec = importlib.util.spec_from_file_location('codex_exporter', Path(__file__).with_name('export-codex-chats.py'))
 exporter = importlib.util.module_from_spec(spec)
@@ -28,8 +30,14 @@ spec.loader.exec_module(exporter)
 desktop_spec = importlib.util.spec_from_file_location('codex_desktop_transport', Path(__file__).with_name('desktop_transport.py'))
 desktop_transport = importlib.util.module_from_spec(desktop_spec)
 desktop_spec.loader.exec_module(desktop_transport)
+attachment_spec = importlib.util.spec_from_file_location('codex_bridge_attachments', Path(__file__).with_name('bridge_attachments.py'))
+attachments = importlib.util.module_from_spec(attachment_spec)
+attachment_spec.loader.exec_module(attachments)
 
 RUN_TIMEOUT_SECONDS = 1100
+HTTP_JSON_MAX_BYTES = 9 << 20
+HTTP_RESPONSE_CHUNK_BYTES = 64 << 10
+HTTP_ENCODED_OVERHEAD_BYTES = 64 << 10
 OBSERVE_INTERVAL_SECONDS = 10
 RUN_ENDING_SECONDS = 65
 OFFLINE_SYNC_SECONDS = 20
@@ -93,22 +101,87 @@ def deadline_timeout(default, deadline=None):
     return min(default, remaining)
 
 
-def response_bytes(response, deadline=None):
-    if deadline is None:
-        return response.read(9 << 20)
-    value = bytearray()
-    while len(value) < (9 << 20):
+def response_bytes(response, deadline=None, limit=HTTP_JSON_MAX_BYTES):
+    """在同一截止时间内受限解码 HTTP；预算和文件校验针对解压后的原字节。"""
+    deadline_timeout(20, deadline)
+    if type(limit) is not int or not 0 <= limit <= HTTP_JSON_MAX_BYTES:
+        raise BridgeError('Website response exceeds the byte budget')
+    headers = getattr(response, 'headers', None)
+    encoding = headers.get('Content-Encoding', '') if headers is not None else ''
+    # 旧无头部测试替身的 get() 返回 Mock，按缺省未编码响应兼容。
+    if not isinstance(encoding, str):
+        encoding = ''
+    get_all = getattr(headers, 'get_all', None)
+    encodings = get_all('Content-Encoding') if callable(get_all) else None
+    if isinstance(encodings, (list, tuple)) and len(encodings) > 1:
+        raise BridgeError('Website response encoding is unsupported')
+    encoding = encoding.strip().lower()
+    if encoding not in ('', 'identity', 'gzip'):
+        raise BridgeError('Website response encoding is unsupported')
+    encoded_limit = limit + HTTP_ENCODED_OVERHEAD_BYTES if encoding == 'gzip' else limit
+    length = headers.get('Content-Length') if headers is not None else None
+    if not isinstance(length, str):
+        length = None
+    if length is not None:
+        if not length.isascii() or not length.isdecimal() or len(length) > 20:
+            raise BridgeError('Website response length is invalid')
+        length = int(length)
+        if length > encoded_limit:
+            raise BridgeError('Website response exceeds the byte budget')
+    single_read = deadline is None and encoding != 'gzip'
+    reader = response.read if single_read else getattr(response, 'read1', response.read)
+
+    def read_chunk(amount):
         timeout = deadline_timeout(20, deadline)
         # HTTPSResponse 的 SocketIO 持有实际连接；每次读一块前收紧剩余等待时间。
         connection = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
         if connection is not None:
             connection.settimeout(timeout)
-        chunk = response.read1(min(64 << 10, (9 << 20) - len(value)))
+        try:
+            chunk = reader(amount)
+        except http.client.HTTPException:
+            deadline_timeout(20, deadline)
+            raise BridgeError('Website response is incomplete') from None
         deadline_timeout(20, deadline)
+        if not isinstance(chunk, bytes):
+            raise BridgeError('Website response is invalid')
+        return chunk
+
+    if single_read:
+        value = read_chunk(limit + 1)
+        if len(value) > limit:
+            raise BridgeError('Website response exceeds the byte budget')
+        if length is not None and len(value) != length:
+            raise BridgeError('Website response is incomplete')
+        return value
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == 'gzip' else None
+    value, encoded_size = bytearray(), 0
+    while True:
+        chunk = read_chunk(min(HTTP_RESPONSE_CHUNK_BYTES, encoded_limit + 1 - encoded_size))
         if not chunk:
-            break
+            if decoder is not None and not decoder.eof:
+                raise BridgeError('Website compressed response is incomplete')
+            if length is not None and encoded_size != length:
+                raise BridgeError('Website response is incomplete')
+            return bytes(value)
+        encoded_size += len(chunk)
+        if encoded_size > encoded_limit:
+            raise BridgeError('Website response exceeds the byte budget')
+        if decoder is not None:
+            if decoder.eof:
+                raise BridgeError('Website compressed response has trailing data')
+            try:
+                # 多留一个字节识别超限；max_length=0 会解除 zlib 的输出上限。
+                chunk = decoder.decompress(chunk, limit + 1 - len(value))
+            except zlib.error:
+                deadline_timeout(20, deadline)
+                raise BridgeError('Website compressed response is invalid') from None
+            deadline_timeout(20, deadline)
+            if decoder.unused_data:
+                raise BridgeError('Website compressed response has trailing data')
         value.extend(chunk)
-    return bytes(value)
+        if len(value) > limit or (decoder is not None and decoder.unconsumed_tail):
+            raise BridgeError('Website response exceeds the byte budget')
 
 
 def atomic_json(path, data):
@@ -314,7 +387,7 @@ class HTTP:
 
     def post(self, method, data=None, deadline=None):
         body = json.dumps(data or {}, ensure_ascii=False).encode('utf-8')
-        headers = {'Content-Type': 'application/json', 'User-Agent': 'Yia-Codex-Bridge/1'}
+        headers = {'Content-Type': 'application/json', 'Accept-Encoding': 'identity', 'User-Agent': 'Yia-Codex-Bridge/1'}
         if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
         request = urllib.request.Request(self.server + '/api/blog/v1/device/ai/' + method, body, headers, method='POST')
@@ -330,6 +403,41 @@ class HTTP:
                 raise DeviceAuthError('Device permission was revoked; pair again')
             raise BridgeError('Website rejected the device request')
         return value.get('data')
+
+    def download_attachment(self, job_id, attachment, lease, deadline):
+        body = json.dumps({'job_id': job_id, 'attachment_id': attachment['id'], 'lease': lease}).encode('utf-8')
+        headers = {'Content-Type': 'application/json', 'Accept-Encoding': 'identity', 'Authorization': 'Bearer ' + self.token, 'User-Agent': 'Yia-Codex-Bridge/1'}
+        request = urllib.request.Request(self.server + '/api/blog/v1/device/ai/attachment', body, headers, method='POST')
+        try:
+            with self.opener.open(request, timeout=deadline_timeout(20, deadline)) as response:
+                media = response.headers.get('Content-Type', '').split(';', 1)[0].strip().lower()
+                if media == 'application/json':
+                    raw = self.read_attachment_body(response, 64 << 10, deadline)
+                    value = json.loads(raw)
+                    deadline_timeout(20, deadline)
+                    if isinstance(value, dict) and value.get('code') in (401, 403, 11009, 15001):
+                        raise DeviceAuthError('Device permission was revoked; pair again')
+                    raise BridgeError('Website rejected the attachment request')
+                if response.status != 200 or media != 'application/octet-stream':
+                    raise BridgeError('Website did not return an attachment')
+                data = self.read_attachment_body(response, attachment['size'], deadline)
+                if len(data) != attachment['size']:
+                    raise BridgeError('Attachment response size differs')
+                return data
+        except urllib.error.HTTPError as error:
+            deadline_timeout(20, deadline)
+            if error.code in (401, 403):
+                raise DeviceAuthError('Device permission was revoked; pair again') from None
+            raise BridgeError('Attachment connection failed') from None
+        except (urllib.error.URLError, ValueError, TimeoutError, OSError):
+            deadline_timeout(20, deadline)
+            raise BridgeError('Attachment connection failed') from None
+
+    @staticmethod
+    def read_attachment_body(response, limit, deadline):
+        if type(limit) is not int or not 0 <= limit <= attachments.MAX_FILE_BYTES:
+            raise BridgeError('Attachment response exceeds the byte budget')
+        return response_bytes(response, deadline, limit)
 
 
 class RPC:
@@ -631,7 +739,7 @@ class Bridge:
                         # 后台单会话读取失败不阻塞领取；完成回执依赖的选中同步仍必须成功。
                         continue
                     if value:
-                        self.http.post('heartbeat', deadline=deadline)
+                        self.http.post('heartbeat', {'supports_attachments': True}, deadline=deadline)
                         self.http.post('sync', value, deadline=deadline)
                         self.state['sync'][identity] = thread['updatedAt']
                         if anchor:
@@ -729,7 +837,7 @@ class Bridge:
         while time.monotonic() < expires:
             if time.monotonic() >= next_heartbeat:
                 try:
-                    self.http.post('heartbeat', deadline=expires)
+                    self.http.post('heartbeat', {'supports_attachments': True}, deadline=expires)
                 except DeviceAuthError:
                     self.interrupt_current(claim, turn_id, deadline=expires + RUN_ENDING_SECONDS)
                     raise
@@ -870,6 +978,9 @@ class Bridge:
         if resumed.get('status', {}).get('type') == 'active':
             self.report(claim, 'queued', message='电脑正在处理这段会话，稍后接续。')
             return
+        if job.get('attachments') and (thread.get('id') != job['thread_id'] or resumed.get('id') != job['thread_id']):
+            self.report(claim, 'failed', message='附件目标原会话无法核对，请在电脑检查；这条消息未执行。')
+            return
         try:
             if getattr(self, 'offline_history_supported', False):
                 # 领取任务时可能刚补回 API 答案，启动前再读取一次，避免缺少已答上下文。
@@ -882,6 +993,15 @@ class Bridge:
         except (BridgeError, OSError, ValueError):
             self.report(claim, 'queued', message='手机离线问答记录暂未能核对，稍后接续；这条新消息未执行。')
             return
+        try:
+            inputs = attachments.prepare_inputs(resumed['cwd'], identity, job.get('attachments'), prompt,
+                                                lambda info, deadline: self.http.download_attachment(identity, info, claim['lease'], deadline),
+                                                thread_id=job['thread_id'])
+        except DeviceAuthError:
+            raise
+        except (attachments.AttachmentError, BridgeError, OSError, ValueError):
+            self.report(claim, 'queued', message='附件暂未能完整同步到电脑，稍后重试；这条消息未执行。')
+            return
         self.report(claim, 'running')
         # Persist intent BEFORE turn/start. An ambiguous start is never blindly repeated.
         self.state['jobs'][identity] = {'phase': 'intent', 'thread': job['thread_id'], 'deadline': time.time() + RUN_TIMEOUT_SECONDS}
@@ -890,7 +1010,7 @@ class Bridge:
         self.save()
         self.rpc.approval_blocked = False
         try:
-            result = self.rpc.call('turn/start', {'threadId': job['thread_id'], 'clientUserMessageId': identity, 'input': [{'type': 'text', 'text': prompt}], 'approvalPolicy': 'on-request', 'sandboxPolicy': {'type': 'workspaceWrite', 'writableRoots': [resumed['cwd']], 'networkAccess': False, 'excludeTmpdirEnvVar': True, 'excludeSlashTmp': True}})
+            result = self.rpc.call('turn/start', {'threadId': job['thread_id'], 'clientUserMessageId': identity, 'input': inputs, 'approvalPolicy': 'on-request', 'sandboxPolicy': {'type': 'workspaceWrite', 'writableRoots': [resumed['cwd']], 'networkAccess': False, 'excludeTmpdirEnvVar': True, 'excludeSlashTmp': True}})
         except RPCDisconnected:
             raise
         except RPCError:
@@ -910,7 +1030,7 @@ class Bridge:
             self.report(claim, 'uncertain', turn['id'], '无法读取本地任务状态，请在电脑核对；不会重复执行。', deadline=ending)
 
     def once(self):
-        heartbeat = self.http.post('heartbeat')
+        heartbeat = self.http.post('heartbeat', {'supports_attachments': True})
         self.offline_history_supported = isinstance(heartbeat, dict) and heartbeat.get('offline_history') is True
         self.offline_history_ready = not self.offline_history_supported
         if self.offline_history_supported:
@@ -925,7 +1045,7 @@ class Bridge:
         if time.monotonic() - self.last_sync >= 15:
             self.sync()
             self.last_sync = time.monotonic()
-        claim = self.http.post('claim')
+        claim = self.http.post('claim', {'supports_attachments': True})
         if claim:
             if claim['job'].get('executor', 'desktop') != 'desktop':
                 raise BridgeError('A server API request cannot be executed on this computer')

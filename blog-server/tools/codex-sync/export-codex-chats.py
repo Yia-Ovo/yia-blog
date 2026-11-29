@@ -19,6 +19,7 @@ import tomllib
 MAX_FILE = 8 << 20
 ALLOWED_NAMES = {'yia-blog', 'yia-project'}
 SECRET = re.compile(r'(?i)sk-[\w-]{12,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|(?:api[_-]?key|password|secret|authorization|(?:access|refresh)[_-]?token)\s*[:=]\s*[\"\']?(?:Bearer\s+)?[\w./+-]{16,}')
+CLIENT_REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{16,64}\Z')
 
 
 def redact(text, secrets=()):
@@ -78,7 +79,12 @@ def text_messages(thread, secrets=()):
                 continue
             seen.add(identity)
             # 同步水位可以变新，已记录的消息时间不能随整个聊天的更新时间刷新。
-            result.append({'id': identity, 'role': role, 'content': text, 'create_at': message_time(thread, turn, item)})
+            message = {'id': identity, 'role': role, 'content': text, 'create_at': message_time(thread, turn, item)}
+            # 只携带用户消息的原请求 ID，供网页关联原文件；不从文字或图片路径猜测身份。
+            client_id = item.get('clientId')
+            if role == 'user' and isinstance(client_id, str) and CLIENT_REQUEST_ID.fullmatch(client_id):
+                message['client_request_id'] = client_id
+            result.append(message)
     return result
 
 

@@ -35,6 +35,7 @@ type AIAppService struct {
 	provider      repo.AIModelRepo
 	imports       repo.AIImportRepo
 	bridge        repo.AIBridgeRepo
+	bridgeFiles   repo.AIBridgeAttachmentRepo
 	workspace     repo.AIWorkspaceRepo
 	workerEnabled bool
 	workerKey     string
