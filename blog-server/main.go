@@ -29,6 +29,7 @@ import (
 	"blog-server/common/utils/logger"
 	"blog-server/config"
 	"blog-server/ioc"
+	"context"
 )
 
 func main() {
@@ -46,6 +47,8 @@ func main() {
 	c := ioc.NewContainer(db, rdb, conf)
 	defer c.ReadCacheRedis.Close()
 	ioc.AppContainer = c // 赋值给全局访问点
+	stopNews := c.NewsApp.Start(context.Background())
+	defer stopNews()
 
 	// 4. 初始化路由（只传容器）
 	r := router.NewRouter(conf, c, func() error { return nil })

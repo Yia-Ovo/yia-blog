@@ -29,6 +29,7 @@ var AppContainer *Container
 
 // Container 真正的DI容器，所有依赖放在结构体里
 type Container struct {
+	NewsApp                 *appSrv.NewsAppService
 	AIApp                   *appSrv.AIAppService
 	LearningApp             *appSrv.LearningAppService
 	WeatherApp              *appSrv.WeatherAppService
@@ -143,6 +144,7 @@ func NewContainer(
 	c.AppearanceDomain = domainSrv.NewAppearanceDomainService(c.AppearanceRepo)
 	c.AppearanceApp = appSrv.NewAppearanceAppService(c.AppearanceDomain)
 	c.WeatherApp = appSrv.NewWeatherAppService(domainSrv.NewWeatherDomainService(), infraRepo.NewWeatherHTTPRepo())
+	c.NewsApp = appSrv.NewNewsAppService(domainSrv.NewNewsDomainService(), infraRepo.NewNewsHTTPRepo(), infraRepo.NewNewsFileRepo(conf.Storage.NewsDir))
 	ai := conf.AI.Effective()
 	readingAccess := domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit)
 	c.LearningApp = appSrv.NewLearningAppService(domainSrv.NewLearningDomainService(readingAccess), infraRepo.NewLearningFileRepo(ai.KnowledgeDir), infraRepo.NewLearningProgressFileRepo(ai.LearningDir))

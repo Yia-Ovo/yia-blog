@@ -74,6 +74,7 @@ func (r *Router) route(rg *gin.RouterGroup) {
 		r.commentRouter(v1)
 		r.appearanceRouter(v1)
 		r.weatherRouter(v1)
+		r.newsRouter(v1)
 		r.avatarRouter(v1)
 		r.aiRouter(v1)
 		r.learningRouter(v1)

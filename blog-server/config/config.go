@@ -41,6 +41,7 @@ type GlobalConfig struct {
 
 // StorageConfig 的目录由部署方设置，空值使用进程工作目录下的 uploads 对应资源子目录。
 type StorageConfig struct {
+	NewsDir         string `yaml:"news_dir"` // 公开技术资讯快照目录；空值使用 uploads/news。
 	ArticleImageDir string `yaml:"article_image_dir"`
 	AvatarDir       string `yaml:"avatar_dir"`
 }

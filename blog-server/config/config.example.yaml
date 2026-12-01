@@ -64,6 +64,7 @@ logger:
   max_age: 7
   compress: true
 storage:
+  news_dir: uploads/news
   avatar_dir: uploads/avatars
   article_image_dir: uploads/articles
 ai:
