@@ -6,6 +6,7 @@ import StatePanel from './components/StatePanel'
 import HomeView from './views/HomeView'
 
 const NovelView = lazy(() => import('./views/NovelView'))
+const NewsView = lazy(() => import('./views/NewsView'))
 // 首页随入口加载，避免主脚本执行后再串行下载首页模块；其他页面保持按需加载。
 const DashboardView = lazy(() => import('./views/DashboardView'))
 const ArticleView = lazy(() => import('./views/ArticleView'))
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([{
     { path: '/', element: <HomeView />, handle: { title: '文章' } },
     { path: '/dashboard', element: <DashboardView />, handle: { title: '数据看板' } },
     { path: '/novels', element: <NovelView />, handle: { title: '小说' } },
+    { path: '/news', element: <NewsView />, handle: { title: '技术资讯' } },
     { path: '/articles/:id', element: <ArticleView />, handle: { title: '阅读' } },
     { path: '/login', element: <AuthView key="user-login" identity="user" />, handle: { title: '登录' } },
     { path: '/register', element: <AuthView key="register" identity="user" register />, handle: { title: '注册' } },

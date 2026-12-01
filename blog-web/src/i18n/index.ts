@@ -1,4 +1,5 @@
 import { weatherMessages } from './weather'
+import { newsMessages } from './news'
 import { aiMessages } from './ai'
 import { learningMessages } from './learning'
 import { homeUpdatesMessages } from './homeUpdates'
@@ -15,6 +16,7 @@ export type Locale = typeof locales[number]
 export const localeNames: Record<Locale, string> = { 'zh-CN': '中文', en: 'English', ja: '日本語', vi: 'Tiếng Việt' }
 export const localeStorageKey = 'yia.locale'
 export const messages: Record<string, { en: string; ja: string; vi: string }> = {
+  ...newsMessages,
   ...aiMessages,
   ...learningMessages,
   ...homeUpdatesMessages, ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...accountMessages, ...editorMessages, ...commonMessages,

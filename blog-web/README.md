@@ -39,6 +39,7 @@ Origin 是精确匹配，不含尾斜杠；实际生产部署请配置生产来�
 | 页面 | 路径 | 接口权限 |
 |---|---|---|
 | 首页 / 搜索 / 分类 | `/` | 公开 |
+| 技术资讯 | `/news` | 公开只读 |
 | 阅读 / 评论 | `/articles/:id` | 阅读公开，评论操作需用户登录 |
 | 用户登录 / 注册 | `/login`、`/register` | 公开 |
 | 我的文章 / 写作 | `/me/articles`、`/write/new`、`/write/:id` | 用户 Authorization |
@@ -82,3 +83,26 @@ React 首版及 lockfile 已提交为 `1453c50`，配套 JWT 同秒重登录修�
 ## 最新交付（2026-10-06）
 
 四语言、每日主题、头像与文章图片、草稿恢复及 Markdown 导入已上线。最新前端117项测试、类型检查和构建通过；导入另通过本地及公网桌面/手机浏览器验收。上文19项是首版历史记录。浏览器草稿仅保存在本机，图片与数据库须单独备份；业务正文不会自动翻译。
+
+## AI 发现与 GitHub 项目（2026-12-01，本地完成，待上线）
+
+`/news` 为公开只读栏目，调用 `/api/blog/v1/news/list`，每页固定 15 条。默认 `view=focus` 展示 AI 模型、工具和教程；`view=projects` 展示 GitHub 项目；`view=all` 保留按时间排列的全部动态，旧 topic/page 书签继续使用这一视图。
+
+| 参数 | 可用值 | 作用 |
+| --- | --- | --- |
+| `topic` | `go`、`ai`、`engineering` | 按主题筛选，可省略 |
+| `family` | `claude`、`openai`、`google`、`open-source`、`bytedance`、`black-forest` | 按来源方向筛选，可省略 |
+| `category` | `text`、`image`、`video`、`audio`、`tool`、`tutorial`、`project`、`new-project` | 按内容分类筛选，可省略 |
+| `page` | `1`—`1000` | 页码，默认 1 |
+
+当前声明 18 个固定来源：Go、OpenAI 资讯及两种 SDK 发布、GitHub Engineering、Kubernetes、Cloudflare、两个官方 YouTube 频道、Antigravity、DeepMind、Anthropic、Hugging Face、ByteDance Seed、Black Forest Labs，以及三个 GitHub 项目查询。社区文章和项目标注实际出处，来源方向不代表厂商公告或 GitHub 推荐。
+
+服务启动恢复 JSON 快照并立即采集，随后每小时更新。多数来源读取 RSS/Atom；Anthropic、Seed、BFL 解析官方列表内带真实日期的卡片；YouTube 读取频道 Atom。Domain 校验来源、URL、日期和技术范围，最多保留每来源 30 条。某源失败时保留旧内容和成功时间。页面访问和刷新仅读快照，后台每 5 分钟重新读取列表，不触发上游抓取。采集循环按单服务实例运行，不写博客文章表；Seed 首页仅提供最新更新卡片。
+
+GitHub 官方 Search API 固定查询近 30 天活跃、累计 Star 超过 100 的 AI/Go 项目，以及近 90 天创建、Star 超过 20 的 AI 新项目，各最多 15 条。筛选后按 URL 去重，项目按累计 Star 排序。卡片展示主要语言、`pushed_at` 更新日期及仓库/releases 页入口；不自动读取完整 README 或执行仓库代码，不声称是官方 Trending 或每日涨星。SDK 版本更新可在全部动态查看。
+
+内容支持多标签，同一教程可属于视频和教程。精选按内容类型、发布用语、摘要和时间整理，关注权重仅在最近 21 天生效。部分已整理条目有中文导读，原题和摘要可展开，未知条目保留原文。没有全网搜索、付费 AI 总结、全文转载或 X 接入；技术关键词过滤不等于全文审核。
+
+可选 `storage.news_dir` 默认 `uploads/news`，生产应设为与 release 分离的持久目录，如 `/var/lib/yia-blog/news`；不需要建表或修改 JWT。来源菜单适配深浅主题与短屏，支持触屏、方向键/Home/End/Enter/Escape、Tab 和外部关闭。
+
+本地预览 `http://127.0.0.1:4190/news`；GitHub 示例 `?view=projects`，Seedance 示例 `?view=focus&category=video&family=bytedance`。已验证 Go 全量 test/vet/Linux 构建、前端 237 项/类型/生产构建、最终相关 14 项及六组浏览器布局和键盘检查。本地快照包含 284 条内容、155 条 AI 发现和 45 个项目，这些数量会随采集变化。生产网络、真机 Safari 和多实例采集未验收，尚未上线。
