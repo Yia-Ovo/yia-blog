@@ -28,6 +28,7 @@ type AIState struct {
 }
 
 type AIConversation struct {
+	ModelKey       string // 服务端配置的模型键；旧记录为空时沿用默认模型，每段对话固定。
 	OriginImportID string
 	ContextMode    string
 	ID             string
@@ -35,6 +36,9 @@ type AIConversation struct {
 	UpdateAt       time.Time
 	Messages       []AIMessage
 }
+
+// AIModelOption 是服务端允许选择的模型，不包含URL或密钥。
+type AIModelOption struct{ ID, Name, Model string }
 
 // AIMessage 的 RequestID 由客户端生成以防提交响应丢失后重复扣额度。
 type AIMessage struct {

@@ -22,6 +22,7 @@ type AISendCommand struct {
 	AdminID                            uint64
 	ConversationID, RequestID, Content string
 	ContextMode                        string
+	ModelKey                           string
 	ImportID                           string
 	Attachments                        []do.AIAttachment
 	bridgeJobID                        string // 仅由项目原聊天自动路由填写，不接受 HTTP DTO 提交。
@@ -29,20 +30,22 @@ type AISendCommand struct {
 
 // AIAppService 编排私有资料、持久化和模型调用；不授予模型读写文件或执行命令的工具。
 type AIAppService struct {
-	domain        *domainservice.AIDomainService
-	states        repo.AIStateRepo
-	knowledge     repo.AIKnowledgeRepo
-	provider      repo.AIModelRepo
-	imports       repo.AIImportRepo
-	bridge        repo.AIBridgeRepo
-	bridgeFiles   repo.AIBridgeAttachmentRepo
-	workspace     repo.AIWorkspaceRepo
-	workerEnabled bool
-	workerKey     string
-	enabled       bool
-	model         string
-	dailyLimit    int
-	worker        chan struct{}
+	domain         *domainservice.AIDomainService
+	states         repo.AIStateRepo
+	knowledge      repo.AIKnowledgeRepo
+	provider       repo.AIModelRepo
+	geminiProvider repo.AIModelRepo
+	geminiModel    string
+	imports        repo.AIImportRepo
+	bridge         repo.AIBridgeRepo
+	bridgeFiles    repo.AIBridgeAttachmentRepo
+	workspace      repo.AIWorkspaceRepo
+	workerEnabled  bool
+	workerKey      string
+	enabled        bool
+	model          string
+	dailyLimit     int
+	worker         chan struct{}
 }
 
 func NewAIAppService(domain *domainservice.AIDomainService, states repo.AIStateRepo, knowledge repo.AIKnowledgeRepo, provider repo.AIModelRepo, enabled bool, model string, dailyLimit int, imports ...repo.AIImportRepo) *AIAppService {
@@ -58,6 +61,19 @@ func (s *AIAppService) access(ctx context.Context, adminID uint64) (do.AIAccess,
 		return do.AIAccess{}, common.Errno{Code: 503, Msg: "AI 助手尚未配置，请先完成服务器设置。"}
 	}
 	return s.domain.Access(ctx, adminID)
+}
+
+// ConfigureGemini 只在IOC初始化时注入已启用的普通API通道。
+func (s *AIAppService) ConfigureGemini(provider repo.AIModelRepo, model string) {
+	s.geminiProvider, s.geminiModel = provider, model
+}
+
+func (s *AIAppService) modelOptions() []do.AIModelOption {
+	options := []do.AIModelOption{{ID: consts.AIModelDefault, Name: s.model, Model: s.model}}
+	if s.geminiProvider != nil {
+		options = append(options, do.AIModelOption{ID: consts.AIModelGemini, Name: "Gemini", Model: s.geminiModel})
+	}
+	return options
 }
 
 func (s *AIAppService) update(ctx context.Context, access do.AIAccess, change func(*do.AIState) error) error {
@@ -93,6 +109,9 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 		}
 	}
 	result := &dto.AIOverview{Model: s.model, DailyLimit: s.dailyLimit, KnowledgeDocuments: documents, PrivateKnowledgeEnabled: access.PrivateKnowledge, Conversations: []dto.AIConversation{}}
+	for _, option := range s.modelOptions() {
+		result.Models = append(result.Models, dto.AIModelOption{ID: option.ID, Name: option.Name, Model: option.Model})
+	}
 	err = s.update(ctx, access, func(state *do.AIState) error {
 		s.domain.ExpirePending(state, time.Now())
 		result.Memory = state.GeneralMemory
@@ -189,7 +208,7 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 				return err
 			}
 		}
-		c, created, err := s.domain.PrepareContextTurn(state, access, cmd.ConversationID, cmd.RequestID, cmd.Content, time.Now(), cmd.ContextMode, cmd.Attachments)
+		c, created, err := s.domain.PrepareModelContextTurn(state, access, cmd.ConversationID, cmd.RequestID, cmd.Content, time.Now(), cmd.ContextMode, cmd.ModelKey, s.modelOptions(), cmd.Attachments)
 		if err != nil {
 			return err
 		}
@@ -292,7 +311,15 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	}
 	answer := ""
 	if err == nil {
-		answer, err = s.provider.Reply(ctx, instructions, messages)
+		provider := s.provider
+		if conversation.ModelKey == consts.AIModelGemini {
+			provider = s.geminiProvider
+		}
+		if provider == nil {
+			err = fmt.Errorf("AI model is unavailable")
+		} else {
+			answer, err = provider.Reply(ctx, instructions, messages)
+		}
 	}
 	failed := err != nil
 	if err != nil {

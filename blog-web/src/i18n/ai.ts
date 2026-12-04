@@ -1,4 +1,9 @@
 export const aiMessages: Record<string, { en: string; ja: string; vi: string }> = {
+  '选择模型': { en: 'Choose a model', ja: 'モデルを選択', vi: 'Chọn mô hình' },
+  '当前模型未启用': { en: 'This model is disabled', ja: 'このモデルは無効です', vi: 'Mô hình này chưa được bật' },
+  '切换模型会新建对话，保留项目记忆。': { en: 'Switching models starts a new chat and keeps project memory.', ja: 'モデルの切り替えは新しい会話を開始し、プロジェクトの記憶を保持します。', vi: 'Đổi mô hình bắt đầu hội thoại mới và giữ bộ nhớ dự án.' },
+  '模拟面试': { en: 'Practice interview', ja: '模擬面接', vi: 'Phỏng vấn thử' },
+  '请根据 yia-blog 源码和面试资料进行 Go 后端模拟面试。每次只问一道题，等我回答后指出正确点与遗漏，结合文件和函数解释，再追问。先从项目请求流程开始；资料不足时明确说明，不要假设我已掌握。': { en: 'Run a Go backend practice interview using yia-blog source code and interview materials. Ask one question at a time. Wait for my answer, explain correct points and omissions with files and functions, then follow up. Start with the request flow. State when sources are insufficient and do not assume mastery.', ja: 'yia-blog のソースコードと面接資料に基づいて Go バックエンドの模擬面接をしてください。一問ずつ質問し、私の回答を待って、正しい点と不足をファイルと関数に基づいて説明し、追加質問をしてください。まずリクエストの流れから始め、資料不足を明示し、習得済みと仮定しないでください。', vi: 'Phỏng vấn thử Go backend dựa trên mã nguồn yia-blog và tài liệu phỏng vấn. Mỗi lần hỏi một câu, chờ tôi trả lời rồi giải thích điểm đúng và thiếu theo tệp, hàm, sau đó hỏi tiếp. Bắt đầu từ luồng yêu cầu. Nêu rõ khi thiếu tài liệu và không mặc định tôi đã nắm vững.' },
   '只有超管可以发送文件到电脑。': { en: 'Only the owner administrator can send files to the PC.', ja: 'PC にファイルを送信できるのは超管理者のみです。', vi: 'Chỉ siêu quản trị viên mới được gửi tệp đến PC.' },
   '电脑同步需要更新后才能发送文件。': { en: 'Update PC synchronization before sending files.', ja: 'ファイルを送信するには PC 同期機能の更新が必要です。', vi: 'Cần cập nhật đồng bộ PC trước khi gửi tệp.' },
   '发送或移除附件后再切换聊天模式。': { en: 'Send or remove the attachments before switching chat modes.', ja: '添付ファイルを送信または削除してから会話モードを切り替えてください。', vi: 'Gửi hoặc xóa tệp đính kèm trước khi đổi chế độ trò chuyện.' },

@@ -17,7 +17,6 @@ const ModerationView = lazy(() => import('./views/ModerationView'))
 const CategoriesView = lazy(() => import('./views/CategoriesView'))
 const ProfileView = lazy(() => import('./views/ProfileView'))
 const AIView = lazy(() => import('./views/AIView'))
-const LearningView = lazy(() => import('./views/LearningView'))
 const NotFoundView = lazy(() => import('./views/NotFoundView'))
 
 export const router = createBrowserRouter([{
@@ -39,7 +38,6 @@ export const router = createBrowserRouter([{
     { path: '/admin/articles', element: <RequireSession identity="admin"><ArticlesView identity="admin" /></RequireSession>, handle: { title: '文章管理' } },
     { path: '/admin/profile', element: <RequireSession identity="admin"><ProfileView identity="admin" /></RequireSession>, handle: { title: '个人资料' } },
     { path: '/admin/ai', element: <RequireSession identity="admin"><AIView /></RequireSession>, handle: { title: 'AI 助手' } },
-    { path: '/admin/learning', element: <RequireSession identity="admin"><LearningView /></RequireSession>, handle: { title: '学习资料' } },
     { path: '/admin/articles/new', element: <RequireSession identity="admin" preserveEditor><EditorView identity="admin" /></RequireSession>, handle: { title: '写文章' } },
     { path: '/admin/articles/:id/edit', element: <RequireSession identity="admin" preserveEditor><EditorView identity="admin" /></RequireSession>, handle: { title: '编辑文章' } },
     { path: '/admin/comments', element: <RequireSession identity="admin"><ModerationView /></RequireSession>, handle: { title: '评论审核' } },

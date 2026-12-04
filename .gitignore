@@ -47,3 +47,8 @@ blog-server/uploads/
 **/.env
 **/.env.*
 !**/.env.example
+
+# Python quote-service local virtualenv and runtime data
+quote-service/.venv/
+quote-service/data/
+quote-service/.pytest_cache/

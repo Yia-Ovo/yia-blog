@@ -18,6 +18,7 @@ import StatePanel from '../components/StatePanel'
 import UiIcon from '../components/UiIcon'
 import Avatar from '../components/Avatar'
 import NotFoundView from './NotFoundView'
+import './editorial.css'
 
 export default function ArticleView() {
   const { id: parameter } = useParams()
@@ -43,18 +44,25 @@ function ArticlePage({ id }: { id: number }) {
     if (value && location.hash === '#comments') document.getElementById('comments')?.scrollIntoView()
   }, [value, location.hash])
 
-  return <div className={`container reading-page${chapter ? ' reading-page--novel' : ''}`}>
+  return <div className={`container reading-page${chapter ? ' reading-page--novel' : ' reading-page--editorial'}`}>
     <Link className="back-link" to={chapter ? '/novels' : '/'}><UiIcon name="back" size={17} />{t(chapter ? '章节目录' : '所有文章')}</Link>
     {article.pending ? <StatePanel kind="loading" />
       : article.error ? <StatePanel kind="error" message={t(article.error)} onRetry={article.reload} />
       : value && <>
         <article className="reading-article">
+          <div className="reading-opening">
           <header className="reading-header">
+            {!chapter && <p className="eyebrow">YIA JOURNAL / THE READING ROOM</p>}
             <div className="article-meta"><Link className="category-tag" to={value.category_id ? `/?category=${value.category_id}` : '/'}>{categoryName}</Link><span>{formatDate(value.publish_at || value.create_at)}</span></div>
             <h1 id="reading-title" tabIndex={-1}>{value.title}</h1>{value.summary && <p className="reading-summary">{value.summary}</p>}
             <div className="author-line"><Avatar url={value.author?.avatar} name={value.author?.name} /><div><strong>{value.author?.name || t('作者')}</strong><p>{value.author?.signature || t('记录问题，也记录答案。')}</p></div></div>
           </header>
-          {safeImageURL(value.cover) && <img className="reading-cover" src={safeImageURL(value.cover)} alt={t('文章封面')} referrerPolicy="no-referrer" />}
+          {chapter ? safeImageURL(value.cover) && <img className="reading-cover" src={safeImageURL(value.cover)} alt={t('文章封面')} referrerPolicy="no-referrer" />
+            : <figure className={`reading-visual${safeImageURL(value.cover) ? '' : ' reading-visual--daily'}`} aria-hidden={safeImageURL(value.cover) ? undefined : true}>
+              {safeImageURL(value.cover) ? <img className="reading-cover" src={safeImageURL(value.cover)} alt={t('文章封面')} referrerPolicy="no-referrer" /> : <div className="reading-cover-art" />}
+              <figcaption><span>YIA JOURNAL</span><span>{safeImageURL(value.cover) ? categoryName : 'DAILY ARTWORK'} <span>↗</span></span></figcaption>
+            </figure>}
+          </div>
           <MarkdownBody source={value.content || ''} />
           <div className="article-end"><span /><UiIcon name="book" size={18} /><span /></div>
         </article>

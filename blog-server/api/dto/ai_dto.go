@@ -2,8 +2,9 @@ package dto
 
 import "time"
 
-// AISendReq 不接受 admin_id、角色、额度、模型和磁盘路径，这些由后端维护。
+// AISendReq 仅接受服务端公布的模型键，不接受任意型号、URL、密钥、账号或磁盘路径。
 type AISendReq struct {
+	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
 	RequestID      string         `json:"request_id" binding:"required,max=64"`
 	Content        string         `json:"content" binding:"max=4000"`
@@ -45,6 +46,7 @@ type AIMessage struct {
 	BridgeAttachments []AIBridgeAttachment `json:"bridge_attachments,omitempty"`
 }
 type AIConversation struct {
+	ModelKey       string      `json:"model_key,omitempty"`
 	OriginImportID string      `json:"origin_import_id,omitempty"`
 	ContextMode    string      `json:"context_mode"`
 	ID             string      `json:"id"`
@@ -85,6 +87,7 @@ type AISyncImportMessage struct {
 	ClientRequestID string `json:"client_request_id" binding:"omitempty,min=16,max=64"`
 }
 type AIOverview struct {
+	Models                  []AIModelOption  `json:"models"`
 	Model                   string           `json:"model"`
 	Memory                  string           `json:"memory"`
 	ProjectMemory           string           `json:"project_memory,omitempty"`
@@ -93,4 +96,10 @@ type AIOverview struct {
 	KnowledgeDocuments      int              `json:"knowledge_documents"`
 	PrivateKnowledgeEnabled bool             `json:"private_knowledge_enabled"` // 服务端能力结果，仅用于界面说明。
 	Conversations           []AIConversation `json:"conversations"`
+}
+
+type AIModelOption struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Model string `json:"model"`
 }

@@ -31,8 +31,8 @@ var AppContainer *Container
 type Container struct {
 	NewsApp                 *appSrv.NewsAppService
 	AIApp                   *appSrv.AIAppService
-	LearningApp             *appSrv.LearningAppService
 	WeatherApp              *appSrv.WeatherAppService
+	QuoteApp                *appSrv.QuoteAppService
 	ArticleImageRepo        domainRepo.ArticleImageRepo
 	ArticleImageDomain      *domainSrv.ArticleImageDomainService
 	ArticleImageApp         *appSrv.ArticleImageAppService
@@ -144,21 +144,63 @@ func NewContainer(
 	c.AppearanceDomain = domainSrv.NewAppearanceDomainService(c.AppearanceRepo)
 	c.AppearanceApp = appSrv.NewAppearanceAppService(c.AppearanceDomain)
 	c.WeatherApp = appSrv.NewWeatherAppService(domainSrv.NewWeatherDomainService(), infraRepo.NewWeatherHTTPRepo())
+	quoteCfg := conf.Quote.Effective()
+	c.QuoteApp = appSrv.NewQuoteAppService(
+		domainSrv.NewQuoteDomainService(),
+		infraRepo.NewQuoteHTTPRepo(quoteCfg.BaseURL, quoteCfg.InternalToken, quoteCfg.Timeout),
+		quoteCfg.Enabled,
+		quoteCfg.CacheTTL,
+	)
 	c.NewsApp = appSrv.NewNewsAppService(domainSrv.NewNewsDomainService(), infraRepo.NewNewsHTTPRepo(), infraRepo.NewNewsFileRepo(conf.Storage.NewsDir))
 	ai := conf.AI.Effective()
-	readingAccess := domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit)
-	c.LearningApp = appSrv.NewLearningAppService(domainSrv.NewLearningDomainService(readingAccess), infraRepo.NewLearningFileRepo(ai.KnowledgeDir), infraRepo.NewLearningProgressFileRepo(ai.LearningDir))
+	providers := newAIProviders(ai)
 	c.AIApp = appSrv.NewAIAppService(
 		domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit),
 		infraRepo.NewAIStateFileRepo(ai.DataDir), infraRepo.NewAIKnowledgeFileRepo(ai.KnowledgeDir),
-		infraRepo.NewAIResponsesRepo(ai.BaseURL, ai.APIKey, ai.Model),
-		ai.Enabled && ai.APIKey != "" && ai.DataDir != "" && ai.KnowledgeDir != "", ai.Model, ai.DailyLimit,
+		providers.defaultProvider,
+		ai.Enabled && providers.defaultProvider != nil && ai.DataDir != "" && ai.KnowledgeDir != "", providers.defaultModel, ai.DailyLimit,
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
+	if providers.geminiProvider != nil {
+		c.AIApp.ConfigureGemini(providers.geminiProvider, providers.geminiModel)
+	}
 	c.AIApp.ConfigureBridge(infraRepo.NewAIBridgeFileRepo(ai.BridgeDir))
 	if ai.BridgeDir != "" {
 		c.AIApp.ConfigureBridgeAttachments(infraRepo.NewAIBridgeAttachmentFileRepo(filepath.Join(ai.BridgeDir, "attachments")))
 	}
 	return c
+}
+
+type aiProviders struct {
+	defaultProvider domainRepo.AIModelRepo
+	defaultModel    string
+	geminiProvider  domainRepo.AIModelRepo
+	geminiModel     string
+}
+
+// newAIProviders 根据已生效的服务器配置装配通道；仅配置Gemini时将其作为默认，避免重复选项。
+func newAIProviders(ai config.AIConfig) aiProviders {
+	providers := aiProviders{defaultModel: ai.Model}
+	if ai.APIKey != "" {
+		providers.defaultProvider = infraRepo.NewAIResponsesRepo(ai.BaseURL, ai.APIKey, ai.Model)
+	}
+	var geminiProvider domainRepo.AIModelRepo
+	if ai.Gemini.Enabled && ai.Gemini.APIKey != "" {
+		switch ai.Gemini.Protocol {
+		case consts.AIProtocolGemini:
+			geminiProvider = infraRepo.NewAIGeminiRepo(ai.Gemini.BaseURL, ai.Gemini.APIKey, ai.Gemini.Model)
+		case consts.AIProtocolChatCompletions:
+			geminiProvider = infraRepo.NewAIChatCompletionsRepo(ai.Gemini.BaseURL, ai.Gemini.APIKey, ai.Gemini.Model)
+		}
+	}
+	if geminiProvider == nil {
+		return providers
+	}
+	if providers.defaultProvider == nil {
+		providers.defaultProvider, providers.defaultModel = geminiProvider, ai.Gemini.Model
+	} else {
+		providers.geminiProvider, providers.geminiModel = geminiProvider, ai.Gemini.Model
+	}
+	return providers
 }

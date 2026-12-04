@@ -19,6 +19,8 @@
 .ai-context-switch button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted-strong); font-size: 11px; }
 .ai-context-switch button[aria-pressed="true"] { color: var(--accent-strong); border-color: var(--border-strong); background: var(--surface); }
 .ai-context-switch small { color: var(--muted); font-size: 10px; margin-left: auto; }
+.ai-model-select { max-width: 160px; min-height: 32px; padding: 5px 22px 5px 9px; font-size: 11px; }
+.ai-context-switch .ai-interview-start { border-color: var(--border); }
 .ai-project-mark { display: grid; place-content: center; position: relative; width: 39px; height: 39px; border: 1px solid var(--border); border-radius: 12px; color: var(--accent-strong); background: var(--surface-raised); font: 25px Georgia, serif; }
 .ai-project-mark > span { position: absolute; right: 7px; bottom: 4px; }
 .ai-project-card strong { display: block; font-size: 14px; font-weight: 500; }

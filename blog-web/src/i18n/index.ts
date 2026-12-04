@@ -1,7 +1,6 @@
 import { weatherMessages } from './weather'
 import { newsMessages } from './news'
 import { aiMessages } from './ai'
-import { learningMessages } from './learning'
 import { homeUpdatesMessages } from './homeUpdates'
 import { dailyQuoteMessages } from './dailyQuote'
 import { useSyncExternalStore } from 'react'
@@ -18,7 +17,6 @@ export const localeStorageKey = 'yia.locale'
 export const messages: Record<string, { en: string; ja: string; vi: string }> = {
   ...newsMessages,
   ...aiMessages,
-  ...learningMessages,
   ...homeUpdatesMessages, ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...accountMessages, ...editorMessages, ...commonMessages,
 }
 export function isLocale(value: unknown): value is Locale {

@@ -34,16 +34,37 @@ export default function App() {
   const appearance = useDailyAppearance(theme)
   useEffect(() => { logConsoleEasterEgg() }, [appearance, theme])
   const themeTransition = useRef<ViewTransition | null>(null)
+  const layoutSwitch = useRef(0)
 
   function toggleTheme() {
-    const update = () => setTheme(current => current === 'dark' ? 'light' : 'dark')
+    const update = () => {
+      // 两种排版高度不同，切灯时保留正在读的段落或文章卡片位置。
+      const top = Math.max(0, document.querySelector('.site-header')?.getBoundingClientRect().bottom || 0)
+      const visible = window.scrollY > 0 ? Array.from(document.querySelectorAll<HTMLElement>('.reading-page--editorial .prose > *, .home-page--editorial .article-card')).filter(element => {
+        const box = element.getBoundingClientRect()
+        return box.bottom > top + 12 && box.top < window.innerHeight
+      }) : []
+      const anchor = visible.find(element => element.getBoundingClientRect().top >= top + 12) || visible[0]
+      const offset = anchor?.getBoundingClientRect().top
+      const token = anchor ? ++layoutSwitch.current : layoutSwitch.current
+      if (anchor) document.documentElement.dataset.layoutSwitch = String(token)
+      flushSync(() => setTheme(current => current === 'dark' ? 'light' : 'dark'))
+      if (anchor?.isConnected && offset !== undefined) {
+        const delta = anchor.getBoundingClientRect().top - offset
+        if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
+      }
+      if (anchor) requestAnimationFrame(() => requestAnimationFrame(() => {
+        // 布局稳定后恢复浏览器定位，连续切换只由最新一次释放。
+        if (layoutSwitch.current === token) delete document.documentElement.dataset.layoutSwitch
+      }))
+    }
     if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       update()
       return
     }
     themeTransition.current?.skipTransition()
     // 先提交新主题，再让整页快照淡入，避免各块颜色逐个跳变。
-    const transition = document.startViewTransition(() => { flushSync(update) })
+    const transition = document.startViewTransition(update)
     themeTransition.current = transition
     const settled = () => { if (themeTransition.current === transition) themeTransition.current = null }
     void transition.ready.catch(() => { /* 连续切换时，旧快照被主动跳过。 */ })
@@ -72,7 +93,7 @@ export default function App() {
   const activeIdentity: Identity | null = adminArea ? (sessions.admin ? 'admin' : null) : sessions.user ? 'user' : sessions.admin ? 'admin' : null
   return <LeaveGuardContext.Provider value={registerLeaveGuard}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
-    <div className="studio-shell" data-workspace={sessions.admin ? location.pathname === '/admin/ai' ? 'ai' : location.pathname === '/admin/learning' ? 'learning' : undefined : undefined}>
+    <div className="studio-shell" data-workspace={sessions.admin && location.pathname === '/admin/ai' ? 'ai' : undefined}>
     <aside className="site-sidebar">
       <Link className="brand" to="/" aria-label={t("Yia 博客首页")}><span>Yia<span className="brand-dot">.</span></span><small>JOURNAL</small></Link>
       <p className="nav-label">{t("你的记录空间")}</p>
@@ -81,9 +102,8 @@ export default function App() {
         <NavLink to="/novels"><UiIcon name="book" /><span>{t("小说")}<small>{t("走进另一个世界")}</small></span></NavLink>
         <NavLink to="/news"><UiIcon name="activity" /><span>{t('技术资讯')}<small>{t('开发、AI 与工程实践')}</small></span></NavLink>
         <NavLink to="/me/articles" className={location.pathname.startsWith('/write') || location.pathname.startsWith('/me') ? 'active' : undefined}><UiIcon name="edit" /><span>{t("我的创作")}<small>{t("从一个想法开始")}</small></span></NavLink>
-        <NavLink to="/admin/articles" className={adminArea && !['/admin/ai','/admin/learning'].includes(location.pathname) ? 'active' : undefined}><UiIcon name="folder" /><span>{t("管理")}<small>{t("整理内容与交流")}</small></span></NavLink>
+        <NavLink to="/admin/articles" className={adminArea && location.pathname !== '/admin/ai' ? 'active' : undefined}><UiIcon name="folder" /><span>{t("管理")}<small>{t("整理内容与交流")}</small></span></NavLink>
         {sessions.admin && <NavLink to="/admin/ai"><UiIcon name="comment" /><span>{t('AI 助手')}<small>{t('对话与项目工作')}</small></span></NavLink>}
-        {sessions.admin?.profile.role === 0 && <NavLink to="/admin/learning"><UiIcon name="book" /><span>{t('学习资料')}<small>{t('我的私人资料库')}</small></span></NavLink>}
         <NavLink to="/dashboard"><UiIcon name="dashboard" /><span>{t('数据看板')}<small>{t('公告与服务信息')}</small></span></NavLink>
       </nav>
       <div className="sidebar-bottom">

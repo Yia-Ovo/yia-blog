@@ -14,6 +14,7 @@
 .daily-quote-rule { flex: 1; height: 1px; background: var(--border); }
 .daily-quote-footer button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-height: 40px; max-width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; color: var(--muted-strong); background: transparent; font-size: 11px; line-height: 1.5; cursor: pointer; }
 .daily-quote-footer button:hover { color: var(--accent-strong); background: var(--surface-soft); border-color: var(--border); }
+.daily-quote-footer button[data-loading="true"] { opacity: .72; }
 .daily-quote-footer svg { flex-shrink: 0; }
 @media (max-width: 480px) {
   .daily-quote-card { padding: 21px 20px 14px; }

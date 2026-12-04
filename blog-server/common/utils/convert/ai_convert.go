@@ -10,7 +10,7 @@ import (
 func AIStateToModel(s *do.AIState) model.AIStateModel {
 	m := model.AIStateModel{Version: 3, AdminID: s.AdminID, PrivateKnowledge: s.PrivateKnowledge, Memory: s.Memory, GeneralMemory: s.GeneralMemory, Day: s.Day, Requests: s.Requests, RecentRequests: s.RecentRequests, Conversations: []model.AIConversationModel{}}
 	for _, c := range s.Conversations {
-		cm := model.AIConversationModel{ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []model.AIMessageModel{}}
+		cm := model.AIConversationModel{ModelKey: c.ModelKey, ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []model.AIMessageModel{}}
 		for _, v := range c.Messages {
 			mm := model.AIMessageModel{ID: v.ID, RequestID: v.RequestID, Role: v.Role, Content: v.Content, Status: v.Status, CreateAt: v.CreateAt, Sources: []model.AISourceModel{}}
 			for _, a := range v.Attachments {
@@ -42,7 +42,7 @@ func AIModelToState(m model.AIStateModel) do.AIState {
 				mode = consts.AIContextProject
 			}
 		}
-		cd := do.AIConversation{ID: c.ID, ContextMode: mode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []do.AIMessage{}}
+		cd := do.AIConversation{ModelKey: c.ModelKey, ID: c.ID, ContextMode: mode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt, Messages: []do.AIMessage{}}
 		for _, v := range c.Messages {
 			md := do.AIMessage{ID: v.ID, RequestID: v.RequestID, Role: v.Role, Content: v.Content, Status: v.Status, CreateAt: v.CreateAt, Sources: []do.AISource{}}
 			for _, a := range v.Attachments {
@@ -59,7 +59,7 @@ func AIModelToState(m model.AIStateModel) do.AIState {
 }
 
 func AIConversationToDTO(c do.AIConversation, includeMessages bool) dto.AIConversation {
-	v := dto.AIConversation{ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt}
+	v := dto.AIConversation{ModelKey: c.ModelKey, ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt}
 	if includeMessages {
 		v.Messages = []dto.AIMessage{}
 		for _, m := range c.Messages {

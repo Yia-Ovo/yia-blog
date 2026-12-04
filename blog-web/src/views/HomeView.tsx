@@ -12,6 +12,7 @@ import UiIcon from '../components/UiIcon'
 import WeatherCard from '../components/WeatherCard'
 import DailyQuoteCard from '../components/DailyQuoteCard'
 import '../components/home-daily.css'
+import './editorial.css'
 
 export default function HomeView() {
   const { t } = useI18n()
@@ -35,24 +36,19 @@ export default function HomeView() {
     void navigate({ pathname: '/', search: next.toString(), hash: '#articles' })
   }
 
-  return <div className="container home-page">
-    <div className="journal-heading"><div><p className="eyebrow">A PERSONAL CORNER OF THE INTERNET</p><h2>{t('记录，思考，再出发。')}</h2></div><span>YIA'S JOURNAL <span aria-hidden="true">✳</span></span></div>
+  return <div className="container home-page home-page--editorial">
+    <div className="journal-heading"><div><p className="eyebrow"><span className="journal-day-title">A JOURNAL OF LEARNING &amp; MAKING</span><span className="journal-night-title">A PERSONAL CORNER OF THE INTERNET</span></p><h2><span className="journal-day-title">Yia Journal<span className="accent-dot">.</span></span><span className="journal-night-title">{t('记录，思考，再出发。')}</span></h2></div><span><span className="journal-day-title">{t('记录，思考，再出发。')}</span><span className="journal-night-title">YIA'S JOURNAL</span> <span className="journal-mark" aria-hidden="true">✳</span></span></div>
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-copy">
-        <span className="hero-signature">A little space for big ideas.</span>
-        <p className="eyebrow"><span className="tiny-dot" /> YIA'S JOURNAL</p>
+        <p className="eyebrow"><span className="tiny-dot" /><span className="journal-day-title">THE FIELD NOTES</span><span className="journal-night-title">YIA'S JOURNAL</span></p>
         <h1 id="hero-title">{t('把想法写下来，')}<br /><span className="serif-accent">{t('把问题想明白。')}</span></h1>
+        <span className="hero-signature">A little space for big ideas.</span>
         <p className="hero-description">{t('关于 Go、工程实践，也关于一路上的发现。')}<br className="desktop-break" />{' '}{t('记录走过的弯路，留下一点向前的痕迹。')}</p>
         <div className="hero-actions"><a className="button primary" href="#articles">{t('开始阅读')} <UiIcon name="arrow" size={18} /></a><Link className="text-link" to="/write/new">{t('写下新的想法')} <UiIcon name="edit" size={16} /></Link></div>
         <p className="hero-caption"><span /> {t('保持好奇，持续构建')}</p>
       </div>
-      <div className="hero-art" aria-hidden="true" />
+      <figure className="journal-cover" aria-hidden="true"><div className="hero-art" /><span className="journal-cover-mark">YIA<br />FIELD NOTES</span><figcaption><span>THE QUIET HOURS</span><span>write · learn · repeat <span>↗</span></span></figcaption></figure>
       <span className="hero-art-label" aria-hidden="true">THE QUIET HOURS<br /><small>write · learn · repeat</small></span>
-    </section>
-
-    <section className="home-daily" aria-labelledby="daily-title">
-      <div className="home-daily-heading"><h2 id="daily-title">{t('今日小记')}</h2><p>{t('看看天气，也给今天留一句话。')}</p><span aria-hidden="true" /></div>
-      <div className="home-daily-grid"><WeatherCard /><DailyQuoteCard /></div>
     </section>
 
     <div id="articles" className="content-layout">
@@ -73,6 +69,7 @@ export default function HomeView() {
             {title || category ? <button className="button secondary small" onClick={() => go(1, 0, '')}>{t('查看全部')}</button> : <Link className="button primary small" to="/write/new">{t('开始写作')}</Link>}
           </StatePanel>
           : <div className="article-list">{articles.data.list.map((article, index) => <article key={article.id} className={`article-card${index === 0 && page === 1 && !title && !category ? ' featured' : ''}`}>
+            <span className="article-index" aria-hidden="true">{String((page - 1) * 6 + index + 1).padStart(2, '0')}</span>
             <div className="article-card-copy">
               <div className="article-meta"><span className="category-tag">{categoryName(article.category_id)}</span>{article.is_top === 1 && <span className="pin-label">{t('置顶')}</span>}<span>{formatDate(article.publish_at || article.created_at || article.create_at)}</span></div>
               <h3><Link to={`/articles/${article.id}`}>{article.title}</Link></h3>
@@ -96,5 +93,9 @@ export default function HomeView() {
         <div className="sidebar-footer"><span className="tiny-dot" /><span>{t('慢慢积累，也慢慢生长。')}</span></div>
       </aside>
     </div>
+    <section id="today" className="home-daily" aria-labelledby="daily-title">
+      <div className="home-daily-heading"><h2 id="daily-title">{t('今日小记')}</h2><p>{t('看看天气，也给今天留一句话。')}</p><span aria-hidden="true" /></div>
+      <div className="home-daily-grid"><WeatherCard /><DailyQuoteCard /></div>
+    </section>
   </div>
 }

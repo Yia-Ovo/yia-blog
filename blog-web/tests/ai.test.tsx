@@ -47,6 +47,58 @@ async function change(selector: string, text: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, text); element.dispatchEvent(new Event('input', { bubbles: true })) })
 }
 
+it('prefills a project interview without sending and preserves the chosen model on retry and reopening', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!
+  const requests: Record<string, string>[] = []
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const path = String(url)
+    if (path.includes('/send')) {
+      requests.push(JSON.parse(options!.body as string))
+      if (requests.length === 1) throw new TypeError('connection lost')
+    }
+    const response = await original(url, options)
+    const value = await response.json()
+    if (path.includes('/overview')) {
+      value.data.models = [{ id: 'default', name: 'GPT', model: 'gpt-test' }, { id: 'gemini', name: 'Gemini', model: 'gemini-test' }]
+      value.data.project_memory = '正在准备项目面试'
+      value.data.conversations = value.data.conversations.map((item: object) => ({ ...item, model_key: 'gemini', context_mode: 'project' }))
+    }
+    if (path.includes('/conversation') || path.includes('/send')) value.data.model_key = 'gemini'
+    return reply(value.data)
+  })
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '模拟面试')!.click() })
+  expect(requests).toHaveLength(0)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toContain('每次只问一道题')
+  const select = container.querySelector<HTMLSelectElement>('[aria-label="选择模型"]')!
+  await act(async () => { select.value = 'gemini'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toContain('yia-blog')
+  for (let attempt = 0; attempt < 2; attempt++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toEqual(requests[0])
+  expect(requests[0]).toMatchObject({ model_key: 'gemini', context_mode: 'project' })
+  await act(async () => root.render(<MemoryRouter><AIView key="new-device-model" /></MemoryRouter>))
+  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('JWT 面试'))!.click() })
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="选择模型"]')!.value).toBe('gemini')
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-memory')!.value).toBe('正在准备项目面试')
+})
+
+it('does not offer the owner interview or project mode to a regular admin even with Gemini configured', async () => {
+  privateKnowledge = false
+  saveSession('admin', { token: 'admin-test-token', expire: '', data: { id: 2, status: 1, role: 1, avatar: '' } })
+  const original = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const response = await original(url, options)
+    const value = await response.json()
+    if (String(url).includes('/overview')) value.data.models = [{ id: 'default', name: 'GPT', model: 'gpt-test' }, { id: 'gemini', name: 'Gemini', model: 'gemini-test' }]
+    return reply(value.data)
+  })
+  await open()
+  expect(container.textContent).not.toContain('模拟面试')
+  expect(Array.from(container.querySelectorAll('.ai-context-switch button')).some(button => button.textContent === '项目资料')).toBe(false)
+  expect(container.querySelectorAll('[aria-label="选择模型"] option')).toHaveLength(2)
+})
+
 it('provides a private chat and explicit memory that persists across reopened views', async () => {
   await open(); expect(container.textContent).toContain('不发送项目资料与项目记忆')
   await change('#ai-memory', '现在练习软删除与文章作者 ID')

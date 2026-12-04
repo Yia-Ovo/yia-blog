@@ -717,7 +717,17 @@ class Bridge:
                     if item.get('parentThreadId') or os.path.normcase(str(Path(item['cwd']).resolve())) not in self.roots:
                         continue
                     checkpoints = self.state.get('history_checkpoints', {})
-                    if not selected and self.state['sync'].get(identity) == item['updatedAt'] and isinstance(checkpoints, dict) and checkpoints.get(identity):
+                    catalog = self.state.get('catalog_archived', {})
+                    archive_changed = not isinstance(catalog, dict) or catalog.get(identity) is not archived
+                    if archive_changed and getattr(self, 'archive_catalog_supported', False):
+                        observed_at = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
+                        self.http.post('catalog', {'observed_at': observed_at, 'entries': [{'id': identity, 'archived': archived}]}, deadline=deadline)
+                        if not isinstance(self.state.get('catalog_archived'), dict):
+                            self.state['catalog_archived'] = {}
+                        self.state['catalog_archived'][identity] = archived
+                        self.save()
+                        archive_changed = False
+                    if not selected and not archive_changed and self.state['sync'].get(identity) == item['updatedAt'] and isinstance(checkpoints, dict) and checkpoints.get(identity):
                         continue
                     try:
                         thread = hydrate(self.rpc, identity, deadline=deadline)
@@ -739,9 +749,14 @@ class Bridge:
                         # 后台单会话读取失败不阻塞领取；完成回执依赖的选中同步仍必须成功。
                         continue
                     if value:
+                        value['archived'] = archived
+                        value['catalog_updated_at'] = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
                         self.http.post('heartbeat', {'supports_attachments': True}, deadline=deadline)
                         self.http.post('sync', value, deadline=deadline)
                         self.state['sync'][identity] = thread['updatedAt']
+                        if not isinstance(self.state.get('catalog_archived'), dict):
+                            self.state['catalog_archived'] = {}
+                        self.state['catalog_archived'][identity] = archived
                         if anchor:
                             self.state.setdefault('history_checkpoints', {})[identity] = anchor
                         self.save()
@@ -1031,6 +1046,7 @@ class Bridge:
 
     def once(self):
         heartbeat = self.http.post('heartbeat', {'supports_attachments': True})
+        self.archive_catalog_supported = isinstance(heartbeat, dict) and heartbeat.get('archive_catalog') is True
         self.offline_history_supported = isinstance(heartbeat, dict) and heartbeat.get('offline_history') is True
         self.offline_history_ready = not self.offline_history_supported
         if self.offline_history_supported:

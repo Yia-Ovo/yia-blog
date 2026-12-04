@@ -71,6 +71,13 @@ ai:
   enabled: false
   base_url: https://anyrouter.top/v1
   model: gpt-6.1-sol
+  # Gemini原生接口或chat_completions，确认实际通道后再启用。
+  gemini:
+    enabled: false
+    protocol: gemini
+    base_url: https://anyrouter.top/v1
+    model: gemini-4-neon
+    # 可用YIA_GEMINI_API_KEY覆盖；同一服务地址才可复用YIA_AI_API_KEY。
   # 后端环境变量 YIA_AI_API_KEY；不要在前端或公开配置中填写密钥。
   allowed_admin_ids: []
   allow_all_admins: false
@@ -84,3 +91,10 @@ ai:
   # 独立执行服务用 YIA_AI_WORKER_KEY；默认不允许创建代码任务。
   worker_enabled: false
   daily_limit: 50
+quote:
+  enabled: true
+  base_url: http://127.0.0.1:8090
+  timeout: 2s
+  cache_ttl: 10m
+  # 可选内部鉴权令牌，推荐通过环境变量 YIA_QUOTE_INTERNAL_TOKEN 注入，与 quote-service 的 QUOTE_INTERNAL_TOKEN 一致。
+  internal_token: ""
