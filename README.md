@@ -2,7 +2,7 @@
 
 # Yia Blog
 
-**一个关于阅读、记录与分享的个人博客平台**
+**一个关于阅读、记录与分享的个人博客与 AI 工作台**
 
 ![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
@@ -17,30 +17,26 @@
 
 ---
 
-Yia Blog 使用 Go 和 React 开发，提供文章阅读与创作、分类管理、评论审核和用户认证。后端采用 DDD 分层组织业务规则，前端支持多语言界面与每日主题，为个人写作和分享提供一个独立空间。
+Yia Blog 使用 Go 和 React 开发，把文章创作、小说阅读、技术资讯和 AI 项目问答放在一个独立空间中。既可以用来记录与分享，也可以在授权账号下通过网页和电脑继续项目工作。
 
-## AI 辅助开发说明
-
-AI 编程工具（包括 Codex）在 Yia Blog 的开发过程中发挥了重要作用。
-
-- **后端**：部分代码由 AI 辅助实现。
-- **前端**：主要使用 AI 开发。
-- **测试和部署**：由 AI 辅助完成。
-
-我负责项目规划、需求定义、技术方向，同时参与了后端开发。
+后端以 DDD 分层组织权限与业务规则，前端提供四语言界面、每日配色、深浅主题和适配手机的工作区。AI、电脑桥接和资料共享按站点配置与账号权限启用。
 
 ## ✨ 特性亮点
 
-- **内容创作**：文章发布、草稿编辑、图片上传与 Markdown 导入，支持分类浏览。
-- **安心写作**：浏览器草稿恢复与未保存提示，减少误操作导致的内容丢失。
-- **评论互动**：评论和点赞；管理员审核，已审核评论修改后重新进入待审状态。
-- **身份与权限**：用户、管理员两套 JWT 认证，支持管理员角色与令牌失效控制。
-- **每日主题**：按北京时间轮换背景，提供浅色与深色页面体验。
-- **多语言界面**：支持中文、英文、日文和越南文；文章正文保持作者原文。
+- **阅读与创作**：文章发布、分类与搜索、小说章节阅读；支持 Markdown 编辑与导入、头像和文章图片上传。
+- **草稿与互动**：浏览器草稿恢复、未保存提示、评论和点赞；已审核评论修改后重新进入待审状态。
+- **AI 项目助手**：选择服务器已配置的模型，保留会话历史；支持代码与附件输入，授权账号可结合项目资料提问。
+- **电脑与手机接续**：通过一次性配对码连接 Windows 电脑，查看项目 Codex 历史、继续原聊天或显式使用网页副本；历史目录跟随电脑端归档状态更新。
+- **多端共享记录**：按配置同步指定的 Codex、Claude Code 与网页会话消息，保留来源与进度，方便跨端查看上下文。
+- **资讯与开源发现**：聚合 Go、AI 和工程技术来源，提供 AI 模型、工具、教程与 GitHub 项目筛选，并保留原文入口。
+- **每日小记**：天气卡片与每日一言；语录支持每日固定内容、换一句和来源展示，后台可接入独立 Python 语录服务。
+- **主题与移动体验**：按北京时间轮换背景和配色，提供深浅两种呈现；支持中英日越界面、阅读进度、内部滚动与手机 AI 下拉控制面板。
+
+用户与管理员采用独立 JWT 认证，权限、资源归属及状态变化由后端校验。界面语言切换保留文章原文。
 
 ## 📷 页面预览
 
-以下为线上公开页面的实际截图。
+以下为项目既有的公开页面截图。样式持续迭代，当前效果可在在线站点查看。
 
 **首页**
 
@@ -56,11 +52,29 @@ AI 编程工具（包括 Codex）在 Yia Blog 的开发过程中发挥了重要�
 
 ## 🌐 在线体验
 
-- [游客阅读](https://sryia.cn/)：无需登录即可浏览文章。
+- [文章与分类](https://sryia.cn/)：无需登录即可阅读。
+- [小说阅读](https://sryia.cn/novels)：浏览已公开的小说与章节。
+- [技术资讯](https://sryia.cn/news)：查看 AI 发现、GitHub 项目和全部动态。
 - [注册账号](https://sryia.cn/register)：注册后可使用个人写作功能。
-- [数据看板](https://sryia.cn/dashboard)：查看当前公告；常见问答和服务监控仍为占位功能。
+- [数据看板](https://sryia.cn/dashboard)：查看公告；常见问答和服务监控仍为占位功能。
 
-管理员功能需要授权，不提供公开管理员账号。草稿恢复仅保存在当前浏览器，界面语言切换不会翻译文章正文。
+管理员和 AI 功能需要授权，不提供公开管理员账号。草稿恢复保存在当前浏览器；源码中的功能是否在站点可用，取决于部署版本与服务器配置。
+
+## AI 与电脑接续
+
+### 网页 AI
+
+站点所有者需要启用 AI、配置可用的模型 API、数据目录和允许访问的管理员账号。项目资料、共享记录与电脑配对还要求现行超级管理员身份，并将账号加入 `private_knowledge_admin_ids`。服务器只读取部署方提供的受控资料副本。
+
+模型选择来自服务器配置，API 密钥保存在后端。网页聊天由所选模型回答；共享历史提供参考上下文，各端继续处理自己的新消息。
+
+### 电脑桥接
+
+电脑端需要 Windows、Python、可用的 Codex CLI 和本项目源码，并能够访问同一个站点。首次连接由满足上述权限的账号在网页生成一次性配对码，再通过仓库中的 [安装脚本](https://github.com/Yia-Ovo/yia-blog/blob/main/blog-server/tools/codex-sync/install-bridge.ps1) 完成配对；安装时按实际路径指定 `-Project` 与 `-Python` 参数，并指定自己的站点地址；安装后在 Windows 登录时启动同步程序。
+
+目录同步后，电脑离线时网页仍可读取服务器已保存的未归档历史。电脑在线时，手机可发送原聊天接续请求；电脑离线时，符合条件的无原文件请求由服务器模型回答，需要原文件的请求等待电脑恢复。重连不会把已由服务器回答的旧请求重新交给电脑执行。归档聊天从活动目录隐藏，已保存的历史继续保留。
+
+项目源码、个人资料与网页聊天记录需要各自配置和维护，仓库克隆不会带来站点所有者的私人上下文。
 
 ## 🧩 架构概览
 
@@ -70,67 +84,109 @@ flowchart LR
     Handler --> App[App Service]
     App --> Domain[Domain Service]
     Domain --> Repo[Repository interface]
-    Repo -. implemented by .-> Infra[Infrastructure repositories]
+    Infra[Infrastructure repositories] -. implements .-> Repo
     Infra --> MySQL[(MySQL)]
+    Infra --> Files[(JSON files)]
+    Infra --> HTTP[Model and quote APIs]
     App --> Cache[Redis repository]
     Cache --> Redis[(Redis)]
 ```
 
-Handler 处理 HTTP，App 编排用例与缓存，Domain 保证权限、资源归属和状态规则，基础设施仓储实现数据读写。Redis 用于缓存与登录状态管理；每日背景读取后端内嵌素材，不依赖数据库。
+Handler 处理 HTTP，App 编排用例、缓存与后台任务，Domain 执行权限、资源归属和状态规则，基础设施仓储实现数据读写与外部服务调用。
 
-## 前端技术
+文章、用户、分类和评论使用 MySQL；Redis 保存缓存与登录状态。AI 状态、共享记录、导入历史、桥接任务和资讯快照采用本地 JSON 文件仓储，按单服务实例运行。每日背景来自后端内嵌素材；语录服务使用 Python、FastAPI 和独立 JSON 存储。
 
-- **框架**：React 19、TypeScript
-- **构建工具**：Vite
-- **路由**：React Router
-- **内容展示**：Markdown、DOMPurify 内容净化
+## 技术栈
 
-## 后端技术
-
-- **语言与框架**：Go、Gin
-- **数据存储**：MySQL、GORM
-- **缓存与登录状态**：Redis
-- **配置与日志**：Viper、Zap
-- **架构**：DDD 分层，Handler → App → Domain → Repo
-
-## 源码地址
-
-- **前端源码**：[blog-web](https://github.com/Yia-Ovo/yia-blog/tree/main/blog-web)
-- **后端源码**：[blog-server](https://github.com/Yia-Ovo/yia-blog/tree/main/blog-server)
+| 部分 | 技术 |
+| --- | --- |
+| 前端 | React 19、TypeScript、Vite、React Router |
+| 内容展示 | Markdown、DOMPurify 内容净化 |
+| 后端 | Go、Gin、GORM、DDD 分层 |
+| 数据与认证 | MySQL、Redis、双 JWT、bcrypt |
+| 本地配置与日志 | goccy/go-yaml、Zap |
+| 语录服务 | Python、FastAPI、httpx |
 
 ## 项目结构
 
 ```text
-blog-server/       Go 后端、测试、配置示例与数据库迁移
-blog-web/          React 前端、测试与构建配置
-.gitignore         Git 忽略规则
-README.md          项目介绍
+blog-server/       Go 后端、测试、配置示例、数据库迁移与电脑同步工具
+blog-web/          React 前端、测试、构建配置与展示图片
+quote-service/     Python 每日一言服务、抓取插件与测试
+README.md          中文项目介绍
 README_EN.md       English introduction
 LICENSE            MIT 代码许可证
-CONTRIBUTING.md     贡献说明
-SECURITY.md         安全问题报告说明
+CONTRIBUTING.md    贡献说明
+SECURITY.md        安全问题报告说明
 ```
 
-源码不包含真实配置、业务数据库、个人技术文档、文章原稿或小说手稿。
+源码不包含真实配置、业务数据库、个人技术文档、聊天记录、文章原稿或小说手稿。
 
 ## 开发运行
 
-后端需要 Go、MySQL 和 Redis。将 `blog-server/config/config.example.yaml` 复制为本机 `config.dev.yaml`，填写数据库、Redis 和 JWT 配置；空数据库的初始化 SQL 位于 `blog-server/migrations/`。
+### 1. 准备环境与配置
+
+需要 Go 1.25.3+、Node.js 22.12+、MySQL 和 Redis。独立语录服务另外需要 Python 3.11+。
+
+将 [后端配置示例](blog-server/config/config.example.yaml) 复制为同目录的 `config.dev.yaml`，替换数据库、Redis 和两套 JWT 的占位配置。根据本机系统调整 AI 数据与工作区路径；示例中的 `/var/lib/yia-blog/` 路径面向 Linux。
+
+新建空数据库执行 `blog-server/migrations/20260913_initial_schema.sql`，已有数据库按 [迁移说明](blog-server/migrations/README.md) 核对所需增量。应用不自动迁移数据库或创建管理员账号。
+
+### 2. 启动后端
 
 ```bash
-# 终端一：启动后端
 cd blog-server
 go run . -c config/config.dev.yaml
 ```
 
+默认监听 `127.0.0.1:8081`，API 基础路径为 `/api/blog/v1`，本机服务存活检查为 `GET /ping`。
+
+### 3. 启动前端
+
 ```bash
-# 终端二：启动前端（Node.js 22.12+）
 cd blog-web
 npm ci --ignore-scripts
 npm run dev
 ```
 
-访问 [http://localhost:5173](http://localhost:5173)。真实配置和密钥不要提交。
+访问 [http://localhost:5173](http://localhost:5173)。开发服务器默认将 `/api` 转发到本机后端，代理和跨域配置见 [前端开发说明](blog-web/README.md)。
+
+### 4. 可选服务
+
+- **每日一言**：按 [quote-service 说明](quote-service/README.md) 创建 Python 虚拟环境并启动，Go 后端的 `quote.base_url` 与监听地址保持一致。未启用或暂不可达时，页面仍可使用本地书摘。
+- **AI**：完成后端模型、账号权限和目录配置后启用；服务密钥通过后端环境变量提供。
+- **电脑桥接**：在网页 AI 可用后另外安装与配对，不随 Go 或前端启动自动启用。
+
+真实配置和密钥不要提交到 Git。
+
+## 检查与构建
+
+在各自目录执行：
+
+```bash
+# blog-server/
+go test ./...
+go vet ./...
+go build .
+```
+
+```bash
+# blog-web/
+npm test
+npm run build
+```
+
+前端构建包含 TypeScript 检查。语录服务测试见其独立说明。
+
+## AI 辅助开发说明
+
+AI 编程工具（包括 Codex）在 Yia Blog 的开发过程中发挥了重要作用。
+
+- **后端**：部分代码由 AI 辅助实现。
+- **前端**：主要使用 AI 开发。
+- **测试和部署**：由 AI 辅助完成。
+
+我负责项目规划、需求定义、技术方向，同时参与了后端开发。
 
 ## 授权
 
@@ -138,8 +194,6 @@ npm run dev
 
 ## 🤝 交流与贡献
 
-欢迎交流想法、反馈问题，也欢迎参与改进。
+欢迎交流想法、反馈问题，也欢迎参与改进。Bug 或功能建议可以提交 Issue；代码或文档改进欢迎发起 Pull Request。
 
-如果你发现 Bug，或有功能建议，可以提交 Issue；如果你愿意完善代码或文档，欢迎发起 Pull Request。
-
-参与前请阅读 [贡献说明](CONTRIBUTING.md)。感谢每一份反馈与支持！安全问题请按 [SECURITY.md](SECURITY.md) 报告。
+参与前请阅读 [贡献说明](CONTRIBUTING.md)。安全问题请按 [SECURITY.md](SECURITY.md) 报告。

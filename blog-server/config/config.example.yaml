@@ -87,9 +87,6 @@ ai:
   workspace_dir: /var/lib/yia-blog/ai/workspace
   # 独立执行服务用 YIA_AI_WORKER_KEY；默认不允许创建代码任务。
   worker_enabled: false
-  workspace_dir: /var/lib/yia-blog/ai/workspace
-  # 独立执行服务用 YIA_AI_WORKER_KEY；默认不允许创建代码任务。
-  worker_enabled: false
   daily_limit: 50
 quote:
   enabled: true
