@@ -342,7 +342,7 @@ func (s *AIDomainService) BridgeAPIHistory(st *do.AIBridgeState, a do.AIAccess, 
 
 // BridgeAPIContext 将最新电脑快照和已完成离线答复按发生时间合并，失败请求不充当回答。
 func (s *AIDomainService) BridgeAPIContext(st *do.AIBridgeState, a do.AIAccess, imported *do.AIImportedThread, job do.AIBridgeJob) (do.AIConversation, error) {
-	if err := s.ValidateImportedThread(imported, a, true); err != nil {
+	if err := s.ActiveImportedThread(imported, a, true); err != nil {
 		return do.AIConversation{}, err
 	}
 	if job.Executor != consts.AIBridgeExecutorAPI || imported.ID != job.ThreadID {

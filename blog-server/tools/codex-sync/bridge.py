@@ -592,6 +592,7 @@ class Bridge:
         self.rpc = rpc or local_rpc(settings)
         self.state = json.loads(self.state_path.read_text(encoding='utf-8')) if self.state_path.exists() else {'sync': {}, 'jobs': {}}
         self.last_sync = 0
+        self.archive_catalog_supported = False
         self.offline_history_supported = False
         self.offline_history_ready = True
 
@@ -1046,7 +1047,13 @@ class Bridge:
 
     def once(self):
         heartbeat = self.http.post('heartbeat', {'supports_attachments': True})
-        self.archive_catalog_supported = isinstance(heartbeat, dict) and heartbeat.get('archive_catalog') is True
+        archive_catalog_supported = isinstance(heartbeat, dict) and heartbeat.get('archive_catalog') is True
+        catalog_backfill = archive_catalog_supported and not getattr(self, 'archive_catalog_supported', False)
+        if catalog_backfill:
+            # 首次连上支持目录的服务或能力恢复时补齐归档状态，保留消息水位、历史锚点与任务。
+            self.state['catalog_archived'] = {}
+            self.save()
+        self.archive_catalog_supported = archive_catalog_supported
         self.offline_history_supported = isinstance(heartbeat, dict) and heartbeat.get('offline_history') is True
         self.offline_history_ready = not self.offline_history_supported
         if self.offline_history_supported:
@@ -1058,7 +1065,7 @@ class Bridge:
             except (BridgeError, OSError, ValueError, KeyError):
                 # 下载失败不能开始缺上下文的新任务；已接受任务仍沿用原恢复流程。
                 pass
-        if time.monotonic() - self.last_sync >= 15:
+        if catalog_backfill or time.monotonic() - self.last_sync >= 15:
             self.sync()
             self.last_sync = time.monotonic()
         claim = self.http.post('claim', {'supports_attachments': True})

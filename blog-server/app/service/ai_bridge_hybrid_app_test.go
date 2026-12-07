@@ -89,7 +89,7 @@ func bridgeHybridApp(t *testing.T, provider *bridgeHybridProvider, dailyLimit in
 		t.Fatal(err)
 	}
 	now := time.Now()
-	imported := do.AIImportedThread{ID: "thread-00000000001", Title: "算法训练", Workspace: "yia-blog", UpdatedAt: now, Messages: []do.AIMessage{
+	imported := do.AIImportedThread{ID: "thread-00000000001", Title: "算法训练", Workspace: "yia-blog", UpdatedAt: now, Archived: unarchivedImportFlag(), CatalogUpdatedAt: now, Messages: []do.AIMessage{
 		{ID: "desktop-question", Role: consts.AIRoleUser, Content: "刚同步的电脑问题", CreateAt: now.Add(-time.Minute)},
 		{ID: "desktop-answer", Role: consts.AIRoleAssistant, Content: "刚同步的电脑答案", CreateAt: now.Add(-30 * time.Second)},
 	}}

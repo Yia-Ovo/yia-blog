@@ -141,7 +141,7 @@ func TestBridgeHybridSavedResultsAreIdempotentAndBoundToTheirRequest(t *testing.
 
 func TestBridgeHybridContextUsesLatestSnapshotAndCompletedOfflineAnswers(t *testing.T) {
 	s, st, a, now := bridgeFixture()
-	imported := &do.AIImportedThread{AdminID: 1, ID: "thread-00000000001", Title: "算法训练", Workspace: "yia-blog", UpdatedAt: now, Messages: []do.AIMessage{
+	imported := &do.AIImportedThread{AdminID: 1, ID: "thread-00000000001", Title: "算法训练", Workspace: "yia-blog", UpdatedAt: now, Archived: unarchivedImportFlag(), CatalogUpdatedAt: now, Messages: []do.AIMessage{
 		{ID: "snapshot-old", Role: consts.AIRoleUser, Content: "较早的电脑消息", CreateAt: now.Add(-3 * time.Minute)},
 		{ID: "snapshot-new", Role: consts.AIRoleAssistant, Content: "刚同步的电脑答案", CreateAt: now.Add(-time.Minute)},
 	}}

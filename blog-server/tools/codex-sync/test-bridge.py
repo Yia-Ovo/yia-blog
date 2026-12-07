@@ -932,7 +932,7 @@ class OfflineHistoryTests(unittest.TestCase):
                                                                 'content': [{'type': 'text', 'text': 'fixture completed text'}]}]}
 
     def sync_rpc(self, thread):
-        return FakeRPC(lambda method, params: {'data': [thread], 'nextCursor': None} if method == 'thread/list' else
+        return FakeRPC(lambda method, params: {'data': [] if params['archived'] else [thread], 'nextCursor': None} if method == 'thread/list' else
                        {'thread': thread} if method == 'thread/read' else
                        {'data': thread['turns'], 'nextCursor': None} if method == 'thread/turns/list' else {})
 
@@ -1353,6 +1353,90 @@ class ExportTimestampTests(unittest.TestCase):
         self.assertEqual([message['create_at'] for message in messages], [
             '1970-01-01T00:30:00Z', '1970-01-01T00:30:00Z',
         ])
+
+
+class ArchiveCatalogCapabilityTests(unittest.TestCase):
+    def fixture(self, path, clock, supported):
+        obj = BridgeTests.fixture(self, path)
+        obj.roots = {os.path.normcase(str(Path(path).resolve())): 'yia-blog'}
+        obj.secrets = set()
+        obj.last_sync = clock.now
+        obj.state = {
+            'sync': {'active-first': 100, 'active-second': 200, 'archived-thread': 1},
+            'history_checkpoints': {'active-first': 'turn-first', 'active-second': 'turn-second', 'archived-thread': 'turn-old'},
+            'jobs': {'accepted-request': {'phase': 'started', 'thread': 'active-first', 'turn': 'accepted-turn', 'deadline': 999}},
+            'catalog_archived': {'active-first': False, 'active-second': False, 'archived-thread': True, 'stale-entry': False},
+        }
+        obj.save()
+        def page(method, params):
+            self.assertEqual(method, 'thread/list', 'Catalog backfill must not hydrate or execute a conversation')
+            if params['archived']:
+                identity, updated, cursor = 'archived-thread', 1, None
+            elif params['cursor']:
+                identity, updated, cursor = 'active-second', 200, None
+            else:
+                identity, updated, cursor = 'active-first', 100, 'second-page'
+            return {'data': [{'id': identity, 'cwd': path, 'updatedAt': updated}], 'nextCursor': cursor}
+        obj.rpc = FakeRPC(page)
+        obj.http = FakeHTTP(lambda method, _: {'archive_catalog': supported[0]} if method == 'heartbeat' else None)
+        return obj
+
+    def assert_only_current_catalog(self, obj, original):
+        for key in ('sync', 'history_checkpoints', 'jobs'):
+            self.assertEqual(obj.state[key], original[key])
+        saved = json.loads(obj.state_path.read_text(encoding='utf-8'))
+        self.assertEqual(saved, obj.state)
+        self.assertEqual(obj.state['catalog_archived'], {'active-first': False, 'active-second': False, 'archived-thread': True})
+        self.assertFalse(any(method == 'sync' for method, _ in obj.http.calls))
+
+    def test_first_supported_heartbeat_backfills_full_catalog_once_after_restart(self):
+        with tempfile.TemporaryDirectory() as path:
+            clock = FakeClock()
+            obj = self.fixture(path, clock, [True])
+            original = json.loads(json.dumps(obj.state))
+            self.assertFalse(hasattr(obj, 'archive_catalog_supported'))
+            with patch.object(bridge.time, 'monotonic', clock.read):
+                obj.once()
+                self.assertEqual([data['entries'][0] for method, data in obj.http.calls if method == 'catalog'], [
+                    {'id': 'active-first', 'archived': False}, {'id': 'active-second', 'archived': False},
+                    {'id': 'archived-thread', 'archived': True},
+                ])
+                self.assertEqual([params['cursor'] for method, params in obj.rpc.calls], [None, 'second-page', None])
+                clock.advance(5)
+                obj.once()
+                clock.advance(15)
+                obj.once()
+            self.assertEqual(sum(method == 'catalog' for method, _ in obj.http.calls), 3)
+            self.assertEqual(sum(method == 'claim' for method, _ in obj.http.calls), 3)
+            self.assert_only_current_catalog(obj, original)
+
+    def test_capability_restoration_republishes_unchanged_directory_without_resetting_history(self):
+        with tempfile.TemporaryDirectory() as path:
+            clock = FakeClock()
+            supported = [False]
+            obj = self.fixture(path, clock, supported)
+            original = json.loads(json.dumps(obj.state))
+            with patch.object(bridge.time, 'monotonic', clock.read):
+                obj.once()
+                self.assertEqual(obj.state, original)
+                self.assertEqual(obj.rpc.calls, [])
+                supported[0] = True
+                clock.advance(5)
+                obj.once()
+                self.assertEqual(sum(method == 'catalog' for method, _ in obj.http.calls), 3)
+                clock.advance(5)
+                obj.once()
+                clock.advance(15)
+                obj.once()
+                self.assertEqual(sum(method == 'catalog' for method, _ in obj.http.calls), 3)
+                supported[0] = False
+                clock.advance(5)
+                obj.once()
+                supported[0] = True
+                clock.advance(5)
+                obj.once()
+            self.assertEqual(sum(method == 'catalog' for method, _ in obj.http.calls), 6)
+            self.assert_only_current_catalog(obj, original)
 
 
 class ExportClientRequestTests(unittest.TestCase):

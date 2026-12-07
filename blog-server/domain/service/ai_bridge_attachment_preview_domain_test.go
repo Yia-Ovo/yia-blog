@@ -34,7 +34,7 @@ func bridgePreviewFixture(t *testing.T) (*AIDomainService, *model.AdminModel, *d
 	hash := sha256.Sum256(data)
 	file := do.AIBridgeAttachment{ID: "attachment-preview1", AdminID: 1, ThreadID: "thread-00000000001", JobID: "request-preview001", Name: "same.png", MediaType: "image/png", Size: int64(len(data)), SHA256: hex.EncodeToString(hash[:]), CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	st := &do.AIBridgeState{AdminID: 1, Attachments: []do.AIBridgeAttachment{file}, Jobs: []do.AIBridgeJob{{ID: file.JobID, ThreadID: file.ThreadID, Content: "read this image", Executor: consts.AIBridgeExecutorDesktop, Status: consts.AIBridgeCompleted, Attachments: []do.AIBridgeAttachment{file}}}}
-	thread := &do.AIImportedThread{AdminID: 1, ID: file.ThreadID, Title: "original", Workspace: "yia-blog", UpdatedAt: now, Messages: []do.AIMessage{{ID: "existing", Role: consts.AIRoleUser, Content: "existing"}}}
+	thread := &do.AIImportedThread{AdminID: 1, ID: file.ThreadID, Title: "original", Workspace: "yia-blog", UpdatedAt: now, Archived: unarchivedImportFlag(), CatalogUpdatedAt: now, Messages: []do.AIMessage{{ID: "existing", Role: consts.AIRoleUser, Content: "existing"}}}
 	return s, admin, st, thread, file, data, now
 }
 

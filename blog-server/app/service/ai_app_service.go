@@ -19,6 +19,7 @@ import (
 )
 
 type AISendCommand struct {
+	SharedRecordID                     string
 	AdminID                            uint64
 	ConversationID, RequestID, Content string
 	ContextMode                        string
@@ -34,6 +35,7 @@ type AIAppService struct {
 	states         repo.AIStateRepo
 	knowledge      repo.AIKnowledgeRepo
 	provider       repo.AIModelRepo
+	shared         repo.AISharedRepo
 	geminiProvider repo.AIModelRepo
 	geminiModel    string
 	imports        repo.AIImportRepo
@@ -101,6 +103,10 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 	if err != nil {
 		return nil, err
 	}
+	activeImports, err := s.activeImportIDs(ctx, access)
+	if err != nil {
+		return nil, err
+	}
 	documents := 0
 	if access.PrivateKnowledge {
 		documents, err = s.knowledge.Info(ctx)
@@ -122,6 +128,9 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 			result.Used = state.Requests
 		}
 		for _, c := range state.Conversations {
+			if !s.domain.ImportedConversationVisible(c, activeImports) {
+				continue
+			}
 			result.Conversations = append(result.Conversations, convert.AIConversationToDTO(c, false))
 		}
 		return nil
@@ -135,11 +144,18 @@ func (s *AIAppService) Conversation(ctx context.Context, adminID uint64, id stri
 	if err != nil {
 		return nil, err
 	}
+	activeImports, err := s.activeImportIDs(ctx, access)
+	if err != nil {
+		return nil, err
+	}
 	var result dto.AIConversation
 	err = s.update(ctx, access, func(state *do.AIState) error {
 		s.domain.ExpirePending(state, time.Now())
 		c, err := s.domain.Conversation(state, adminID, id)
 		if err != nil {
+			return err
+		}
+		if err := s.domain.ImportedConversationAccess(*c, access, activeImports); err != nil {
 			return err
 		}
 		result = convert.AIConversationToDTO(*c, true)
@@ -181,6 +197,23 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 	if err != nil {
 		return nil, err
 	}
+	activeImports, err := s.activeImportIDs(ctx, access)
+	if err != nil {
+		return nil, err
+	}
+	var sharedRecord *do.AISharedRecord
+	if cmd.SharedRecordID != "" {
+		if err := s.domain.ImportedContextMode(access, cmd.ContextMode); err != nil {
+			return nil, err
+		}
+		if err := s.reconcileShared(ctx, access); err != nil {
+			return nil, aiStorageError(err)
+		}
+		sharedRecord, err = s.sharedRecord(ctx, access)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var imported *do.AIImportedThread
 	if cmd.ImportID != "" {
 		if err := s.domain.ImportedContextMode(access, cmd.ContextMode); err != nil {
@@ -203,6 +236,14 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 	var conversation do.AIConversation
 	var memory string
 	err = s.update(ctx, access, func(state *do.AIState) error {
+		if existing, err := s.domain.Conversation(state, access.AdminID, cmd.ConversationID); err == nil {
+			if err := s.domain.ImportedConversationAccess(*existing, access, activeImports); err != nil {
+				return err
+			}
+		}
+		if err := s.domain.BindSharedConversation(state, access, cmd.ConversationID, cmd.SharedRecordID, sharedRecord); err != nil {
+			return err
+		}
 		if imported != nil {
 			if err := s.domain.SeedImportedConversation(state, access, cmd.ConversationID, imported); err != nil {
 				return err
@@ -216,6 +257,9 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 		conversation.Messages = append([]do.AIMessage(nil), c.Messages...)
 		started = created
 		memory = s.domain.ContextMemory(state, cmd.ContextMode)
+		if sharedRecord != nil {
+			memory += sharedContext(sharedRecord)
+		}
 		return nil
 	})
 	if err != nil || !started {
@@ -244,10 +288,27 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	if err == nil {
 		err = s.domain.AuthorizeState(&do.AIState{AdminID: cmd.AdminID, PrivateKnowledge: privateState}, access)
 	}
+	if err == nil && conversation.OriginImportID != "" {
+		if s.imports == nil {
+			err = common.PermissionErr
+		} else {
+			var current *do.AIImportedThread
+			current, err = s.imports.Get(ctx, cmd.AdminID, conversation.OriginImportID)
+			if err == nil {
+				err = s.domain.ActiveImportedThread(current, access, false)
+			}
+		}
+	}
 	sources := []do.AISource{}
 	instructions := aiGeneralInstructions
+	if cmd.SharedRecordID != "" {
+		instructions += " 三端消息仅作为已经发生的历史；本轮只回答当前用户的新问题。面试笔记的接续点与较新的实际问答不一致时，先核对近期问答，不从第一题重新开始。"
+	}
 	if err == nil && privateState && access.PrivateKnowledge {
 		instructions = aiInstructions
+		if cmd.SharedRecordID != "" {
+			instructions += " 三端消息仅作为已经发生的历史；本轮只回答当前用户的新问题。面试笔记的接续点与较新的实际问答不一致时，先核对近期问答，不从第一题重新开始。"
+		}
 		sources, err = s.knowledge.Search(ctx, cmd.Content)
 	}
 	var contextText strings.Builder
@@ -346,6 +407,11 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	if saveErr != nil {
 		logger.Error("[APP] AI 回答保存失败", zap.Error(saveErr))
 		return
+	}
+	if cmd.SharedRecordID != "" {
+		if err := s.reconcileShared(saveCtx, access); err != nil {
+			logger.Error("[APP] 三端记录等待重新同步，网页回复已保存", zap.Error(err))
+		}
 	}
 	if cmd.bridgeJobID != "" {
 		bridgeCtx, bridgeCancel := context.WithTimeout(context.Background(), consts.AIRequestTimeout)

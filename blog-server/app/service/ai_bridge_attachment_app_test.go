@@ -58,7 +58,7 @@ func attachmentTestApp(t *testing.T) (*AIAppService, *attachmentTestAdmins, *inf
 	if err := app.BridgeHeartbeat(ctx, device.Token, true); err != nil {
 		t.Fatal(err)
 	}
-	thread := do.AIImportedThread{ID: "thread-00000000001", Title: "files", Workspace: "yia-blog", UpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "user", Role: "user", Content: "original"}}}
+	thread := do.AIImportedThread{ID: "thread-00000000001", Title: "files", Workspace: "yia-blog", UpdatedAt: time.Now(), Archived: unarchivedImportFlag(), CatalogUpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "user", Role: "user", Content: "original"}}}
 	if err := app.SyncBridgeThread(ctx, device.Token, thread); err != nil {
 		t.Fatal(err)
 	}

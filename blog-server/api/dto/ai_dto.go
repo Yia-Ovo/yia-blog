@@ -4,6 +4,7 @@ import "time"
 
 // AISendReq 仅接受服务端公布的模型键，不接受任意型号、URL、密钥、账号或磁盘路径。
 type AISendReq struct {
+	SharedRecordID string         `json:"shared_record_id" binding:"omitempty,max=64"`
 	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
 	RequestID      string         `json:"request_id" binding:"required,max=64"`
@@ -46,6 +47,7 @@ type AIMessage struct {
 	BridgeAttachments []AIBridgeAttachment `json:"bridge_attachments,omitempty"`
 }
 type AIConversation struct {
+	SharedRecordID string      `json:"shared_record_id,omitempty"`
 	ModelKey       string      `json:"model_key,omitempty"`
 	OriginImportID string      `json:"origin_import_id,omitempty"`
 	ContextMode    string      `json:"context_mode"`
@@ -61,21 +63,25 @@ type AIImportReq struct {
 }
 
 type AIImportedThread struct {
-	ID            string      `json:"id"`
-	Title         string      `json:"title"`
-	UpdatedAt     time.Time   `json:"updated_at"`
-	Messages      []AIMessage `json:"messages,omitempty"`
-	TotalMessages int         `json:"total_messages"`
-	NextBefore    int         `json:"next_before"`
+	ID               string      `json:"id"`
+	Title            string      `json:"title"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+	Archived         *bool       `json:"archived,omitempty"`
+	CatalogUpdatedAt time.Time   `json:"catalog_updated_at,omitempty"`
+	Messages         []AIMessage `json:"messages,omitempty"`
+	TotalMessages    int         `json:"total_messages"`
+	NextBefore       int         `json:"next_before"`
 }
 
 // AISyncImportReq 仅接受项目标识和用户/助手文字，不接受账号、工具输出、角色或磁盘目录。
 type AISyncImportReq struct {
-	ID        string                `json:"id" binding:"required,max=64"`
-	Title     string                `json:"title" binding:"required,max=200"`
-	Workspace string                `json:"workspace" binding:"required,oneof=yia-blog yia-project"`
-	UpdatedAt time.Time             `json:"updated_at" binding:"required"`
-	Messages  []AISyncImportMessage `json:"messages" binding:"required,min=1,max=20000,dive"`
+	ID               string                `json:"id" binding:"required,max=64"`
+	Title            string                `json:"title" binding:"required,max=200"`
+	Workspace        string                `json:"workspace" binding:"required,oneof=yia-blog yia-project"`
+	UpdatedAt        time.Time             `json:"updated_at" binding:"required"`
+	Archived         *bool                 `json:"archived"`
+	CatalogUpdatedAt time.Time             `json:"catalog_updated_at"`
+	Messages         []AISyncImportMessage `json:"messages" binding:"required,min=1,max=20000,dive"`
 }
 
 type AISyncImportMessage struct {

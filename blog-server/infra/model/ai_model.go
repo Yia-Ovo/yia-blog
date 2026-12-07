@@ -16,6 +16,7 @@ type AIStateModel struct {
 }
 
 type AIConversationModel struct {
+	SharedRecordID string           `json:"shared_record_id,omitempty"`
 	ModelKey       string           `json:"model_key,omitempty"`
 	OriginImportID string           `json:"origin_import_id,omitempty"`
 	ContextMode    string           `json:"context_mode"`

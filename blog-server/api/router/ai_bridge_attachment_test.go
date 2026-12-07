@@ -51,7 +51,7 @@ func TestBridgeAttachmentHTTPMultipartBinaryAndLegacyClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	threadID := "thread-00000000001"
-	if err := c.AIApp.SyncBridgeThread(ctx, device.Token, do.AIImportedThread{ID: threadID, Title: "original", Workspace: "yia-blog", UpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "u1", Role: "user", Content: "existing"}}}); err != nil {
+	if err := c.AIApp.SyncBridgeThread(ctx, device.Token, do.AIImportedThread{ID: threadID, Title: "original", Workspace: "yia-blog", UpdatedAt: time.Now(), Archived: unarchivedImportFlag(), CatalogUpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "u1", Role: "user", Content: "existing"}}}); err != nil {
 		t.Fatal(err)
 	}
 	engine := publicTestEngine(c)

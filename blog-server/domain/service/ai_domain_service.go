@@ -244,7 +244,7 @@ func (s *AIDomainService) PrivateWorkspace(access do.AIAccess) error {
 }
 
 func (s *AIDomainService) ImportedPage(value *do.AIImportedThread, access do.AIAccess, before int) ([]do.AIMessage, int, error) {
-	if err := s.ValidateImportedThread(value, access, true); err != nil {
+	if err := s.ActiveImportedThread(value, access, true); err != nil {
 		return nil, 0, err
 	}
 	end := before
@@ -265,7 +265,7 @@ func (s *AIDomainService) SeedImportedConversation(state *do.AIState, access do.
 	if state.AdminID != access.AdminID {
 		return common.PermissionErr
 	}
-	if err := s.ValidateImportedThread(imported, access, true); err != nil {
+	if err := s.ActiveImportedThread(imported, access, true); err != nil {
 		return err
 	}
 	if !aiIDPattern.MatchString(id) {

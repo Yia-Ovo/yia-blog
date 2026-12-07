@@ -30,8 +30,8 @@ func (s *AIDomainService) PrepareModelContextTurn(state *do.AIState, access do.A
 	if !allowed {
 		return nil, false, common.ParamErr.WithMsg("该模型尚未配置或不可用。")
 	}
-	// 尚未生成过网页任务的导入副本可以在第一问绑定模型；旧网页记录仍归默认模型。
-	seedOnly := existing != nil && existing.OriginImportID != "" && existing.ModelKey == ""
+	// 尚未生成过网页任务的导入或共享会话可在第一问绑定模型；旧网页记录仍归默认模型。
+	seedOnly := existing != nil && (existing.OriginImportID != "" || existing.SharedRecordID != "") && existing.ModelKey == ""
 	if seedOnly {
 		for _, message := range existing.Messages {
 			if message.RequestID != "" {

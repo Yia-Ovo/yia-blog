@@ -31,7 +31,7 @@ func (s *AIDomainService) BridgeAttachmentForPreview(ctx context.Context, st *do
 	if err := s.AuthorizeBridge(st, a); err != nil {
 		return do.AIBridgeAttachment{}, err
 	}
-	if err := s.ValidateImportedThread(imported, a, false); err != nil {
+	if err := s.ActiveImportedThread(imported, a, false); err != nil {
 		return do.AIBridgeAttachment{}, err
 	}
 	if !aiIDPattern.MatchString(fileID) || len(st.Attachments) > consts.AIBridgeAttachmentMaxRecords || len(st.Jobs) > consts.AIBridgeMaxJobs {
@@ -188,7 +188,7 @@ func (s *AIDomainService) ImportedBridgeMessageAttachments(ctx context.Context, 
 	if err := s.AuthorizeBridge(st, a); err != nil {
 		return nil, err
 	}
-	if err := s.ValidateImportedThread(imported, a, true); err != nil {
+	if err := s.ActiveImportedThread(imported, a, true); err != nil {
 		return nil, err
 	}
 	if len(st.Jobs) > consts.AIBridgeMaxJobs {

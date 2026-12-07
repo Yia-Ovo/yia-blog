@@ -162,6 +162,7 @@ func NewContainer(
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
+	c.AIApp.ConfigureShared(infraRepo.NewAISharedFileRepo(ai.SharedDir))
 	if providers.geminiProvider != nil {
 		c.AIApp.ConfigureGemini(providers.geminiProvider, providers.geminiModel)
 	}

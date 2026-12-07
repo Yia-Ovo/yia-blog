@@ -64,7 +64,7 @@ func (h *AIHandler) BridgeHeartbeat(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
+	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true, ArchiveCatalog: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
 }
 
 func (h *AIHandler) BridgeOfflineHistory(c *gin.Context) {
@@ -107,9 +107,24 @@ func (h *AIHandler) SyncBridgeThread(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	v := do.AIImportedThread{ID: r.ID, Title: r.Title, Workspace: r.Workspace, UpdatedAt: r.UpdatedAt}
+	v := do.AIImportedThread{ID: r.ID, Title: r.Title, Workspace: r.Workspace, UpdatedAt: r.UpdatedAt, Archived: r.Archived, CatalogUpdatedAt: r.CatalogUpdatedAt}
 	for _, m := range r.Messages {
 		v.Messages = append(v.Messages, do.AIMessage{ID: m.ID, RequestID: m.ClientRequestID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
 	}
 	aiWrite(c, nil, h.app.SyncBridgeThread(ctx, bridgeToken(c), v))
+}
+
+func (h *AIHandler) SyncBridgeCatalog(c *gin.Context) {
+	ctx, cancel, _ := aiSizedRequest(c, 32<<10)
+	defer cancel()
+	var req dto.AIBridgeCatalogReq
+	if c.ShouldBindJSON(&req) != nil {
+		aiWrite(c, nil, common.ParamErr)
+		return
+	}
+	entries := make([]do.AIImportCatalogEntry, 0, len(req.Entries))
+	for _, entry := range req.Entries {
+		entries = append(entries, do.AIImportCatalogEntry{ID: entry.ID, Archived: *entry.Archived})
+	}
+	aiWrite(c, nil, h.app.SyncBridgeCatalog(ctx, bridgeToken(c), entries, req.ObservedAt))
 }

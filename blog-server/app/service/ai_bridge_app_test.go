@@ -31,7 +31,7 @@ func TestBridgePairSyncQueueAndIsolation(t *testing.T) {
 	if err = app.BridgeHeartbeat(ctx, registration.Token+"wrong"); err == nil {
 		t.Fatal("forged device accepted")
 	}
-	v := do.AIImportedThread{ID: "thread-00000000001", Title: "项目", Workspace: "yia-blog", UpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "u1", Role: "user", Content: "问题"}}}
+	v := do.AIImportedThread{ID: "thread-00000000001", Title: "项目", Workspace: "yia-blog", UpdatedAt: time.Now(), Archived: unarchivedImportFlag(), CatalogUpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "u1", Role: "user", Content: "问题"}}}
 	if err = app.SyncBridgeThread(ctx, registration.Token, v); err != nil {
 		t.Fatal(err)
 	}

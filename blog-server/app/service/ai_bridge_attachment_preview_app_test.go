@@ -34,7 +34,7 @@ func TestBridgeAttachmentPreviewAppRefreshPreservesRawAndQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	thread := do.AIImportedThread{ID: command.ThreadID, Title: "original", Workspace: "yia-blog", UpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "existing", Role: "user", Content: "existing"}, {ID: "native-user", RequestID: job.ID, Role: "user", Content: job.Content}, {ID: "native-assistant", Role: "assistant", Content: "reply"}}}
+	thread := do.AIImportedThread{ID: command.ThreadID, Title: "original", Workspace: "yia-blog", UpdatedAt: time.Now(), Archived: unarchivedImportFlag(), CatalogUpdatedAt: time.Now(), Messages: []do.AIMessage{{ID: "existing", Role: "user", Content: "existing"}, {ID: "native-user", RequestID: job.ID, Role: "user", Content: job.Content}, {ID: "native-assistant", Role: "assistant", Content: "reply"}}}
 	if err := app.SyncBridgeThread(ctx, token, thread); err != nil {
 		t.Fatal(err)
 	}

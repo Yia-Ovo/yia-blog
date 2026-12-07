@@ -92,7 +92,18 @@ type AIBridgeClaim struct {
 
 // AIBridgeCapabilities 让旧电脑端忽略可选能力，新客户端按能力读取离线答复。
 type AIBridgeCapabilities struct {
+	ArchiveCatalog bool `json:"archive_catalog"`
 	OfflineHistory bool `json:"offline_history"`
+}
+
+type AIBridgeCatalogReq struct {
+	ObservedAt time.Time              `json:"observed_at" binding:"required"`
+	Entries    []AIBridgeCatalogEntry `json:"entries" binding:"required,min=1,max=100,dive"`
+}
+
+type AIBridgeCatalogEntry struct {
+	ID       string `json:"id" binding:"required,min=16,max=64"`
+	Archived *bool  `json:"archived" binding:"required"`
 }
 
 type AIBridgeOfflineHistoryReq struct {

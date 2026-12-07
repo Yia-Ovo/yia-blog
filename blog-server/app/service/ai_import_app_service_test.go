@@ -25,7 +25,7 @@ func (r *aiImportAdmins) FindAdminByID(_ context.Context, id uint64) (*model.Adm
 }
 
 func importedSample() do.AIImportedThread {
-	return do.AIImportedThread{AdminID: 1, ID: "import-00000000001", Title: "项目问答", Workspace: "yia-blog", UpdatedAt: time.Now().UTC(), Messages: []do.AIMessage{{ID: "local-user-1", Role: consts.AIRoleUser, Content: "JWT"}, {ID: "local-assistant-1", Role: consts.AIRoleAssistant, Content: "secret=abcdefghijklmnopqr"}}}
+	return do.AIImportedThread{AdminID: 1, ID: "import-00000000001", Title: "项目问答", Workspace: "yia-blog", UpdatedAt: time.Now().UTC(), Archived: unarchivedImportFlag(), CatalogUpdatedAt: time.Now().UTC(), Messages: []do.AIMessage{{ID: "local-user-1", Role: consts.AIRoleUser, Content: "JWT"}, {ID: "local-assistant-1", Role: consts.AIRoleAssistant, Content: "secret=abcdefghijklmnopqr"}}}
 }
 
 func TestAIImportOnlyLiveOwnerSuperAdmin(t *testing.T) {

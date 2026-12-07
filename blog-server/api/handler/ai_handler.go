@@ -65,7 +65,7 @@ func (h *AIHandler) Send(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	cmd := service.AISendCommand{AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ModelKey: req.ModelKey, ImportID: req.ImportID}
+	cmd := service.AISendCommand{AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ModelKey: req.ModelKey, ImportID: req.ImportID, SharedRecordID: req.SharedRecordID}
 	for _, a := range req.Attachments {
 		cmd.Attachments = append(cmd.Attachments, do.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
 	}
@@ -120,7 +120,7 @@ func (h *AIHandler) SyncImportedThread(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	value := do.AIImportedThread{AdminID: id, ID: req.ID, Title: req.Title, Workspace: req.Workspace, UpdatedAt: req.UpdatedAt}
+	value := do.AIImportedThread{AdminID: id, ID: req.ID, Title: req.Title, Workspace: req.Workspace, UpdatedAt: req.UpdatedAt, Archived: req.Archived, CatalogUpdatedAt: req.CatalogUpdatedAt}
 	for _, m := range req.Messages {
 		value.Messages = append(value.Messages, do.AIMessage{ID: m.ID, RequestID: m.ClientRequestID, Role: m.Role, Content: m.Content, CreateAt: m.CreateAt})
 	}

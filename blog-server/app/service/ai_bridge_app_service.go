@@ -38,6 +38,10 @@ func (s *AIAppService) Bridge(ctx context.Context, id uint64) (*dto.AIBridgeView
 	if err != nil {
 		return nil, err
 	}
+	activeImports, err := s.activeImportIDs(ctx, a)
+	if err != nil {
+		return nil, err
+	}
 	v := &dto.AIBridgeView{ThreadIDs: []string{}, Jobs: []dto.AIBridgeJob{}}
 	err = s.bridge.Update(ctx, id, func(st *do.AIBridgeState) error {
 		if err := s.domain.AuthorizeBridge(st, a); err != nil {
@@ -56,8 +60,9 @@ func (s *AIAppService) Bridge(ctx context.Context, id uint64) (*dto.AIBridgeView
 			v.DeviceName = d.Name
 			v.LastSeen = d.LastSeen
 			v.Online = d.ID != "" && time.Since(d.LastSeen) < consts.AIBridgeOnlineDuration
-			for thread := range st.Threads {
-				v.ThreadIDs = append(v.ThreadIDs, thread)
+			v.ThreadIDs, err = s.domain.ActiveBridgeThreadIDs(st, a, activeImports)
+			if err != nil {
+				return err
 			}
 		}
 		for _, j := range st.Jobs {
@@ -175,7 +180,38 @@ func (s *AIAppService) SyncBridgeThread(ctx context.Context, token string, value
 		if err := s.imports.Put(ctx, value); err != nil {
 			return err
 		}
-		st.Threads[value.ID] = value.Workspace
+		current, err := s.imports.Get(ctx, a.AdminID, value.ID)
+		if err != nil {
+			return err
+		}
+		return s.domain.RefreshBridgeImportedThread(st, a, current)
+	})
+}
+
+// SyncBridgeCatalog 不读取或重放桌面历史；正文无法导出的旧会话仍可更新目录状态。
+func (s *AIAppService) SyncBridgeCatalog(ctx context.Context, token string, entries []do.AIImportCatalogEntry, observedAt time.Time) error {
+	return s.bridgeDevice(ctx, token, func(st *do.AIBridgeState, access do.AIAccess) error {
+		if err := s.domain.ValidateImportCatalog(access, entries, observedAt); err != nil {
+			return err
+		}
+		if s.imports == nil {
+			return common.ServerErr
+		}
+		if err := s.imports.UpdateCatalog(ctx, access.AdminID, entries, observedAt); err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			value, err := s.imports.Get(ctx, access.AdminID, entry.ID)
+			if err != nil {
+				if cause, ok := err.(common.Errno); ok && cause.Code == common.ParamErr.Code {
+					continue
+				}
+				return err
+			}
+			if err := s.domain.RefreshBridgeImportedThread(st, access, value); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 }
@@ -183,6 +219,16 @@ func (s *AIAppService) SyncBridgeThread(ctx context.Context, token string, value
 func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, threadID, content string, attachmentIDs ...[]string) (*dto.AIBridgeJob, error) {
 	a, version, err := s.bridgeOwner(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if s.imports == nil {
+		return nil, common.PermissionErr
+	}
+	current, err := s.imports.Get(ctx, id, threadID)
+	if err != nil {
+		return nil, aiStorageError(err)
+	}
+	if err := s.domain.ActiveImportedThread(current, a, false); err != nil {
 		return nil, err
 	}
 	if len(attachmentIDs) > 0 && len(attachmentIDs[0]) > 0 && s.bridgeFiles == nil {

@@ -18,6 +18,7 @@ type AIConfig struct {
 	AllowAllAdmins           bool           `yaml:"allow_all_admins"`            // true 时启用账号均可聊天，仍不能自动读取个人资料。
 	PrivateKnowledgeAdminIDs []uint64       `yaml:"private_knowledge_admin_ids"` // 为空时不给任何账号资料权限。
 	DataDir                  string         `yaml:"data_dir"`
+	SharedDir                string         `yaml:"shared_dir"`
 	KnowledgeDir             string         `yaml:"knowledge_dir"`
 	ImportsDir               string         `yaml:"imports_dir"`
 	BridgeDir                string         `yaml:"bridge_dir"`
@@ -38,6 +39,9 @@ type AIGeminiConfig struct {
 
 // Effective 仅补充助手自身默认值；环境密钥优先于本地配置，禁用状态不会自动开启。
 func (c AIConfig) Effective() AIConfig {
+	if c.SharedDir == "" && c.DataDir != "" {
+		c.SharedDir = filepath.Join(filepath.Dir(c.DataDir), "shared")
+	}
 	if c.BridgeDir == "" && c.DataDir != "" {
 		c.BridgeDir = filepath.Join(filepath.Dir(c.DataDir), "bridge")
 	}

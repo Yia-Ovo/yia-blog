@@ -17,6 +17,7 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	g.GET("/conversation", h.Conversation)
 	// HTTP 入口先检查超管，Domain 仍重新核验现行账号和资料归属。
 	private := g.Group("", middleware.AdminSuperAuth())
+	private.GET("/shared", h.Shared)
 	private.GET("/imports", h.ImportedThreads)
 	private.GET("/import", h.ImportedThread)
 	private.POST("/import", h.SyncImportedThread)
@@ -37,10 +38,12 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	worker.POST("/report", h.ReportCodeJob)
 	// 电脑主动联网，使用一次性配对码换取独立设备凭据；每个调用仍核对当前所有者。
 	bridge := v1.Group("/device/ai")
+	bridge.POST("/shared", h.SyncShared)
 	bridge.POST("/register", h.RegisterBridge)
 	bridge.POST("/heartbeat", h.BridgeHeartbeat)
 	bridge.POST("/offline-history", h.BridgeOfflineHistory)
 	bridge.POST("/sync", h.SyncBridgeThread)
+	bridge.POST("/catalog", h.SyncBridgeCatalog)
 	bridge.POST("/claim", h.ClaimBridge)
 	bridge.POST("/report", h.ReportBridge)
 	bridge.POST("/attachment", h.DownloadBridgeAttachment)
