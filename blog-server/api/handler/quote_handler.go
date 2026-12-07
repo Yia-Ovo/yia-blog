@@ -6,6 +6,7 @@ import (
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/common/gin/response"
+	"blog-server/common/utils/convert"
 	"context"
 
 	"github.com/gin-gonic/gin"
@@ -41,7 +42,7 @@ func (h *QuoteHandler) Daily(c *gin.Context) {
 		response.WriteResp(c, nil, errno)
 		return
 	}
-	response.WriteResp(c, value, common.OK)
+	response.WriteResp(c, quoteResultToResp(value), common.OK)
 }
 
 // Random 获取随机一言。
@@ -64,5 +65,18 @@ func (h *QuoteHandler) Random(c *gin.Context) {
 		response.WriteResp(c, nil, errno)
 		return
 	}
-	response.WriteResp(c, value, common.OK)
+	response.WriteResp(c, quoteResultToResp(value), common.OK)
+}
+
+// quoteResultToResp 只在 HTTP 边界转换字段，保留原响应形状并隐藏抓取时间等内部元数据。
+func quoteResultToResp(value *service.QuoteResult) *dto.QuoteResp {
+	if value == nil {
+		return nil
+	}
+	return &dto.QuoteResp{
+		Status: value.Status,
+		Stale:  value.Stale,
+		Quote:  convert.QuoteDOToResp(value.Quote),
+		Reason: value.Reason,
+	}
 }

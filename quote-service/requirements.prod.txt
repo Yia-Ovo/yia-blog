@@ -1,0 +1,6 @@
+# 已通过本机检查的直接依赖版本；部署后仍需 pip check 与 Linux 运行验收。
+fastapi==0.165.1
+uvicorn==0.55.0
+httpx==0.29.0
+beautifulsoup4==4.15.0
+lxml==6.2.1

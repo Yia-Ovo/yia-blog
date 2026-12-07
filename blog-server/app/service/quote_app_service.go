@@ -1,10 +1,9 @@
 package service
 
 import (
-	"blog-server/api/dto"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
+	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
 	"context"
@@ -24,14 +23,22 @@ type QuoteRandomCommand struct {
 	Exclude string
 }
 
+// QuoteResult 表示应用层的查询与缓存结果；HTTP 响应转换由 Handler 负责。
+type QuoteResult struct {
+	Status string
+	Stale  bool
+	Quote  *do.QuoteDO
+	Reason string
+}
+
 type quoteCacheEntry struct {
-	value   dto.QuoteResp
+	value   QuoteResult
 	expires time.Time
 }
 
 type quoteFlight struct {
 	done  chan struct{}
-	value dto.QuoteResp
+	value QuoteResult
 }
 
 // QuoteAppService 编排每日一言与随机一言用例：
@@ -70,7 +77,7 @@ func NewQuoteAppService(domain *domainservice.QuoteDomainService, provider repo.
 }
 
 // Daily 获取每日一言，支持进程内有界缓存、同键并发合并及上游失败时的旧值降级。
-func (s *QuoteAppService) Daily(ctx context.Context, cmd QuoteDailyCommand) (*dto.QuoteResp, error) {
+func (s *QuoteAppService) Daily(ctx context.Context, cmd QuoteDailyCommand) (*QuoteResult, error) {
 	now := s.currentTime()
 	query, err := s.domain.PrepareDaily(cmd.Date, now)
 	if err != nil {
@@ -84,16 +91,16 @@ func (s *QuoteAppService) Daily(ctx context.Context, cmd QuoteDailyCommand) (*dt
 	key := query.Date
 	s.mu.Lock()
 	now = s.currentTime()
-	var stale *dto.QuoteResp
+	var stale *QuoteResult
 	if entry, ok := s.cache[key]; ok {
 		if now.Before(entry.expires) {
-			value := cloneQuoteResponse(entry.value)
+			value := cloneQuoteResult(entry.value)
 			s.mu.Unlock()
 			return &value, nil
 		}
 		// 仅保留曾成功加载的条目供本次回源失败时降级，过期的负缓存直接清理。
 		if entry.value.Status == consts.QuoteReady && entry.value.Quote != nil {
-			copied := cloneQuoteResponse(entry.value)
+			copied := cloneQuoteResult(entry.value)
 			stale = &copied
 		} else {
 			delete(s.cache, key)
@@ -119,13 +126,13 @@ func (s *QuoteAppService) Daily(ctx context.Context, cmd QuoteDailyCommand) (*dt
 		value := quoteUnavailable(consts.QuoteReasonBusy)
 		return &value, nil
 	case <-flight.done:
-		value := cloneQuoteResponse(flight.value)
+		value := cloneQuoteResult(flight.value)
 		return &value, nil
 	}
 }
 
 // Random 获取随机一言，通过非阻塞信号量限制上游并发数并在异常时降级。
-func (s *QuoteAppService) Random(ctx context.Context, cmd QuoteRandomCommand) (*dto.QuoteResp, error) {
+func (s *QuoteAppService) Random(ctx context.Context, cmd QuoteRandomCommand) (*QuoteResult, error) {
 	query, err := s.domain.PrepareRandom(cmd.Exclude)
 	if err != nil {
 		return nil, err
@@ -155,15 +162,15 @@ func (s *QuoteAppService) Random(ctx context.Context, cmd QuoteRandomCommand) (*
 		value := quoteUnavailable(consts.QuoteReasonUnavailable)
 		return &value, nil
 	}
-	value := dto.QuoteResp{
+	value := QuoteResult{
 		Status: consts.QuoteReady,
 		Stale:  false,
-		Quote:  convert.QuoteDOToResp(clean),
+		Quote:  clean,
 	}
 	return &value, nil
 }
 
-func (s *QuoteAppService) loadDaily(key, date string, stale *dto.QuoteResp, flight *quoteFlight) {
+func (s *QuoteAppService) loadDaily(key, date string, stale *QuoteResult, flight *quoteFlight) {
 	ctx, cancel := context.WithTimeout(context.Background(), consts.QuoteLoadTimeout)
 	defer cancel()
 
@@ -175,7 +182,7 @@ func (s *QuoteAppService) loadDaily(key, date string, stale *dto.QuoteResp, flig
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !succeeded && stale != nil && stale.Status == consts.QuoteReady && stale.Quote != nil {
-			fallback := cloneQuoteResponse(*stale)
+			fallback := cloneQuoteResult(*stale)
 			fallback.Status = consts.QuoteReady
 			fallback.Stale = true
 			fallback.Reason = ""
@@ -184,10 +191,10 @@ func (s *QuoteAppService) loadDaily(key, date string, stale *dto.QuoteResp, flig
 		now := s.currentTime()
 		s.evictCacheLocked(now, key)
 		s.cache[key] = quoteCacheEntry{
-			value:   cloneQuoteResponse(value),
+			value:   cloneQuoteResult(value),
 			expires: now.Add(ttl),
 		}
-		flight.value = cloneQuoteResponse(value)
+		flight.value = cloneQuoteResult(value)
 		delete(s.flights, key)
 		close(flight.done)
 	}()
@@ -202,10 +209,10 @@ func (s *QuoteAppService) loadDaily(key, date string, stale *dto.QuoteResp, flig
 		logger.Warn("[APP] 每日一言数据清洗失败", zap.String("date", date), zap.Error(err))
 		return
 	}
-	value = dto.QuoteResp{
+	value = QuoteResult{
 		Status: consts.QuoteReady,
 		Stale:  false,
-		Quote:  convert.QuoteDOToResp(clean),
+		Quote:  clean,
 	}
 	ttl = s.cacheTTL
 	succeeded = true
@@ -241,15 +248,15 @@ func (s *QuoteAppService) currentTime() time.Time {
 	return time.Now()
 }
 
-func quoteUnavailable(reason string) dto.QuoteResp {
-	return dto.QuoteResp{
+func quoteUnavailable(reason string) QuoteResult {
+	return QuoteResult{
 		Status: consts.QuoteUnavailable,
 		Stale:  false,
 		Reason: reason,
 	}
 }
 
-func cloneQuoteResponse(value dto.QuoteResp) dto.QuoteResp {
+func cloneQuoteResult(value QuoteResult) QuoteResult {
 	if value.Quote != nil {
 		item := *value.Quote
 		value.Quote = &item

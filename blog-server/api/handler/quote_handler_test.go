@@ -82,6 +82,29 @@ func decodeQuoteEnvelope(t *testing.T, rec *httptest.ResponseRecorder) quoteEnve
 	return env
 }
 
+func quoteEnvelopeDataObject(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var env struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Data == nil {
+		t.Fatalf("expected data object, got err=%v body=%s", err, rec.Body.String())
+	}
+	return env.Data
+}
+
+func assertQuoteObjectKeys(t *testing.T, object map[string]any, keys ...string) {
+	t.Helper()
+	if len(object) != len(keys) {
+		t.Fatalf("unexpected JSON keys: got %v want %v", object, keys)
+	}
+	for _, key := range keys {
+		if _, ok := object[key]; !ok {
+			t.Fatalf("missing JSON key %q in %v", key, object)
+		}
+	}
+}
+
 func TestQuoteHandlerDailyAndRandomSuccessEnvelope(t *testing.T) {
 	app := service.NewQuoteAppService(domainservice.NewQuoteDomainService(), &quoteHandlerProviderFake{}, true, 10*time.Minute)
 	engine := newQuoteTestEngine(app)
@@ -95,6 +118,14 @@ func TestQuoteHandlerDailyAndRandomSuccessEnvelope(t *testing.T) {
 	if dailyEnv.Data.Quote.ID != "daily-2026-12-04" || dailyEnv.Data.Quote.Author != "Kent Beck" {
 		t.Fatalf("unexpected daily quote payload: %+v", dailyEnv.Data.Quote)
 	}
+	// 直接核对 JSON 字段，避免应用结果被误序列化为大写字段或泄露内部抓取时间。
+	dailyData := quoteEnvelopeDataObject(t, rec)
+	assertQuoteObjectKeys(t, dailyData, "status", "stale", "quote")
+	dailyQuote, ok := dailyData["quote"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected quote object, got %v", dailyData["quote"])
+	}
+	assertQuoteObjectKeys(t, dailyQuote, "id", "text", "author", "source", "source_url", "category", "lang")
 
 	rec = httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/quote/random?exclude=daily-2026-12-04", nil))
@@ -105,6 +136,13 @@ func TestQuoteHandlerDailyAndRandomSuccessEnvelope(t *testing.T) {
 	if randomEnv.Data.Quote.ID != "rand-001" || randomEnv.Data.Quote.Author != "Rob Pike" {
 		t.Fatalf("unexpected random quote payload: %+v", randomEnv.Data.Quote)
 	}
+	randomData := quoteEnvelopeDataObject(t, rec)
+	assertQuoteObjectKeys(t, randomData, "status", "stale", "quote")
+	randomQuote, ok := randomData["quote"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected quote object, got %v", randomData["quote"])
+	}
+	assertQuoteObjectKeys(t, randomQuote, "id", "text", "author", "lang")
 }
 
 func TestQuoteHandlerParamValidation(t *testing.T) {
@@ -137,6 +175,11 @@ func TestQuoteHandlerDisabledAndUpstreamFailureDegrade(t *testing.T) {
 		if env.Code != 200 || env.Data == nil || env.Data.Status != consts.QuoteUnavailable || env.Data.Reason != consts.QuoteReasonDisabled {
 			t.Fatalf("%s disabled mismatch: %+v", target, env)
 		}
+		data := quoteEnvelopeDataObject(t, rec)
+		assertQuoteObjectKeys(t, data, "status", "stale", "quote", "reason")
+		if data["quote"] != nil {
+			t.Fatalf("disabled quote must remain null, got %v", data["quote"])
+		}
 	}
 
 	failingEngine := newQuoteTestEngine(
@@ -148,6 +191,11 @@ func TestQuoteHandlerDisabledAndUpstreamFailureDegrade(t *testing.T) {
 		env := decodeQuoteEnvelope(t, rec)
 		if env.Code != 200 || env.Data == nil || env.Data.Status != consts.QuoteUnavailable || env.Data.Reason != consts.QuoteReasonUnavailable {
 			t.Fatalf("%s upstream failure mismatch: %+v", target, env)
+		}
+		data := quoteEnvelopeDataObject(t, rec)
+		assertQuoteObjectKeys(t, data, "status", "stale", "quote", "reason")
+		if data["quote"] != nil {
+			t.Fatalf("failed quote must remain null, got %v", data["quote"])
 		}
 	}
 }
