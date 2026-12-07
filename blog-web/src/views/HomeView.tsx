@@ -13,6 +13,7 @@ import WeatherCard from '../components/WeatherCard'
 import DailyQuoteCard from '../components/DailyQuoteCard'
 import '../components/home-daily.css'
 import './editorial.css'
+import './home-layout.css'
 
 export default function HomeView() {
   const { t } = useI18n()
@@ -37,12 +38,13 @@ export default function HomeView() {
   }
 
   return <div className="container home-page home-page--editorial">
+    <div className="home-opening">
     <div className="journal-heading"><div><p className="eyebrow"><span className="journal-day-title">A JOURNAL OF LEARNING &amp; MAKING</span><span className="journal-night-title">A PERSONAL CORNER OF THE INTERNET</span></p><h2><span className="journal-day-title">Yia Journal<span className="accent-dot">.</span></span><span className="journal-night-title">{t('记录，思考，再出发。')}</span></h2></div><span><span className="journal-day-title">{t('记录，思考，再出发。')}</span><span className="journal-night-title">YIA'S JOURNAL</span> <span className="journal-mark" aria-hidden="true">✳</span></span></div>
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-copy">
+        <span className="hero-signature">A little space for big ideas.</span>
         <p className="eyebrow"><span className="tiny-dot" /><span className="journal-day-title">THE FIELD NOTES</span><span className="journal-night-title">YIA'S JOURNAL</span></p>
         <h1 id="hero-title">{t('把想法写下来，')}<br /><span className="serif-accent">{t('把问题想明白。')}</span></h1>
-        <span className="hero-signature">A little space for big ideas.</span>
         <p className="hero-description">{t('关于 Go、工程实践，也关于一路上的发现。')}<br className="desktop-break" />{' '}{t('记录走过的弯路，留下一点向前的痕迹。')}</p>
         <div className="hero-actions"><a className="button primary" href="#articles">{t('开始阅读')} <UiIcon name="arrow" size={18} /></a><Link className="text-link" to="/write/new">{t('写下新的想法')} <UiIcon name="edit" size={16} /></Link></div>
         <p className="hero-caption"><span /> {t('保持好奇，持续构建')}</p>
@@ -50,6 +52,12 @@ export default function HomeView() {
       <figure className="journal-cover" aria-hidden="true"><div className="hero-art" /><span className="journal-cover-mark">YIA<br />FIELD NOTES</span><figcaption><span>THE QUIET HOURS</span><span>write · learn · repeat <span>↗</span></span></figcaption></figure>
       <span className="hero-art-label" aria-hidden="true">THE QUIET HOURS<br /><small>write · learn · repeat</small></span>
     </section>
+
+    <section id="today" className="home-daily" aria-labelledby="daily-title">
+      <div className="home-daily-heading"><h2 id="daily-title">{t('今日小记')}</h2><p>{t('看看天气，也给今天留一句话。')}</p><span aria-hidden="true" /></div>
+      <div className="home-daily-grid"><WeatherCard /><DailyQuoteCard /></div>
+    </section>
+    </div>
 
     <div id="articles" className="content-layout">
       <section className="article-feed" aria-labelledby="feed-title">
@@ -93,9 +101,5 @@ export default function HomeView() {
         <div className="sidebar-footer"><span className="tiny-dot" /><span>{t('慢慢积累，也慢慢生长。')}</span></div>
       </aside>
     </div>
-    <section id="today" className="home-daily" aria-labelledby="daily-title">
-      <div className="home-daily-heading"><h2 id="daily-title">{t('今日小记')}</h2><p>{t('看看天气，也给今天留一句话。')}</p><span aria-hidden="true" /></div>
-      <div className="home-daily-grid"><WeatherCard /><DailyQuoteCard /></div>
-    </section>
   </div>
 }

@@ -8,6 +8,9 @@ import type { Identity } from './api/types'
 import { useMutation } from './hooks/useMutation'
 import { useSessions } from './hooks/useSessions'
 import { useDailyAppearance } from './hooks/useDailyAppearance'
+import useScrollActivity from './hooks/useScrollActivity'
+import useMediaQuery from './hooks/useMediaQuery'
+import useAuthViewport from './hooks/useAuthViewport'
 import { logConsoleEasterEgg } from './lib/consoleEasterEgg'
 import { clearSession } from './stores/session'
 import { dismissNotice, getNotice, notify, subscribeNotice } from './stores/notice'
@@ -16,12 +19,15 @@ import StatePanel from './components/StatePanel'
 import UiIcon from './components/UiIcon'
 import Avatar from './components/Avatar'
 import LanguageSwitcher from './components/LanguageSwitcher'
+import PageScrollProgress from './components/PageScrollProgress'
+import AIMobileMenu from './components/AIMobileMenu'
 
 export default function App() {
   const { t } = useI18n()
   const location = useLocation()
   const matches = useMatches()
   const sessions = useSessions()
+  const sidebarScroll = useScrollActivity<HTMLElement>()
   const notice = useSyncExternalStore(subscribeNotice, getNotice)
   const { busy, run } = useMutation()
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -91,49 +97,62 @@ export default function App() {
 
   const adminArea = location.pathname.startsWith('/admin')
   const activeIdentity: Identity | null = adminArea ? (sessions.admin ? 'admin' : null) : sessions.user ? 'user' : sessions.admin ? 'admin' : null
+  const aiRoute = location.pathname === '/admin/ai' || location.pathname === '/admin/ai/'
+  const aiWorkspace = Boolean(sessions.admin && aiRoute)
+  const authWorkspace = ['/login', '/register', '/admin/login'].includes(location.pathname.replace(/\/+$/, ''))
+  useAuthViewport(authWorkspace)
+  const mobileViewport = useMediaQuery('(max-width: 760px)')
+  const mobileAI = aiWorkspace && mobileViewport
+  const mainNavigation = <nav ref={mobileAI ? undefined : sidebarScroll} className="main-nav scrollbar-on-scroll" tabIndex={mobileAI ? undefined : 0} aria-label={t('主导航')}>
+    <NavLink to="/" end><UiIcon name="book" /><span>{t('文章')}<small>{t('阅读与发现')}</small></span></NavLink>
+    <NavLink to="/novels"><UiIcon name="book" /><span>{t('小说')}<small>{t('走进另一个世界')}</small></span></NavLink>
+    <NavLink to="/news"><UiIcon name="activity" /><span>{t('技术资讯')}<small>{t('开发、AI 与工程实践')}</small></span></NavLink>
+    <NavLink to="/me/articles" className={location.pathname.startsWith('/write') || location.pathname.startsWith('/me') ? 'active' : undefined}><UiIcon name="edit" /><span>{t('我的创作')}<small>{t('从一个想法开始')}</small></span></NavLink>
+    <NavLink to="/admin/articles" className={adminArea && !aiRoute ? 'active' : undefined}><UiIcon name="folder" /><span>{t('管理')}<small>{t('整理内容与交流')}</small></span></NavLink>
+    {sessions.admin && <NavLink to="/admin/ai"><UiIcon name="comment" /><span>{t('AI 助手')}<small>{t('对话与项目工作')}</small></span></NavLink>}
+    <NavLink to="/dashboard"><UiIcon name="dashboard" /><span>{t('数据看板')}<small>{t('公告与服务信息')}</small></span></NavLink>
+  </nav>
+  const headerControls = <>
+    <LanguageSwitcher />
+    <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} title={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} onClick={toggleTheme}><UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
+    {activeIdentity === 'admin' && sessions.admin ? <>
+      <Link className="account-profile" to="/admin/profile" aria-label={t('管理员个人资料')}><Avatar url={sessions.admin.profile.avatar} name={sessions.admin.profile.admin_name} /><span className="account-name">{sessions.admin.profile.admin_name}</span></Link>
+      <button className="icon-button" disabled={busy} aria-label={t('退出管理员登录')} onClick={() => logout('admin')}><UiIcon name="logout" /></button>
+    </> : activeIdentity === 'user' && sessions.user ? <>
+      <Link className="account-profile" to="/me/profile" aria-label={t('用户个人资料')}><Avatar url={sessions.user.profile.avatar} name={sessions.user.profile.nick_name} /><span className="account-name">{sessions.user.profile.nick_name}</span></Link>
+      <button className="icon-button" disabled={busy} aria-label={t('退出用户登录')} onClick={() => logout('user')}><UiIcon name="logout" /></button>
+    </> : <Link className="login-link" to={adminArea ? '/admin/login' : '/login'}>{t('登录')}</Link>}
+    <Link className="button primary small write-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}><UiIcon name="edit" size={16} />{t('写文章')}</Link>
+  </>
   return <LeaveGuardContext.Provider value={registerLeaveGuard}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
-    <div className="studio-shell" data-workspace={sessions.admin && location.pathname === '/admin/ai' ? 'ai' : undefined}>
-    <aside className="site-sidebar">
+    <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined}>
+    {mobileAI && <AIMobileMenu navigation={mainNavigation} controls={headerControls} pathname={location.pathname} />}
+    {!mobileAI && <aside className="site-sidebar" aria-label={t('你的记录空间')}>
       <Link className="brand" to="/" aria-label={t("Yia 博客首页")}><span>Yia<span className="brand-dot">.</span></span><small>JOURNAL</small></Link>
       <p className="nav-label">{t("你的记录空间")}</p>
-      <nav className="main-nav" aria-label={t("主导航")}>
-        <NavLink to="/" end><UiIcon name="book" /><span>{t("文章")}<small>{t("阅读与发现")}</small></span></NavLink>
-        <NavLink to="/novels"><UiIcon name="book" /><span>{t("小说")}<small>{t("走进另一个世界")}</small></span></NavLink>
-        <NavLink to="/news"><UiIcon name="activity" /><span>{t('技术资讯')}<small>{t('开发、AI 与工程实践')}</small></span></NavLink>
-        <NavLink to="/me/articles" className={location.pathname.startsWith('/write') || location.pathname.startsWith('/me') ? 'active' : undefined}><UiIcon name="edit" /><span>{t("我的创作")}<small>{t("从一个想法开始")}</small></span></NavLink>
-        <NavLink to="/admin/articles" className={adminArea && location.pathname !== '/admin/ai' ? 'active' : undefined}><UiIcon name="folder" /><span>{t("管理")}<small>{t("整理内容与交流")}</small></span></NavLink>
-        {sessions.admin && <NavLink to="/admin/ai"><UiIcon name="comment" /><span>{t('AI 助手')}<small>{t('对话与项目工作')}</small></span></NavLink>}
-        <NavLink to="/dashboard"><UiIcon name="dashboard" /><span>{t('数据看板')}<small>{t('公告与服务信息')}</small></span></NavLink>
-      </nav>
+      {mainNavigation}
       <div className="sidebar-bottom">
         <div className="sidebar-writing-note"><UiIcon name="edit" size={19} /><p>{t("给想法一点时间，")}<br />{t("也给它一个落脚点。")}</p><Link className="text-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}>{t("写下一篇记录")}<UiIcon name="arrow" size={15} /></Link></div>
         <span className="sidebar-signature">Keep curious. Keep creating.<br/ > Ya yi ya hoo ~</span>
         <span className="sidebar-theme"><span className="tiny-dot" />{appearance ? t('每日拾色 · {date}', { date: appearance.date.slice(5).replace('-', '.') }) : theme === 'dark' ? t("暖夜咖啡") : t("暖纸日光")}</span>
       </div>
-    </aside>
+    </aside>}
     <div className="studio-workspace">
-    <header className="site-header">
+    {!mobileAI && <header className="site-header">
       <div className="container header-inner">
         <div className="page-breadcrumb"><span>Yia Journal</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
         <div className="header-actions">
-          <LanguageSwitcher />
-          <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t("切换到浅色外观") : t("切换到深色外观")} title={theme === 'dark' ? t("切换到浅色外观") : t("切换到深色外观")} onClick={toggleTheme}><UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
-          {activeIdentity === 'admin' && sessions.admin ? <>
-            <Link className="account-profile" to="/admin/profile" aria-label={t("管理员个人资料")}><Avatar url={sessions.admin.profile.avatar} name={sessions.admin.profile.admin_name} /><span className="account-name">{sessions.admin.profile.admin_name}</span></Link>
-            <button className="icon-button" disabled={busy} aria-label={t("退出管理员登录")} onClick={() => logout('admin')}><UiIcon name="logout" /></button>
-          </> : activeIdentity === 'user' && sessions.user ? <>
-            <Link className="account-profile" to="/me/profile" aria-label={t("用户个人资料")}><Avatar url={sessions.user.profile.avatar} name={sessions.user.profile.nick_name} /><span className="account-name">{sessions.user.profile.nick_name}</span></Link>
-            <button className="icon-button" disabled={busy} aria-label={t("退出用户登录")} onClick={() => logout('user')}><UiIcon name="logout" /></button>
-          </> : <Link className="login-link" to={adminArea ? '/admin/login' : '/login'}>{t("登录")}</Link>}
-          <Link className="button primary small write-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}><UiIcon name="edit" size={16} />{t("写文章")}</Link>
+          {headerControls}
         </div>
       </div>
-    </header>
+    </header>}
     <main id="main" tabIndex={-1}>
-      <Suspense fallback={<StatePanel kind="loading" />}>
-        <div className="page-transition" key={location.pathname}><Outlet /></div>
-      </Suspense>
+      <div className="page-transition" key={location.pathname}>
+        <Suspense fallback={<div className={aiWorkspace ? 'container workspace-page ai-page' : 'container'} style={aiWorkspace ? { justifyContent: 'center' } : undefined}><StatePanel kind="loading" /></div>}>
+          <Outlet />
+        </Suspense>
+      </div>
     </main>
     <footer className="site-footer container"><Link className="footer-brand" to="/">Yia.</Link><span>{t("保持好奇，持续记录。")}</span><span className="footer-end">{t("用文字留下思考") + " · "}{new Date().getFullYear()}</span></footer>
     </div>
@@ -142,6 +161,7 @@ export default function App() {
       <UiIcon name={notice.kind === 'success' ? 'check' : 'comment'} /><span>{t(notice.text)}</span>
       <button className="icon-button" aria-label={t("关闭提示")} onClick={dismissNotice}><UiIcon name="close" size={16} /></button>
     </div>}
+    <PageScrollProgress />
     <ScrollRestoration />
   </LeaveGuardContext.Provider>
 }

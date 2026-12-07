@@ -25,8 +25,8 @@ export default function AIBridgePanel({ value, refresh, jobs = [] }: { value: AI
     finally { setBusy(false) }
   }
   return <>
-    <button type="button" className="ai-tool-button ai-bridge-open" onClick={() => dialog.current?.showModal()}><UiIcon name="code" size={16} />{t(value?.device_id ? value.online ? '电脑在线' : '电脑离线' : '连接电脑')}{!!review.length && <small className="ai-bridge-review-count">{t('待核对 {count}', { count: review.length })}</small>}</button>
-    <dialog ref={dialog} className="ai-memory ai-bridge-dialog" aria-labelledby="ai-bridge-title" onClose={() => { setPair(null); setError('') }}>
+    <button type="button" className="ai-tool-button ai-bridge-open" aria-haspopup="dialog" aria-controls="ai-bridge-dialog" onClick={() => dialog.current?.showModal()}><UiIcon name="code" size={16} />{t(value?.device_id ? value.online ? '电脑在线' : '电脑离线' : '连接电脑')}{!!review.length && <small className="ai-bridge-review-count">{t('待核对 {count}', { count: review.length })}</small>}</button>
+    <dialog ref={dialog} id="ai-bridge-dialog" className="ai-memory ai-bridge-dialog" aria-labelledby="ai-bridge-title" onClose={() => { setPair(null); setError('') }}>
       <header><h2 id="ai-bridge-title">{t('电脑自动同步')}</h2><button type="button" className="icon-button" aria-label={t('关闭电脑连接')} onClick={() => dialog.current?.close()}><UiIcon name="close" size={18} /></button></header>
       <p>{value?.device_id ? `${value.device_name} · ${t(value.online ? '电脑在线' : '电脑离线')}` : t('尚未配对电脑。')}</p>
       {!!review.length && <details className="ai-bridge-review"><summary>{t('待核对记录（{count}）', { count: review.length })}</summary><ol>{review.map(job => <li key={job.id}><p>{job.content}</p>{!!job.attachments?.length && <p>{job.attachments.map(value => value.name).join(' · ')}</p>}<small>{t(job.status === 'failed' ? '任务未完成' : '执行状态待本机核对')}</small>{job.message && <p className="ai-bridge-diagnostic">{job.message}</p>}</li>)}</ol></details>}

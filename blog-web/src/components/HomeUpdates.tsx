@@ -1,4 +1,5 @@
 import { useI18n } from '../i18n'
+import useScrollActivity from '../hooks/useScrollActivity'
 import { announcementOverview, announcements, type AnnouncementStatus } from '../lib/announcements'
 import UiIcon from './UiIcon'
 import './home-updates.css'
@@ -16,6 +17,7 @@ const shortDate = (date: string) => date.slice(5).replace('-', '.')
 
 export default function HomeUpdates() {
   const { t } = useI18n()
+  const announcementScroll = useScrollActivity<HTMLDivElement>()
 
   return <section className="home-updates" aria-labelledby="updates-title">
     <div className="home-updates-heading"><h2 id="updates-title">{t('小站动态')}</h2><p>{t('新的进展，也在这里记录。')}</p><span aria-hidden="true" /></div>
@@ -25,7 +27,7 @@ export default function HomeUpdates() {
           <div className="announcement-header-title"><h3 id="announcement-title"><UiIcon name="bell" size={17} />{t('系统公告')}</h3><span className="home-update-label">{t('最多显示 {count} 条', { count: announcementLimit })}</span></div>
           <ul className="announcement-status-legend" aria-label={t('公告状态说明')}>{announcementStatuses.map((status) => <li key={status.value} data-announcement-status={status.value}><span className="announcement-dot" aria-hidden="true" />{t(status.label)}</li>)}</ul>
         </header>
-        <div className="announcement-body" role="region" aria-labelledby="announcement-title" tabIndex={0}>
+        <div ref={announcementScroll} className="announcement-body scrollbar-on-scroll" role="region" aria-labelledby="announcement-title" tabIndex={0}>
           <div className="announcement-overview">
             <div className="announcement-date"><time dateTime={announcementOverview.date}>{shortDate(announcementOverview.date)} <span>{announcementOverview.date.slice(0, 4)}</span></time><span className="announcement-stage" data-announcement-status={announcementOverview.status}>{t(statusLabel(announcementOverview.status))}</span></div>
             <h4>{t(announcementOverview.title)}</h4>

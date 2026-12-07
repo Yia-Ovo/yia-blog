@@ -9,7 +9,6 @@ import * as attachmentTools from '../src/lib/aiAttachments'
 
 let container: HTMLDivElement
 let root: Root
-let savedMemory = ''
 let sent: Record<string, string> | null
 let privateKnowledge: boolean
 const completed = { id: 'conversation-00001', title: 'JWT 面试', update_at: '2026-11-07T08:00:00Z', messages: [
@@ -27,12 +26,12 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   clearSession('user'); clearSession('admin'); setLocale('zh-CN')
   saveSession('admin', { token: 'admin-test-token', expire: '', data: { id: 1, status: 1, role: 0, avatar: '' } })
-  savedMemory = ''; sent = null; privateKnowledge = true
+  sent = null; privateKnowledge = true
   vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
     expect((options.headers as Record<string, string>)['Admin-Authorization']).toBe('Bearer admin-test-token')
     expect(JSON.stringify(options.headers)).not.toContain('api_key')
-    if (url.includes('/overview')) return reply({ model: 'gpt-6.1-sol', daily_limit: 50, used: sent ? 1 : 0, private_knowledge_enabled: privateKnowledge, knowledge_documents: privateKnowledge ? 12 : 0, memory: savedMemory, conversations: sent ? [{ ...completed, id: sent.conversation_id, messages: undefined }] : [] })
-    if (url.includes('/memory')) { savedMemory = JSON.parse(options.body as string).memory; return reply(null) }
+    if (url.includes('/overview')) return reply({ model: 'gpt-6.1-sol', daily_limit: 50, used: sent ? 1 : 0, private_knowledge_enabled: privateKnowledge, knowledge_documents: privateKnowledge ? 12 : 0, memory: '', conversations: sent ? [{ ...completed, id: sent.conversation_id, messages: undefined }] : [] })
+    if (url.includes('/delete')) { sent = null; return reply(null) }
     if (url.includes('/imports')) return reply([])
     if (url.includes('/send')) { sent = JSON.parse(options.body as string); return reply({ ...completed, id: sent!.conversation_id, messages: [{ ...completed.messages[0] }, { ...completed.messages[1], content: '', status: 'pending' }] }) }
     if (url.includes('/conversation')) return reply({ ...completed, id: sent?.conversation_id || completed.id })
@@ -46,6 +45,43 @@ async function change(selector: string, text: string) {
   const element = container.querySelector<HTMLTextAreaElement>(selector)!
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, text); element.dispatchEvent(new Event('input', { bubbles: true })) })
 }
+
+it('updates chat progress when scrolling and when expanded content changes height', async () => {
+  let resized: (() => void) | undefined
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe = observe
+    disconnect = disconnect
+  })
+  privateKnowledge = false
+  await open()
+  const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
+  const progress = container.querySelector<HTMLDivElement>('.ai-chat-progress')!
+  expect(pane.tabIndex).toBe(0)
+  expect(progress.hidden).toBe(true)
+  expect(observe).toHaveBeenCalledWith(pane)
+  expect(observe).toHaveBeenCalledWith(container.querySelector('.ai-message-content'))
+  let contentHeight = 1200
+  Object.defineProperties(pane, {
+    clientHeight: { configurable: true, value: 400 },
+    scrollHeight: { configurable: true, get: () => contentHeight },
+    scrollTop: { configurable: true, writable: true, value: 400 },
+  })
+  await act(async () => { pane.dispatchEvent(new Event('scroll')) })
+  expect(progress.hidden).toBe(false)
+  expect(progress.style.transform).toBe('scaleX(0.5)')
+  contentHeight = 2000
+  await act(async () => { resized!() })
+  expect(progress.style.transform).toBe('scaleX(0.25)')
+  expect(pane.scrollTop).toBe(400)
+  contentHeight = 400
+  await act(async () => { resized!() })
+  expect(progress.hidden).toBe(true)
+  await act(async () => root.render(<MemoryRouter />))
+  expect(disconnect).toHaveBeenCalled()
+})
 
 it('prefills a project interview without sending and preserves the chosen model on retry and reopening', async () => {
   const original = vi.mocked(fetch).getMockImplementation()!
@@ -67,11 +103,18 @@ it('prefills a project interview without sending and preserves the chosen model 
     return reply(value.data)
   })
   await open()
-  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '模拟面试')!.click() })
+  const tools = container.querySelector<HTMLDetailsElement>('.ai-tools')!
+  await act(async () => { tools.querySelector('summary')!.click() })
+  expect(tools.open).toBe(true)
+  await act(async () => { Array.from(tools.querySelectorAll('button')).find(button => button.textContent === '模拟面试')!.click() })
+  expect(tools.open).toBe(false)
+  expect(document.activeElement).toBe(container.querySelector('#ai-question'))
   expect(requests).toHaveLength(0)
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toContain('每次只问一道题')
-  const select = container.querySelector<HTMLSelectElement>('[aria-label="选择模型"]')!
-  await act(async () => { select.value = 'gemini'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  const select = container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!
+  expect(select.closest('.ai-composer')).not.toBeNull()
+  await act(async () => select.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toContain('yia-blog')
   for (let attempt = 0; attempt < 2; attempt++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(requests).toHaveLength(2)
@@ -79,8 +122,8 @@ it('prefills a project interview without sending and preserves the chosen model 
   expect(requests[0]).toMatchObject({ model_key: 'gemini', context_mode: 'project' })
   await act(async () => root.render(<MemoryRouter><AIView key="new-device-model" /></MemoryRouter>))
   await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('JWT 面试'))!.click() })
-  expect(container.querySelector<HTMLSelectElement>('[aria-label="选择模型"]')!.value).toBe('gemini')
-  expect(container.querySelector<HTMLTextAreaElement>('#ai-memory')!.value).toBe('正在准备项目面试')
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.getAttribute('data-model-key')).toBe('gemini')
+  expect(container.querySelector('#ai-memory')).toBeNull()
 })
 
 it('does not offer the owner interview or project mode to a regular admin even with Gemini configured', async () => {
@@ -95,31 +138,46 @@ it('does not offer the owner interview or project mode to a regular admin even w
   })
   await open()
   expect(container.textContent).not.toContain('模拟面试')
-  expect(Array.from(container.querySelectorAll('.ai-context-switch button')).some(button => button.textContent === '项目资料')).toBe(false)
-  expect(container.querySelectorAll('[aria-label="选择模型"] option')).toHaveLength(2)
+  expect(container.querySelector('.ai-tools')).toBeNull()
+  expect(Array.from(container.querySelectorAll('.ai-context-tools button')).some(button => button.textContent === '项目资料')).toBe(false)
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  expect(document.querySelectorAll('.ai-model-picker-options [role="option"]')).toHaveLength(2)
 })
 
-it('provides a private chat and explicit memory that persists across reopened views', async () => {
-  await open(); expect(container.textContent).toContain('不发送项目资料与项目记忆')
-  await change('#ai-memory', '现在练习软删除与文章作者 ID')
-  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '保存记忆')!.click() })
-  expect(savedMemory).toBe('现在练习软删除与文章作者 ID')
+it('keeps saved conversations and deletion working without exposing memory controls', async () => {
+  await open()
+  expect(container.querySelector('.ai-context-switch')).toBeNull()
+  expect(container.querySelector('[aria-label="返回管理"]')).toBeNull()
+  expect(container.textContent).not.toContain('不发送项目资料与项目记忆')
+  expect(container.querySelector('[aria-label="长期记忆"]')).toBeNull()
+  expect(container.querySelector('[aria-labelledby="ai-memory-title"]')).toBeNull()
+  await change('#ai-question', '解释账号级撤销')
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
   await act(async () => root.render(<MemoryRouter><AIView key="second-device" /></MemoryRouter>))
-  expect(container.querySelector<HTMLTextAreaElement>('#ai-memory')!.value).toBe(savedMemory)
+  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('JWT 面试'))!.click() })
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+  expect(container.textContent).not.toContain('长期记忆')
+  expect(container.textContent).not.toContain('保存当前结论')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="删除对话"]')!.click() })
+  expect(confirm).toHaveBeenCalledWith('删除此对话？')
+  expect(container.querySelector('.ai-answer')).toBeNull()
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/memory'))).toBe(false)
 })
 
 it('submits an idempotent request then reads the answer and source with safe Markdown', async () => {
   await open(); await change('#ai-question', 'JWT 为什么需要 token_version？')
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(sent).toMatchObject({ content: 'JWT 为什么需要 token_version？' })
+  expect(sent).not.toHaveProperty('shared_record_id')
   expect(sent!.request_id).toMatch(/^[a-z0-9-]{36}$/)
   expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
   expect(container.querySelector('.ai-answer img')).toBeNull()
   expect(container.querySelector('.ai-answer script')).toBeNull()
   expect(container.textContent).toContain('.private/02-面试资料/README.md:1')
-  await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '保存当前结论')!.click() })
-  expect(savedMemory).toContain('账号级撤销')
-  expect(container.querySelector<HTMLDialogElement>('[aria-labelledby="ai-memory-title"]')!.open).toBe(true)
+  expect(container.textContent).not.toContain('保存当前结论')
+  expect(container.querySelector('[aria-labelledby="ai-memory-title"]')).toBeNull()
 })
 
 it('keeps the same request and conversation IDs after the submit response is lost', async () => {
@@ -132,6 +190,32 @@ it('keeps the same request and conversation IDs after the submit response is los
   await open(); await change('#ai-question', '解释 JWT')
   for (let i = 0; i < 2; i++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0])
+})
+
+it('continues an existing shared conversation and preserves its binding on retry', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!
+  const shared = { ...completed, title: '三端面试', context_mode: 'project', model_key: 'gemini', shared_record_id: 'shared-go-interview' }
+  const requests: Record<string, string>[] = []
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    const path = String(url)
+    if (path.includes('/shared')) return reply({ revision: 1, context: '', context_hash: '', total: 0, next_before: 0, messages: [] })
+    if (path.includes('/overview')) return reply({ model: 'gpt-test', models: [{ id: 'default', name: 'GPT', model: 'gpt-test' }, { id: 'gemini', name: 'Gemini', model: 'gemini-test' }], daily_limit: 50, used: 0, private_knowledge_enabled: true, knowledge_documents: 12, memory: '', conversations: [{ ...shared, messages: undefined }] })
+    if (path.includes('/conversation')) return reply(shared)
+    if (path.includes('/send')) {
+      requests.push(JSON.parse(options!.body as string))
+      if (requests.length === 1) throw new TypeError('connection lost')
+      return reply(shared)
+    }
+    return original(url, options)
+  })
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.trim() === '模拟面试')!.click() })
+  await change('#ai-question', '继续这一题')
+  for (let i = 0; i < 2; i++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toEqual(requests[0])
+  expect(requests[0]).toMatchObject({ conversation_id: shared.id, context_mode: 'project', model_key: 'gemini', shared_record_id: shared.shared_record_id })
+  expect(container.querySelector('[aria-label="长期记忆"]')).toBeNull()
 })
 
 it('does not request private data with only a regular user session', async () => {
@@ -147,9 +231,41 @@ it('shows general chat for a regular admin without owner study context', async (
   expect(container.textContent).toContain('通用聊天 · 未关联站主私有资料')
   expect(container.textContent).not.toContain('已关联')
   expect(container.textContent).not.toContain('资料里的学习进度')
-  expect(container.textContent).toContain('仅发送你的提问、对话和记忆')
+  expect(container.textContent).toContain('独立对话')
+  expect(container.querySelector('[aria-labelledby="ai-memory-title"]')).toBeNull()
   expect(container.textContent).not.toContain('同步本地历史')
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/import'))).toBe(false)
+})
+
+it.each([false, true])('keeps manual history upload only in the mobile history dialog: %s', async mobile => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  const originalFetch = vi.mocked(fetch).getMockImplementation()!
+  const uploads: unknown[] = []
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).endsWith('/import') && options?.method === 'POST') { uploads.push(JSON.parse(options.body as string)); return reply(null) }
+    return originalFetch(url, options)
+  })
+  await open(); await change('#ai-question', '保留手动上传前的草稿')
+  expect(Array.from(container.querySelectorAll('.ai-sidebar button')).some(button => button.textContent === '同步本地历史')).toBe(false)
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-mobile-history')!.click())
+  const dialog = container.querySelector<HTMLDialogElement>('.ai-history-dialog')!
+  const sync = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '同步本地历史')
+  expect(Boolean(sync)).toBe(mobile)
+  expect(uploads).toHaveLength(0)
+  if (mobile) {
+    const picker = container.querySelector<HTMLInputElement>('input[aria-label="同步本地历史"]')!
+    const chooseFile = vi.spyOn(picker, 'click').mockImplementation(() => {})
+    await act(async () => sync!.click())
+    expect(chooseFile).toHaveBeenCalledOnce(); expect(uploads).toHaveLength(0)
+    const thread = { id: 'manual-import-0001', title: '手动导入记录', workspace: 'yia-blog', updated_at: '2026-12-07T00:00:00Z',
+      messages: [{ id: 'manual-message', role: 'user', content: '保留的原消息', create_at: '2026-12-07T00:00:00Z' }] }
+    const file = new File(['fixture'], 'history.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: async () => JSON.stringify({ version: 1, threads: [thread] }) })
+    Object.defineProperty(picker, 'files', { configurable: true, value: [file] })
+    await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(uploads).toEqual([thread])
+  }
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('保留手动上传前的草稿')
 })
 
 it('sends Enter, preserves Shift+Enter and input-method confirmation, and defaults to general context', async () => {
@@ -167,6 +283,12 @@ it('sends Enter, preserves Shift+Enter and input-method confirmation, and defaul
 it('reads original history without sending and uses a web copy only when explicitly selected', async () => {
   const original = vi.mocked(fetch).getMockImplementation()!
   vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/overview')) {
+      const response = await original(url, options)
+      const value = await response.json()
+      value.data.models = [{ id: 'default', name: 'GPT', model: 'gpt-test' }, { id: 'gemini', name: 'Gemini', model: 'gemini-test' }]
+      return reply(value.data)
+    }
     if (String(url).includes('/imports')) return reply([{ id: 'import-00000000001', title: '本地项目讨论', updated_at: '2026-11-07T08:00:00Z' }])
     if (String(url).includes('/import?')) return reply({ id: 'import-00000000001', title: '本地项目讨论', updated_at: '2026-11-07T08:00:00Z', total_messages: 2, next_before: 0, messages: completed.messages })
     return original(url, options)
@@ -178,6 +300,12 @@ it('reads original history without sending and uses a web copy only when explici
   expect(container.textContent).toContain('请先连接电脑')
   await act(async () => { Array.from(container.querySelectorAll('button')).find(button => button.textContent === '新建网页副本')!.click() })
   expect(container.textContent).toContain('网页副本 · 不会同步到 Codex 原聊天')
+  const modelSelect = container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!
+  expect(modelSelect).not.toBeNull()
+  expect(modelSelect.closest('.ai-composer')).not.toBeNull()
+  await act(async () => modelSelect.click())
+  expect(document.querySelectorAll('.ai-model-picker-options [role="option"]')).toHaveLength(2)
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="default"]')!.click())
   await change('#ai-question', '接着这个问题')
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(sent).toMatchObject({ context_mode: 'project', import_id: 'import-00000000001', content: '接着这个问题' })

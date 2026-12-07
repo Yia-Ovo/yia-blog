@@ -176,7 +176,7 @@ it('defaults a saved web copy to its original Codex chat and preserves explicit 
     }
     if (url.endsWith('/bridge')) return reply(paired(jobs))
     if (url.includes('/overview')) return reply(ownerOverview([legacy]))
-    if (url.includes('/imports')) return reply([])
+    if (url.includes('/imports')) return reply([original])
     if (url.includes('/import?')) return reply(original)
     if (url.includes('/conversation?')) { webReads++; return reply(legacy) }
     if (url.endsWith('/send')) { webRequests.push(JSON.parse(options.body as string)); return reply(legacy) }
@@ -204,21 +204,27 @@ it('defaults a saved web copy to its original Codex chat and preserves explicit 
   expect(container.textContent).not.toContain('网页旧失败记录')
 })
 
-it('polls an original outside the recent list and does not clear bridge failures with web polling', async () => {
+it('waits for a confirmed original directory and keeps polling it after refresh failures', async () => {
   vi.useFakeTimers()
   const attempts: Record<string, string>[] = []
-  let originalContent = '原聊天第一条回答', originalReads = 0, webReads = 0
+  let originalContent = '原聊天第一条回答', originalReads = 0, webReads = 0, verified = false
   vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
     if (url.includes('/bridge/send')) { attempts.push(JSON.parse(options.body as string)); return new Response(JSON.stringify({ code: 500, data: null })) }
     if (url.endsWith('/bridge')) return reply(paired())
     if (url.includes('/overview')) return reply(ownerOverview([legacy]))
-    if (url.includes('/imports')) return reply([])
+    if (url.includes('/imports')) return verified ? reply([local]) : reply(null, 500)
     if (url.includes('/import?')) { originalReads++; return reply({ ...local, messages: [{ ...local.messages[0], content: originalContent }] }) }
     if (url.includes('/conversation?')) { webReads++; return reply(legacy) }
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
+  expect(container.querySelector('.ai-sidebar nav[aria-label="历史对话"] button')).toBeNull()
+  expect(container.textContent).toContain('本地会话目录同步中')
+  expect(originalReads).toBe(0)
+  verified = true
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
   await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar nav[aria-label="历史对话"] button')!.click())
+  verified = false
   expect(originalReads).toBeGreaterThan(0); expect(container.textContent).toContain('原聊天第一条回答')
   await changeQuestion('继续原聊天'); await submitQuestion()
   expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toBe('服务暂时不可用，请稍后重试。')

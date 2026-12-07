@@ -1,0 +1,45 @@
+/* 登录、注册和账号接续共用固定外壳；内容超出时只滚动正文并显示顶部阅读进度。 */
+html:has(.studio-shell[data-workspace="auth"]),
+body:has(.studio-shell[data-workspace="auth"]) { overflow: hidden; overscroll-behavior: none; }
+.studio-shell[data-workspace="auth"] { height: var(--auth-viewport-height, 100dvh); min-height: 0; overflow: hidden; }
+.studio-shell[data-workspace="auth"] .studio-workspace { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.studio-shell[data-workspace="auth"] .site-header { flex-shrink: 0; }
+.studio-shell[data-workspace="auth"] main { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.studio-shell[data-workspace="auth"] .page-transition { min-height: 100%; display: flex; flex-direction: column; padding-block: 24px; }
+.studio-shell[data-workspace="auth"] .auth-page { flex: 1; margin-block: 0; min-height: min-content; max-height: 640px; }
+.studio-shell[data-workspace="auth"] .auth-story { display: flex; flex-direction: column; padding: 32px; }
+.studio-shell[data-workspace="auth"] .auth-story h1 { margin-block: 22px 14px; }
+.studio-shell[data-workspace="auth"] .auth-illustration { flex: 1; min-height: 110px; }
+.studio-shell[data-workspace="auth"] .auth-footnote { margin-top: 22px; }
+.studio-shell[data-workspace="auth"] .auth-form-panel { padding: 30px 36px; }
+.studio-shell[data-workspace="auth"] .auth-form-panel > .back-link { margin-bottom: 24px; }
+.studio-shell[data-workspace="auth"] .auth-form-panel > .muted { margin-bottom: 20px; }
+.studio-shell[data-workspace="auth"] .stack-form { gap: 16px; }
+.studio-shell[data-workspace="auth"] .auth-session-card { margin-block: 18px; }
+.studio-shell[data-workspace="auth"] .auth-divider { margin-block: 20px 16px; }
+.studio-shell[data-workspace="auth"] .site-footer { flex-shrink: 0; margin-top: 0; padding-block: 14px; }
+@media (forced-colors: none) {
+  .studio-shell[data-workspace="auth"] main { scrollbar-width: none; }
+  .studio-shell[data-workspace="auth"] main::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 1020px) {
+  .studio-shell[data-workspace="auth"] .auth-page { grid-template-columns: 1fr; max-width: 500px; }
+  .studio-shell[data-workspace="auth"] .auth-story { display: none; }
+}
+@media (max-width: 760px) {
+  .studio-shell[data-workspace="auth"] { display: flex; flex-direction: column; }
+  .studio-shell[data-workspace="auth"] .studio-workspace { flex: 1; min-height: 0; height: auto; }
+  .studio-shell[data-workspace="auth"] .site-sidebar { flex-shrink: 0; }
+  .studio-shell[data-workspace="auth"] .header-inner { height: 54px; min-height: 0; padding-block: 0; }
+  .studio-shell[data-workspace="auth"] .page-transition { padding-block: 16px; }
+  .studio-shell[data-workspace="auth"] .auth-page { flex: 1; }
+  .studio-shell[data-workspace="auth"] .auth-form-panel { padding: 26px 24px; }
+  .studio-shell[data-workspace="auth"] .site-footer { padding-block: 9px; }
+}
+@media (max-height: 650px) {
+  .studio-shell[data-workspace="auth"] .page-transition { padding-block: 14px; }
+  .studio-shell[data-workspace="auth"] .auth-form-panel { padding-block: 22px; }
+  .studio-shell[data-workspace="auth"] .auth-form-panel > .back-link { margin-bottom: 16px; }
+  .studio-shell[data-workspace="auth"] .auth-story { padding-block: 24px; }
+  .studio-shell[data-workspace="auth"] .auth-story h1 { font-size: 34px; margin-block: 16px 12px; }
+}

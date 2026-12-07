@@ -1,0 +1,36 @@
+/* 在容器上插值透明度，避免原生滑块伪元素直接切换颜色时突然消失。 */
+@property --scrollbar-visibility {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@media (forced-colors: none) {
+  .scrollbar-on-scroll {
+    --scrollbar-visibility: 0;
+    --scrollbar-tone: var(--muted);
+    transition: --scrollbar-visibility 420ms cubic-bezier(.2, .6, .2, 1);
+    scrollbar-color: color-mix(in srgb, var(--scrollbar-tone) calc(var(--scrollbar-visibility) * 48%), transparent) transparent;
+  }
+  .scrollbar-on-scroll[data-scroll-active="true"] { --scrollbar-visibility: 1; transition-duration: 160ms; }
+  @supports selector(::-webkit-scrollbar) {
+    .scrollbar-on-scroll { scrollbar-width: auto; scrollbar-color: auto; }
+    .scrollbar-on-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .scrollbar-on-scroll::-webkit-scrollbar-track,
+    .scrollbar-on-scroll::-webkit-scrollbar-corner { background: transparent; }
+    .scrollbar-on-scroll::-webkit-scrollbar-thumb,
+    .scrollbar-on-scroll::-webkit-scrollbar-thumb:hover {
+      min-height: 32px;
+      min-width: 32px;
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background-color: color-mix(in srgb, var(--scrollbar-tone) calc(var(--scrollbar-visibility) * 48%), transparent);
+      background-clip: padding-box;
+    }
+    .scrollbar-on-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scrollbar-on-scroll,
+  .scrollbar-on-scroll[data-scroll-active="true"] { transition: none; }
+}

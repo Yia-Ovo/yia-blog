@@ -1,0 +1,93 @@
+/* 首屏留给刊头、主视觉和今日小记；内容变长时整段自然增长。 */
+.home-opening { display: flex; flex-direction: column; min-height: calc(100svh - 73px); padding-bottom: 16px; }
+.home-page--editorial .journal-heading { flex: 0 0 auto; padding: 14px 0 16px; }
+.home-page--editorial .journal-heading .eyebrow { font-size: 8px; line-height: 1.4; margin-bottom: 4px; }
+.home-page--editorial .journal-heading h2 { font-size: 22px; line-height: 1.4; }
+.home-page--editorial .hero { flex: 1 0 auto; min-height: 320px; padding: 24px 32px; margin-bottom: 22px; }
+.home-page--editorial .hero-copy { display: flex; flex-direction: column; align-items: flex-start; max-width: 590px; min-width: 0; overflow-wrap: anywhere; }
+.home-page--editorial .hero-copy > .eyebrow { font-size: 9px; line-height: 1.5; margin-bottom: 8px; }
+.home-page--editorial .hero-signature { position: static; max-width: none; margin: 0 0 10px; font-size: 18px; line-height: 1.45; }
+.home-page--editorial .hero h1, :root:not(:lang(zh)) .home-page--editorial .hero h1 { font-size: clamp(34px, 4.6svh, 44px); line-height: 1.23; margin-bottom: 12px; }
+.home-page--editorial .hero-description { font-size: 13px; line-height: 1.75; margin-bottom: 16px; }
+.home-page--editorial .hero-actions { gap: 14px 20px; }
+.home-page--editorial .hero-actions .button { min-height: 44px; padding: 10px 16px; font-size: 12px; }
+.home-page--editorial .hero-actions .text-link { font-size: 12px; }
+.home-page--editorial .hero-caption { margin: 14px 0 0; font-size: 9px; line-height: 1.6; letter-spacing: .6px; }
+.home-page--editorial .hero-art { background-position: center, center, center 44%; }
+.home-page--editorial .home-daily { flex: 0 0 auto; margin: 0; }
+.home-page--editorial .home-daily-heading { margin-bottom: 14px; }
+.home-page--editorial .home-daily-grid { gap: 18px; }
+.home-page--editorial > .content-layout { margin-top: 32px; }
+.home-page--editorial .weather-card { padding: 18px 20px 14px; }
+.home-page--editorial .weather-city-picker select { padding: 6px 8px; }
+.home-page--editorial .weather-location { margin-top: 10px; }
+.home-page--editorial .weather-current { min-height: 96px; }
+.home-page--editorial .weather-temperature { font-size: 46px; }
+.home-page--editorial .weather-scene { width: 116px; }
+.home-page--editorial .weather-empty { min-height: 150px; padding: 12px 0; }
+.home-page--editorial .weather-empty .weather-scene { width: 82px; }
+.home-page--editorial .weather-actions { margin: 6px 0 8px; }
+.home-page--editorial .weather-credit { padding-top: 9px; }
+.home-page--editorial .daily-quote-card { padding: 20px 23px 14px; }
+.home-page--editorial .daily-quote-mark { height: 28px; font-size: 48px; }
+.home-page--editorial .daily-quote-thought blockquote p { font-size: 17px; line-height: 1.8; }
+.home-page--editorial .daily-quote-thought figcaption { margin-top: 12px; }
+.home-page--editorial .daily-quote-footer { margin-top: 12px; }
+
+/* 开灯保留杂志封面，关灯沿用全幅遮罩；两种主题都在首屏展示今日小记。 */
+:root[data-theme="light"] .home-page--editorial .journal-day-title { display: inline; }
+:root[data-theme="light"] .home-page--editorial .journal-night-title { display: none; }
+:root[data-theme="light"] .home-page--editorial .journal-heading { border-bottom: 1px solid var(--border-strong); margin-bottom: 18px; }
+:root[data-theme="light"] .home-page--editorial .journal-heading h2 { font: 500 30px/1.2 Georgia, serif; letter-spacing: -1px; }
+:root[data-theme="light"] .home-page--editorial .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 36px; padding: 12px 0 20px; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+:root[data-theme="light"] .home-page--editorial .hero-copy { max-width: none; }
+:root[data-theme="light"] .home-page--editorial .hero-copy > .eyebrow { order: 0; color: var(--accent-strong); }
+:root[data-theme="light"] .home-page--editorial .hero h1 { order: 1; color: var(--text); letter-spacing: -.5px; }
+:root[data-theme="light"] .home-page--editorial .hero .serif-accent { color: var(--accent-strong); }
+:root[data-theme="light"] .home-page--editorial .hero-signature { order: 2; color: var(--accent-strong); font-family: Georgia, serif; font-style: italic; font-size: 16px; margin-bottom: 16px; }
+:root[data-theme="light"] .home-page--editorial .hero-description { order: 3; color: var(--muted-strong); }
+:root[data-theme="light"] .home-page--editorial .hero-actions { order: 4; }
+:root[data-theme="light"] .home-page--editorial .hero-actions .primary { color: var(--accent-ink); background: var(--accent); border-radius: 3px; }
+:root[data-theme="light"] .home-page--editorial .hero-actions .primary:hover { background: var(--accent-strong); }
+:root[data-theme="light"] .home-page--editorial .hero-actions .text-link { color: var(--text); padding-block: 8px; border-bottom: 1px solid var(--border-strong); }
+:root[data-theme="light"] .home-page--editorial .hero-caption { order: 5; color: var(--muted); }
+:root[data-theme="light"] .home-page--editorial .hero-caption > span { background: var(--accent); }
+:root[data-theme="light"] .home-page--editorial .journal-cover { position: relative; inset: auto; z-index: 0; isolation: isolate; align-self: stretch; min-width: 0; min-height: 280px; height: auto; margin: 0; padding: 12px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); box-shadow: 7px 7px 0 color-mix(in srgb, var(--accent) 7%, transparent); }
+:root[data-theme="light"] .home-page--editorial .journal-cover .hero-art { inset: 12px 12px 42px; background: linear-gradient(0deg, rgb(0 0 0 / 35%), transparent 55%), var(--daily-artwork) center 44% / cover; }
+:root[data-theme="light"] .home-page--editorial .journal-cover-mark { display: block; position: absolute; left: 28px; bottom: 62px; color: #fff; text-shadow: 0 2px 14px rgb(0 0 0 / 35%); font: 500 28px/1.05 Georgia, serif; }
+:root[data-theme="light"] .home-page--editorial .journal-cover figcaption { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 10px; color: var(--muted-strong); font: 7.5px/1.6 var(--mono); letter-spacing: .5px; }
+:root[data-theme="light"] .home-page--editorial .journal-cover figcaption > span:last-child { text-align: right; }
+:root[data-theme="light"] .home-page--editorial .hero-art-label { display: none; }
+
+@media (min-width: 1001px) and (max-height: 820px) {
+  .home-page--editorial .journal-heading { padding-top: 10px; padding-bottom: 12px; }
+  .home-page--editorial .hero { min-height: 0; padding: 15px 26px; margin-bottom: 16px; }
+  .home-page--editorial .hero-signature { font-size: 14px; line-height: 1.4; margin-bottom: 6px; }
+  .home-page--editorial .hero-copy > .eyebrow { margin-bottom: 6px; }
+  .home-page--editorial .hero h1, :root:not(:lang(zh)) .home-page--editorial .hero h1 { font-size: 30px; line-height: 1.23; margin-bottom: 10px; }
+  .home-page--editorial .hero-description { font-size: 12px; line-height: 1.6; margin-bottom: 10px; }
+  .home-page--editorial .hero-actions .button { min-height: 40px; padding: 8px 14px; }
+  .home-page--editorial .hero-caption { font-size: 8px; line-height: 1.4; margin-top: 8px; }
+  .home-page--editorial .home-daily-heading { margin-bottom: 12px; }
+  :root[data-theme="light"] .home-page--editorial .journal-heading { margin-bottom: 10px; }
+  :root[data-theme="light"] .home-page--editorial .journal-heading h2 { font-size: 26px; }
+  :root[data-theme="light"] .home-page--editorial .hero { padding: 4px 0 10px; gap: 28px; }
+  :root[data-theme="light"] .home-page--editorial .hero-signature { font-size: 14px; margin-bottom: 10px; }
+  :root[data-theme="light"] .home-page--editorial .journal-cover { min-height: 220px; }
+}
+@media (max-width: 1200px) {
+  .home-page--editorial .hero-art-label { display: none; }
+}
+@media (max-width: 1000px) {
+  :root[data-theme="light"] .home-page--editorial .hero { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  :root[data-theme="light"] .home-page--editorial .journal-cover { min-height: 300px; }
+}
+@media (max-width: 760px) {
+  .home-opening { min-height: 0; padding-bottom: 0; }
+  .home-page--editorial .hero { flex: none; min-height: 0; padding: 23px 21px; }
+  .home-page--editorial .hero h1, :root:not(:lang(zh)) .home-page--editorial .hero h1 { font-size: clamp(29px, 7.5vw, 37px); }
+  .home-page--editorial .hero-actions { gap: 12px 16px; }
+  .home-page--editorial .home-daily-grid { gap: 14px; }
+  .home-page--editorial .weather-card, .home-page--editorial .daily-quote-card { padding-inline: 20px; }
+  :root[data-theme="light"] .home-page--editorial .hero { padding: 12px 0 20px; }
+}

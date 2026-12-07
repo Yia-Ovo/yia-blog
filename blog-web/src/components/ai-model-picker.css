@@ -1,0 +1,27 @@
+.ai-model-picker { display: inline-flex; max-width: 100%; vertical-align: middle; }
+.ai-model-picker-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 176px; min-height: 32px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elevated); color: var(--text); font-size: 11px; text-align: left; }
+.ai-model-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-model-picker-trigger > svg { flex-shrink: 0; }
+.ai-model-picker-trigger:hover, .ai-model-picker-trigger[aria-expanded="true"] { border-color: var(--border-strong); background: var(--surface-soft); }
+.ai-model-picker-options { position: fixed; z-index: 1000; overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); animation: ai-model-picker-reveal 140ms ease-out; }
+.ai-model-picker-options[data-above="true"] { transform: translateY(-100%); }
+.ai-model-picker-options > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 40px; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font-size: 12px; line-height: 1.5; text-align: left; }
+.ai-model-picker-options > button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.ai-model-picker-options > button:hover, .ai-model-picker-options > button[aria-selected="true"] { background: var(--surface-soft); }
+.ai-model-picker-options > button > svg { flex-shrink: 0; color: var(--muted-strong); }
+.ai-model-picker-check-space { width: 15px; height: 15px; flex-shrink: 0; }
+.ai-model-picker-trigger:focus-visible { outline: 2px solid var(--muted-strong); outline-offset: 2px; }
+.ai-model-picker-options > button:focus-visible { outline: 1px solid var(--muted-strong); outline-offset: -1px; }
+@keyframes ai-model-picker-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 760px) {
+  .ai-model-picker { min-height: 44px; align-items: center; }
+  .ai-model-picker-trigger { position: relative; height: 32px; min-height: 32px; max-width: 160px; }
+  /* 紧凑外观保留上下触区，触摸高度仍为 44px。 */
+  .ai-model-picker-trigger::before { content: ""; position: absolute; top: 50%; right: 0; left: 0; height: 44px; transform: translateY(-50%); }
+  .ai-model-picker-options > button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .ai-model-picker-options { animation: none; } }
+@media (forced-colors: active) {
+  .ai-model-picker-trigger:focus-visible, .ai-model-picker-options > button:focus-visible { outline-color: Highlight; }
+  .ai-model-picker-options > button[aria-selected="true"] { outline: 1px solid CanvasText; outline-offset: -1px; }
+}

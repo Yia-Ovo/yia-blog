@@ -40,9 +40,11 @@ afterEach(async () => {
 })
 async function render(element: React.ReactNode) { await act(async () => { root.render(element) }) }
 async function switchTo(locale: typeof locales[number]) {
-  const select = container.querySelector<HTMLSelectElement>('.language-switcher select')!
-  expect(select).not.toBeNull()
-  await act(async () => { select.value = locale; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  const trigger = container.querySelector<HTMLButtonElement>('.language-switcher [aria-haspopup="listbox"]')!
+  expect(trigger).not.toBeNull()
+  if (trigger.getAttribute('aria-expanded') !== 'true') await act(async () => { trigger.click() })
+  const option = container.querySelector<HTMLButtonElement>(`[role="option"][lang="${locale}"]`)!
+  await act(async () => { option.click() })
 }
 async function input(selector: string, value: string) {
   const node = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!
@@ -67,7 +69,8 @@ describe('language preferences and messages', () => {
 
   it('remembers all four choices, updates HTML language and formats dates', async () => {
     await render(<LanguageSwitcher />)
-    expect(Array.from(container.querySelectorAll('option')).map((node) => node.textContent)).toEqual(['中文', 'English', '日本語', 'Tiếng Việt'])
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click() })
+    expect(Array.from(container.querySelectorAll('[role="option"]')).map((node) => node.textContent)).toEqual(['中文', 'English', '日本語', 'Tiếng Việt'])
     for (const locale of locales) {
       await switchTo(locale)
       expect(document.documentElement.lang).toBe(locale)
@@ -75,6 +78,32 @@ describe('language preferences and messages', () => {
       expect(formatDate('2026-10-03T12:00:00')).toBe(new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date('2026-10-03T12:00:00')))
     }
     expect(t('登录')).toBe('Đăng nhập')
+  })
+
+  it('supports keyboard selection and closes when focus leaves or Escape is pressed', async () => {
+    await render(<><LanguageSwitcher /><button id="after-language">After menu</button></>)
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
+    await act(async () => { trigger.focus(); trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    expect(document.activeElement?.getAttribute('lang')).toBe('zh-CN')
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    expect(document.activeElement?.getAttribute('lang')).toBe('en')
+    await act(async () => { (document.activeElement as HTMLButtonElement).click() })
+    expect(getLocale()).toBe('en')
+    expect(document.activeElement).toBe(trigger)
+    expect(container.querySelector('[role="listbox"]')).toBeNull()
+    await act(async () => { trigger.click() })
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
+    expect(document.activeElement?.getAttribute('lang')).toBe('vi')
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(getLocale()).toBe('en')
+    expect(document.activeElement).toBe(trigger)
+    await act(async () => { trigger.click() })
+    // Shift+Tab回到入口时也收起菜单，不只处理焦点离开整个语言控件。
+    await act(async () => { trigger.focus() })
+    expect(container.querySelector('[role="listbox"]')).toBeNull()
+    await act(async () => { trigger.click() })
+    await act(async () => { container.querySelector<HTMLButtonElement>('#after-language')!.focus() })
+    expect(container.querySelector('[role="listbox"]')).toBeNull()
   })
 
   it('defaults safely for missing/invalid preferences and still switches when storage is blocked', async () => {

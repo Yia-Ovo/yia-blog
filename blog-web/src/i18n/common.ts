@@ -1,4 +1,5 @@
 export const commonMessages = {
+  "回到顶部": { "en": "Back to top", "ja": "先頭に戻る", "vi": "Về đầu trang" },
   "博客": {
     "en": "Blog",
     "ja": "ブログ",
