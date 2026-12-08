@@ -25,6 +25,8 @@ blog-server/uploads/
 
 # Local build and verification artifacts
 /.review-commit-prep/
+/blog-web/cdn-dist/
+/blog-web/cdn-build/
 
 # Private material stays on this computer, never in the public source tree.
 /docs/

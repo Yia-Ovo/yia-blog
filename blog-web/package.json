@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
+    "build:cdn": "npm run typecheck && vite build --base=./ --outDir=cdn-build && node scripts/export-static-cdn.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run"
   },
