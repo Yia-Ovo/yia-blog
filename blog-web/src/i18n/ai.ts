@@ -1,3 +1,4 @@
+import { registerMessages } from './index'
 export const aiMessages: Record<string, { en: string; ja: string; vi: string }> = {
   '共享消息编号发生冲突，请重新加载后重试。': { en: 'Shared message IDs conflict. Reload and try again.', ja: '共有メッセージのIDが競合しています。再読み込みしてお試しください。', vi: 'Mã tin nhắn đồng bộ bị xung đột. Hãy tải lại và thử lại.' },
   '三端面试': { en: 'Shared interview', ja: '共有面接', vi: 'Phỏng vấn đồng bộ' },
@@ -6,10 +7,6 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '在哪聊由哪端回答，三端只同步消息和进度。': { en: 'Each app answers its own chats; messages and progress are shared across the three apps.', ja: '各アプリがそれぞれ回答し、3つのアプリ間ではメッセージと進捗を共有します。', vi: 'Mỗi ứng dụng trả lời hội thoại của mình; ba ứng dụng đồng bộ tin nhắn và tiến độ.' },
   '本地会话目录同步中…': { en: 'Syncing the local chat directory…', ja: 'ローカル会話一覧を同期しています…', vi: 'Đang đồng bộ danh sách hội thoại cục bộ…' },
   '网页': { en: 'Web', ja: 'ウェブ', vi: 'Web' },
-  '打开控制面板': { en: 'Open control panel', ja: 'コントロールパネルを開く', vi: 'Mở bảng điều khiển' },
-  '关闭控制面板': { en: 'Close control panel', ja: 'コントロールパネルを閉じる', vi: 'Đóng bảng điều khiển' },
-  '控制面板': { en: 'Control panel', ja: 'コントロールパネル', vi: 'Bảng điều khiển' },
-  '从右上角向左下滑动，打开控制面板。': { en: 'Swipe down and left from the top-right corner to open the control panel.', ja: '右上から左下にスワイプしてコントロールパネルを開きます。', vi: 'Vuốt từ góc trên bên phải xuống bên trái để mở bảng điều khiển.' },
   '菜单': { en: 'Menu', ja: 'メニュー', vi: 'Menu' },
   '打开导航菜单': { en: 'Open navigation menu', ja: 'ナビゲーションメニューを開く', vi: 'Mở menu điều hướng' },
   '关闭导航菜单': { en: 'Close navigation menu', ja: 'ナビゲーションメニューを閉じる', vi: 'Đóng menu điều hướng' },
@@ -159,7 +156,6 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '项目资料': { en: 'Project sources', ja: 'プロジェクト資料', vi: 'Tài liệu dự án' },
   '已开启项目资料；切换模式会新建对话。': { en: 'Project sources enabled. Switching starts a new chat.', ja: '資料を連携中。切り替えると新しい会話になります。', vi: 'Đã bật tài liệu. Đổi chế độ sẽ tạo cuộc trò chuyện mới.' },
   '不发送项目资料与项目记忆。': { en: 'No project sources or project memory are sent.', ja: 'プロジェクト資料やメモリーは送信しません。', vi: 'Không gửi tài liệu hoặc bộ nhớ dự án.' },
-  '对话与项目工作': { en: 'Chat and project work', ja: '会話とプロジェクト作業', vi: 'Trò chuyện và công việc dự án' },
   '回车发送，Shift + 回车换行。': { en: 'Enter to send, Shift + Enter for a new line.', ja: 'Enter で送信、Shift + Enter で改行。', vi: 'Enter để gửi, Shift + Enter để xuống dòng.' },
   "通用聊天": { en: "General chat", ja: "一般チャット", vi: "Trò chuyện chung" },
   "独立对话": { en: "Your conversations", ja: "自分の会話", vi: "Cuộc trò chuyện riêng" },
@@ -181,7 +177,6 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '项目与面试资料': { en: 'Project and interview notes', ja: 'プロジェクトと面接資料', vi: 'Tài liệu dự án và phỏng vấn' },
   '对话自动保存，可以跨设备继续。': { en: 'Conversations are saved for continuing on other devices.', ja: '会話は自動保存され、他の端末でも続けられます。', vi: 'Cuộc trò chuyện được tự động lưu để tiếp tục trên thiết bị khác.' },
   '记忆空间不足，请先整理记忆，或让 AI 总结成更短的结论。': { en: 'Memory is full. Edit it or ask AI for a shorter conclusion.', ja: 'メモリーの容量が不足しています。整理するか、AI に短く要約してもらってください。', vi: 'Bộ nhớ không đủ. Hãy chỉnh sửa hoặc nhờ AI tóm tắt ngắn hơn.' },
-  'AI 助手': { en: 'AI assistant', ja: 'AI アシスタント', vi: 'Trợ lý AI' },
   '带着你的项目资料，继续聊下去。': { en: 'Continue with your project context.', ja: 'プロジェクト資料とともに会話を続けましょう。', vi: 'Tiếp tục trò chuyện với tài liệu dự án của bạn.' },
   '今日 {used} / {limit}': { en: 'Today {used} / {limit}', ja: '本日 {used} / {limit}', vi: 'Hôm nay {used} / {limit}' },
   '正在读取对话…': { en: 'Loading conversations…', ja: '会話を読み込み中…', vi: 'Đang tải cuộc trò chuyện…' },
@@ -212,3 +207,5 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '相关资料片段会发送给模型服务。': { en: 'Relevant excerpts are sent to the model service.', ja: '関連資料の抜粋がモデルサービスに送信されます。', vi: 'Các đoạn tài liệu liên quan sẽ được gửi đến dịch vụ mô hình.' },
   '问题最多 4000 字。': { en: 'Questions are limited to 4,000 characters.', ja: '質問は 4000 文字以内で入力してください。', vi: 'Câu hỏi tối đa 4000 ký tự.' },
 }
+
+registerMessages('ai', aiMessages)

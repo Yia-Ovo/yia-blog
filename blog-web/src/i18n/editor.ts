@@ -1,3 +1,4 @@
+import { registerMessages } from './index'
 // 编辑器与本机草稿仅翻译界面提示，文章内容不随语言切换。
 export const editorMessages = {
   "Markdown 导入": {
@@ -150,11 +151,6 @@ export const editorMessages = {
     "ja": "端末の一時保存が残っています。次回エディターを開く際に確認してください。",
     "vi": "Bản lưu trên thiết bị chưa được xóa. Hãy kiểm tra khi mở lại trình soạn thảo."
   },
-  "正在保存…": {
-    "en": "Saving…",
-    "ja": "保存しています…",
-    "vi": "Đang lưu…"
-  },
   "有未保存的修改": {
     "en": "Unsaved changes",
     "ja": "未保存の変更あり",
@@ -179,16 +175,6 @@ export const editorMessages = {
     "en": "Continue your story",
     "ja": "この記録の続きを書く",
     "vi": "Tiếp tục bài viết"
-  },
-  "写下新的想法": {
-    "en": "Write a new idea",
-    "ja": "新しい想いを書き留める",
-    "vi": "Viết ý tưởng mới"
-  },
-  "保存中…": {
-    "en": "Saving…",
-    "ja": "保存中…",
-    "vi": "Đang lưu…"
   },
   "保存并发布": {
     "en": "Save and publish",
@@ -229,11 +215,6 @@ export const editorMessages = {
     "en": "Introduce this article in a sentence or two.",
     "ja": "記事の内容を一、二文で紹介しましょう。",
     "vi": "Giới thiệu bài viết bằng một hoặc hai câu."
-  },
-  "编辑": {
-    "en": "Edit",
-    "ja": "編集",
-    "vi": "Chỉnh sửa"
   },
   "预览": {
     "en": "Preview",
@@ -315,16 +296,6 @@ export const editorMessages = {
     "ja": "非公開 · 一般には表示されません",
     "vi": "Ngừng công khai · Tạm ẩn khỏi công chúng"
   },
-  "分类": {
-    "en": "Category",
-    "ja": "カテゴリー",
-    "vi": "Danh mục"
-  },
-  "未分类": {
-    "en": "Uncategorized",
-    "ja": "未分類",
-    "vi": "Chưa phân loại"
-  },
   "保留原分类（未启用或已移除）": {
     "en": "Keep original category (disabled or removed)",
     "ja": "元のカテゴリーを保持（無効または削除済み）",
@@ -335,11 +306,6 @@ export const editorMessages = {
     "ja": "カテゴリーを読み込めませんでした。",
     "vi": "Không tải được danh mục."
   },
-  "重试": {
-    "en": "Retry",
-    "ja": "再試行",
-    "vi": "Thử lại"
-  },
   "允许读者发表评论": {
     "en": "Allow reader comments",
     "ja": "読者のコメントを許可",
@@ -349,11 +315,6 @@ export const editorMessages = {
     "en": "Pin this article",
     "ja": "この記事を固定",
     "vi": "Ghim bài viết này"
-  },
-  "排序": {
-    "en": "Sort order",
-    "ja": "並び順",
-    "vi": "Thứ tự sắp xếp"
   },
   "封面图片": {
     "en": "Cover image",
@@ -485,11 +446,6 @@ export const editorMessages = {
     "ja": "画像は一度に一枚ずつアップロードしてください。",
     "vi": "Vui lòng tải lên từng ảnh một."
   },
-  "请选择 JPG 或 PNG 图片。": {
-    "en": "Choose a JPG or PNG image.",
-    "ja": "JPG または PNG 画像を選択してください。",
-    "vi": "Vui lòng chọn ảnh JPG hoặc PNG."
-  },
   "图片不能为空，大小不能超过 5 MB。": {
     "en": "The image must not be empty or larger than 5 MB.",
     "ja": "空の画像ファイルは使えません。サイズは 5 MB 以下にしてください。",
@@ -516,3 +472,5 @@ export const editorMessages = {
     "vi": "Đã lưu bài viết ở trạng thái ngừng công khai. Bản lưu trên thiết bị chưa được xóa. Hãy kiểm tra khi mở lại trình soạn thảo."
   }
 } satisfies Record<string, { en: string; ja: string; vi: string }>
+
+registerMessages('editor', editorMessages)

@@ -1,3 +1,4 @@
+import '../i18n/account'
 import { useI18n } from '../i18n'
 import { useState } from 'react'
 import type { FormEvent } from 'react'

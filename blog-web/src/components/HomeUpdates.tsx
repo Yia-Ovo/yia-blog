@@ -1,3 +1,4 @@
+import '../i18n/homeUpdates'
 import { useI18n } from '../i18n'
 import useScrollActivity from '../hooks/useScrollActivity'
 import { announcementOverview, announcements, type AnnouncementStatus } from '../lib/announcements'

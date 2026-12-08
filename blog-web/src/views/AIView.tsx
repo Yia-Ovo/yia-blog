@@ -1,3 +1,4 @@
+import '../i18n/ai'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { aiApi } from '../api/ai'

@@ -1,3 +1,4 @@
+import { registerMessages } from './index'
 // 账号与管理页面文案；用户填写的昵称、文章和分类内容保持原文。
 export const accountMessages = {
   "管理员": {
@@ -120,16 +121,6 @@ export const accountMessages = {
     "ja": "現在は{account}アカウントを使用中です。ここは{form}の{action}画面です。",
     "vi": "Bạn đang dùng tài khoản {account}. Đây là trang {action} dành cho {form}."
   },
-  "注册": {
-    "en": "Register",
-    "ja": "登録",
-    "vi": "Đăng ký"
-  },
-  "登录": {
-    "en": "Sign in",
-    "ja": "ログイン",
-    "vi": "Đăng nhập"
-  },
   "创建账号，开始阅读、交流与写作。": {
     "en": "Create an account to read, connect, and write.",
     "ja": "アカウントを作って、読書・交流・執筆を始めましょう。",
@@ -245,11 +236,6 @@ export const accountMessages = {
     "ja": "もう一度パスワードを入力",
     "vi": "Nhập lại mật khẩu"
   },
-  "正在处理…": {
-    "en": "Processing…",
-    "ja": "処理中…",
-    "vi": "Đang xử lý…"
-  },
   "已经有账号？": {
     "en": "Already have an account?",
     "ja": "アカウントをお持ちですか？",
@@ -285,11 +271,6 @@ export const accountMessages = {
     "ja": "マイアカウント",
     "vi": "Tài khoản của tôi"
   },
-  "请选择 JPG 或 PNG 图片。": {
-    "en": "Choose a JPG or PNG image.",
-    "ja": "JPG または PNG 画像を選んでください。",
-    "vi": "Vui lòng chọn ảnh JPG hoặc PNG."
-  },
   "图片大小需要在 5 MB 以内，且不能为空。": {
     "en": "Choose a non-empty image no larger than 5 MB.",
     "ja": "空でない、5 MB 以下の画像を選んでください。",
@@ -309,11 +290,6 @@ export const accountMessages = {
     "en": "Your personal corner",
     "ja": "あなたのスペース",
     "vi": "Góc riêng của bạn"
-  },
-  "个人资料": {
-    "en": "Profile",
-    "ja": "プロフィール",
-    "vi": "Hồ sơ cá nhân"
   },
   "给你的记录，添上熟悉的面孔。": {
     "en": "Put a familiar face to your words.",
@@ -365,11 +341,6 @@ export const accountMessages = {
     "ja": "JPG・PNG、最大 5 MB。画像は中央を基準に正方形に切り抜かれ、丸いアバターとして表示されます。",
     "vi": "Hỗ trợ JPG, PNG, tối đa 5 MB. Ảnh được cắt vuông từ giữa và hiển thị dưới dạng ảnh đại diện hình tròn."
   },
-  "正在保存…": {
-    "en": "Saving…",
-    "ja": "保存中…",
-    "vi": "Đang lưu…"
-  },
   "保存头像": {
     "en": "Save avatar",
     "ja": "アバターを保存",
@@ -390,21 +361,6 @@ export const accountMessages = {
     "ja": "記事を削除しました。",
     "vi": "Đã xóa bài viết."
   },
-  "所有文章": {
-    "en": "All articles",
-    "ja": "すべての記事",
-    "vi": "Tất cả bài viết"
-  },
-  "我的文章": {
-    "en": "My articles",
-    "ja": "自分の記事",
-    "vi": "Bài viết của tôi"
-  },
-  "{count} 篇": {
-    "en": "Articles: {count}",
-    "ja": "{count} 件",
-    "vi": "{count} bài"
-  },
   "在这里继续草稿，或管理已经发布的记录。": {
     "en": "Continue your drafts or manage published articles here.",
     "ja": "下書きの続きを書いたり、公開済みの記事を管理できます。",
@@ -415,11 +371,6 @@ export const accountMessages = {
     "ja": "新しい記事",
     "vi": "Bài viết mới"
   },
-  "全部": {
-    "en": "All",
-    "ja": "すべて",
-    "vi": "Tất cả"
-  },
   "搜索管理文章标题": {
     "en": "Search managed article titles",
     "ja": "管理中の記事タイトルを検索",
@@ -429,11 +380,6 @@ export const accountMessages = {
     "en": "Search titles…",
     "ja": "タイトルを検索…",
     "vi": "Tìm tiêu đề…"
-  },
-  "搜索": {
-    "en": "Search",
-    "ja": "検索",
-    "vi": "Tìm kiếm"
   },
   "这里还没有文章": {
     "en": "No articles yet",
@@ -449,11 +395,6 @@ export const accountMessages = {
     "en": "Write an article",
     "ja": "記事を書く",
     "vi": "Viết bài"
-  },
-  "文章": {
-    "en": "Articles",
-    "ja": "記事",
-    "vi": "Bài viết"
   },
   "状态": {
     "en": "Status",
@@ -475,11 +416,6 @@ export const accountMessages = {
     "ja": "概要は未入力です",
     "vi": "Chưa có tóm tắt"
   },
-  "编辑": {
-    "en": "Edit",
-    "ja": "編集",
-    "vi": "Chỉnh sửa"
-  },
   "阅读文章：{title}": {
     "en": "Read article: {title}",
     "ja": "記事を読む：{title}",
@@ -494,11 +430,6 @@ export const accountMessages = {
     "en": "Enter a category name.",
     "ja": "カテゴリー名を入力してください。",
     "vi": "Vui lòng nhập tên danh mục."
-  },
-  "排序值需要是非负整数。": {
-    "en": "Sort order must be a non-negative integer.",
-    "ja": "表示順は0以上の整数にしてください。",
-    "vi": "Thứ tự sắp xếp phải là số nguyên không âm."
   },
   "分类已更新。": {
     "en": "Category updated.",
@@ -519,11 +450,6 @@ export const accountMessages = {
     "en": "Category deleted.",
     "ja": "カテゴリーを削除しました。",
     "vi": "Đã xóa danh mục."
-  },
-  "分类": {
-    "en": "Categories",
-    "ja": "カテゴリー",
-    "vi": "Danh mục"
   },
   "{count} 个": {
     "en": "Categories: {count}",
@@ -549,11 +475,6 @@ export const accountMessages = {
     "en": "Name",
     "ja": "名前",
     "vi": "Tên"
-  },
-  "排序": {
-    "en": "Sort order",
-    "ja": "表示順",
-    "vi": "Thứ tự"
   },
   "启用": {
     "en": "Enabled",
@@ -595,11 +516,6 @@ export const accountMessages = {
     "ja": "例：Go の学習ノート",
     "vi": "Ví dụ: Ghi chép học Go"
   },
-  "保存中…": {
-    "en": "Saving…",
-    "ja": "保存中…",
-    "vi": "Đang lưu…"
-  },
   "保存修改": {
     "en": "Save changes",
     "ja": "変更を保存",
@@ -639,16 +555,6 @@ export const accountMessages = {
     "en": "The comment or its status has changed. The list was refreshed; read it again before reviewing.",
     "ja": "コメントの内容または状態が変わりました。一覧を更新したので、もう一度確認してから審査してください。",
     "vi": "Nội dung hoặc trạng thái bình luận đã thay đổi. Danh sách đã được tải lại; hãy đọc lại trước khi duyệt."
-  },
-  "评论审核": {
-    "en": "Comment moderation",
-    "ja": "コメントの審査",
-    "vi": "Duyệt bình luận"
-  },
-  "{count} 条": {
-    "en": "Comments: {count}",
-    "ja": "{count} 件",
-    "vi": "{count} bình luận"
   },
   "仔细读过每一条留言，再决定是否公开。": {
     "en": "Read each comment carefully before making it public.",
@@ -706,3 +612,5 @@ export const accountMessages = {
     "vi": "Duyệt"
   }
 } satisfies Record<string, { en: string; ja: string; vi: string }>
+
+registerMessages('account', accountMessages)

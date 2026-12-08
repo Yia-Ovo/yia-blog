@@ -1,24 +1,23 @@
 import { weatherMessages } from './weather'
-import { newsMessages } from './news'
-import { aiMessages } from './ai'
-import { homeUpdatesMessages } from './homeUpdates'
 import { dailyQuoteMessages } from './dailyQuote'
 import { useSyncExternalStore } from 'react'
 import { novelMessages } from './novel'
 import { commonMessages } from './common'
 import { publicMessages } from './public'
-import { accountMessages } from './account'
-import { editorMessages } from './editor'
 
 export const locales = ['zh-CN', 'en', 'ja', 'vi'] as const
 export type Locale = typeof locales[number]
 export const localeNames: Record<Locale, string> = { 'zh-CN': '中文', en: 'English', ja: '日本語', vi: 'Tiếng Việt' }
 export const localeStorageKey = 'yia.locale'
-export const messages: Record<string, { en: string; ja: string; vi: string }> = {
-  ...newsMessages,
-  ...aiMessages,
-  ...homeUpdatesMessages, ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...accountMessages, ...editorMessages, ...commonMessages,
+export type MessageTranslations = { en: string; ja: string; vi: string }
+export type MessageDictionary = Record<string, MessageTranslations>
+export type MessageModule = 'news' | 'ai' | 'homeUpdates' | 'account' | 'editor'
+const moduleOrder: readonly MessageModule[] = ['news', 'ai', 'homeUpdates', 'account', 'editor']
+const registeredMessages = new Map<MessageModule, MessageDictionary>()
+const coreMessages: MessageDictionary = {
+  ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...commonMessages,
 }
+export const messages: MessageDictionary = Object.assign(Object.create(null), coreMessages)
 export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (locales as readonly string[]).includes(value)
 }
@@ -31,12 +30,47 @@ export function readSavedLocale(): Locale {
 let locale = readSavedLocale()
 const listeners = new Set<() => void>()
 export const getLocale = () => locale
+let snapshot = { locale, revision: 0 }
+const serverSnapshot = { locale: 'zh-CN' as Locale, revision: 0 }
+const getSnapshot = () => snapshot
+const getServerSnapshot = () => serverSnapshot
+
+function sameMessages(left: MessageDictionary, right: MessageDictionary): boolean {
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => {
+    const before = left[key], after = right[key]
+    return !!before && !!after && before.en === after.en && before.ja === after.ja && before.vi === after.vi
+  })
+}
+
+/** 页面词条同步注册；按固定顺序合并，共用文案始终以核心词典为准。 */
+export function registerMessages(moduleID: MessageModule, entries: MessageDictionary): void {
+  const nextModule = Object.fromEntries(Object.entries(entries).map(([key, value]) => [key, { ...value }]))
+  const previous = registeredMessages.get(moduleID)
+  if (previous && sameMessages(previous, nextModule)) return
+  registeredMessages.set(moduleID, nextModule)
+  const next: MessageDictionary = Object.create(null)
+  for (const id of moduleOrder) {
+    const values = registeredMessages.get(id)
+    if (values) Object.assign(next, values)
+  }
+  Object.assign(next, coreMessages)
+  if (sameMessages(messages, next)) return
+  // 同名模块替换时移除旧词条，避免热更新留下已删除的文案。
+  for (const key of Object.keys(messages)) if (!Object.hasOwn(next, key)) delete messages[key]
+  Object.assign(messages, next)
+  snapshot = { locale, revision: snapshot.revision + 1 }
+  listeners.forEach(listener => listener())
+}
 
 function applyLocale(next: Locale) {
   const changed = next !== locale
   locale = next
   if (typeof document !== 'undefined') document.documentElement.lang = locale
-  if (changed) listeners.forEach((listener) => listener())
+  if (changed) {
+    snapshot = { locale, revision: snapshot.revision }
+    listeners.forEach((listener) => listener())
+  }
 }
 applyLocale(locale)
 
@@ -66,6 +100,6 @@ export function t(source: string, params: Record<string, string | number> = {}):
   return text.replace(/\{(\w+)\}/g, (placeholder, key: string) => Object.hasOwn(params, key) ? String(params[key]) : placeholder)
 }
 export function useI18n() {
-  const current = useSyncExternalStore(subscribeLocale, getLocale, () => 'zh-CN' as Locale)
-  return { locale: current, setLocale, t }
+  const current = useSyncExternalStore(subscribeLocale, getSnapshot, getServerSnapshot)
+  return { locale: current.locale, setLocale, t }
 }

@@ -1,3 +1,4 @@
+import '../i18n/news'
 import { useSearchParams } from 'react-router-dom'
 import { newsArticleLink, newsSourceLinks, type NewsItem, type NewsTopic, type NewsViewMode, type NewsFamily, type NewsCategory } from '../api/news'
 import { useNewsFeed } from '../hooks/useNewsFeed'

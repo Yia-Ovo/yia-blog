@@ -1,3 +1,4 @@
+import '../i18n/account'
 import { useI18n } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'

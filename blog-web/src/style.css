@@ -28,7 +28,7 @@
   --sidebar-width: 228px;
   --scrollbar-thumb: color-mix(in srgb, var(--muted) 55%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 80%, transparent);
-  --daily-artwork: url('./assets/hero-night-studio.jpg');
+  --daily-artwork: none;
   --art-text: #eee4dc;
   --art-muted: #d0c1b5;
   --art-accent: #d7a47e;
@@ -728,6 +728,8 @@ main:focus { outline: none; }
 
 /* 首屏图片就绪前仅显示稳定底色；淡入不阻塞文字、按钮或路由。 */
 .hero-art, .auth-story::before { opacity: 0; transition: opacity 420ms ease-out; }
+/* 首次失败才启用默认图；已解码的今日图通过内联变量优先使用。 */
+:root[data-artwork-ready="true"] { --daily-artwork: url('./assets/hero-night-studio.jpg'); }
 :root[data-artwork-ready="true"] .hero-art,
 :root[data-artwork-ready="true"] .auth-story::before { opacity: 1; }
 

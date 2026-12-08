@@ -1,3 +1,4 @@
+import { registerMessages } from './index'
 export const homeUpdatesMessages = {
   '手机聊天阅读体验更新': { en: 'Mobile chat reading update', ja: 'スマートフォンのチャット閲覧を改善', vi: 'Cập nhật trải nghiệm đọc trò chuyện trên điện thoại' },
   '完成的同步记录已默认收起，聊天区更清爽。点击 AI 助手顶部的“电脑在线 / 电脑离线”可查看最近同步记录。': { en: 'Completed sync records are now collapsed by default, leaving more room for the chat. Tap “PC online / PC offline” at the top of AI Assistant to view recent sync records.', ja: '完了した同期履歴を初期状態で折りたたみ、チャットを読みやすくしました。AI アシスタント上部の「PC オンライン / PC オフライン」をタップすると、最近の同期履歴を確認できます。', vi: 'Các bản ghi đồng bộ đã hoàn tất giờ được thu gọn mặc định để dành thêm chỗ cho trò chuyện. Nhấn “PC trực tuyến / PC ngoại tuyến” ở đầu Trợ lý AI để xem lịch sử đồng bộ gần đây.' },
@@ -30,8 +31,6 @@ export const homeUpdatesMessages = {
   '成功': { en: 'Success', ja: '成功', vi: 'Thành công' },
   '警告': { en: 'Warning', ja: '警告', vi: 'Cảnh báo' },
   '异常': { en: 'Error', ja: '異常', vi: 'Lỗi' },
-  '数据看板': { en: 'Dashboard', ja: 'ダッシュボード', vi: 'Bảng tổng quan' },
-  '公告与服务信息': { en: 'News & service info', ja: 'お知らせとサービス情報', vi: 'Tin tức & dịch vụ' },
   '小站动态': { en: 'Around the blog', ja: 'ブログのお知らせ', vi: 'Tin mới của blog' },
   '新的进展，也在这里记录。': { en: 'A place for the latest progress, too.', ja: '新しい進展も、ここに記録。', vi: 'Những bước tiến mới cũng được ghi lại ở đây.' },
   '系统公告': { en: 'Announcements', ja: 'お知らせ', vi: 'Thông báo' },
@@ -59,3 +58,5 @@ export const homeUpdatesMessages = {
   '服务监控尚未接入，暂不展示在线状态与可用率。': { en: 'Monitoring is not connected yet. Online status and uptime are not available.', ja: '監視はまだ接続されていません。オンライン状態や稼働率は未表示です。', vi: 'Chưa kết nối giám sát. Hiện chưa hiển thị trạng thái trực tuyến hay tỷ lệ hoạt động.' },
   '监控接入后开放。': { en: 'Available once monitoring is connected.', ja: '監視の接続後に公開します。', vi: 'Sẽ mở khi kết nối giám sát hoàn tất.' },
 }
+
+registerMessages('homeUpdates', homeUpdatesMessages)

@@ -1,14 +1,4 @@
 export const publicMessages = {
-  "文章": {
-    "en": "Article",
-    "ja": "記事",
-    "vi": "Bài viết"
-  },
-  "未分类": {
-    "en": "Uncategorized",
-    "ja": "未分類",
-    "vi": "Chưa phân loại"
-  },
   "记录，思考，再出发。": {
     "en": "Write, reflect, move forward.",
     "ja": "記録して、考えて、また進む。",
@@ -39,11 +29,6 @@ export const publicMessages = {
     "ja": "記事を読む",
     "vi": "Bắt đầu đọc"
   },
-  "写下新的想法": {
-    "en": "Write something new",
-    "ja": "新しい考えを書く",
-    "vi": "Viết ý tưởng mới"
-  },
   "保持好奇，持续构建": {
     "en": "Stay curious. Keep building.",
     "ja": "好奇心を忘れず、つくり続ける",
@@ -59,11 +44,6 @@ export const publicMessages = {
     "ja": "最近の記録",
     "vi": "Ghi chép gần đây"
   },
-  "{count} 篇": {
-    "en": "Articles: {count}",
-    "ja": "{count} 件",
-    "vi": "{count} bài viết"
-  },
   "搜索文章标题": {
     "en": "Search article titles",
     "ja": "記事タイトルを検索",
@@ -73,11 +53,6 @@ export const publicMessages = {
     "en": "Search article titles…",
     "ja": "記事タイトルを検索…",
     "vi": "Tìm theo tiêu đề bài viết…"
-  },
-  "搜索": {
-    "en": "Search",
-    "ja": "検索",
-    "vi": "Tìm kiếm"
   },
   "按分类筛选": {
     "en": "Filter by category",
@@ -93,11 +68,6 @@ export const publicMessages = {
     "en": "Categories could not be loaded.",
     "ja": "カテゴリーを読み込めませんでした。",
     "vi": "Chưa tải được danh mục."
-  },
-  "重试": {
-    "en": "Try again",
-    "ja": "再試行",
-    "vi": "Thử lại"
   },
   "把文章整理好，马上就来。": {
     "en": "Getting the articles ready…",
@@ -179,11 +149,6 @@ export const publicMessages = {
     "ja": "そして振り返って気づいたことを記録しています。",
     "vi": "và những điều mới hiểu ra khi nhìn lại."
   },
-  "工程实践": {
-    "en": "Engineering",
-    "ja": "開発の実践",
-    "vi": "Thực hành kỹ thuật"
-  },
   "持续学习": {
     "en": "Always learning",
     "ja": "学び続ける",
@@ -214,11 +179,6 @@ export const publicMessages = {
     "ja": "少しずつ積み重ね、少しずつ成長する。",
     "vi": "Từng chút tích lũy, từng chút trưởng thành."
   },
-  "所有文章": {
-    "en": "All articles",
-    "ja": "すべての記事",
-    "vi": "Tất cả bài viết"
-  },
   "记录问题，也记录答案。": {
     "en": "Writing down questions and answers.",
     "ja": "疑問も、答えも、記録していく。",
@@ -233,11 +193,6 @@ export const publicMessages = {
     "en": "Discussion",
     "ja": "コメント・交流",
     "vi": "Thảo luận"
-  },
-  "{count} 条": {
-    "en": "Comments: {count}",
-    "ja": "{count} 件",
-    "vi": "{count} bình luận"
   },
   "刷新评论": {
     "en": "Refresh comments",

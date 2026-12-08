@@ -1,3 +1,4 @@
+import { registerMessages } from './index'
 export const newsMessages = {
   'GitHub 项目': { en: 'GitHub project', ja: 'GitHub プロジェクト', vi: 'Dự án GitHub' },
   'GitHub 发现': { en: 'GitHub discovery', ja: 'GitHub を発見', vi: 'Khám phá GitHub' },
@@ -19,7 +20,6 @@ export const newsMessages = {
   '版本发布': { en: 'Releases', ja: 'リリース', vi: 'Bản phát hành' },
   '原始说明': { en: 'Original description', ja: '原文の説明', vi: 'Mô tả gốc' },
   '近 30 天活跃项目按累计 Star 排序；新项目收录近 90 天创建的 AI 仓库。': { en: 'Recently active projects are ranked by total stars (30 days); new AI projects were created within 90 days.', ja: '過去30日間に更新されたプロジェクトを累計Star順に表示。新規AIプロジェクトは過去90日間の作成分です。', vi: 'Dự án hoạt động trong 30 ngày được xếp theo tổng Star; dự án AI mới được tạo trong 90 ngày.' },
-  "技术资讯": {"en": "Tech news", "ja": "技術ニュース", "vi": "Tin công nghệ"},
   "来自官方的技术更新": {"en": "Official technology updates", "ja": "公式の技術更新", "vi": "Cập nhật công nghệ chính thức"},
   "跟进 Go 与 AI，发现值得读的技术文章。": {"en": "Follow Go and AI, and find technical articles worth reading.", "ja": "Go と AI の動向、読む価値のある技術記事を。", "vi": "Theo dõi Go và AI, khám phá bài viết kỹ thuật đáng đọc."},
   "资讯主题": {"en": "News topics", "ja": "ニュースの分野", "vi": "Chủ đề tin tức"},
@@ -41,8 +41,6 @@ export const newsMessages = {
   "内容保留原文语言；官方观点及产品信息请以原文为准。": {"en": "Content keeps its original language. Refer to the sources for official views and product details.", "ja": "原文の言語で表示します。公式見解と製品情報は原文をご確認ください。", "vi": "Nội dung giữ ngôn ngữ gốc. Quan điểm và thông tin sản phẩm chính thức theo bài gốc."},
   "Go 与 AI 的官方更新": {"en": "Official Go and AI updates", "ja": "Go と AI の公式更新", "vi": "Cập nhật chính thức về Go và AI"},
   '刷新失败，显示已有内容': { en: 'Refresh failed; showing saved content', ja: '更新失敗。保存済みの内容を表示', vi: 'Làm mới thất bại; hiển thị nội dung đã lưu' },
-  '工程实践': { en: 'Engineering', ja: 'エンジニアリング', vi: 'Thực hành kỹ thuật' },
-  '开发、AI 与工程实践': { en: 'Development, AI and engineering', ja: '開発・AI・エンジニアリング', vi: 'Phát triển, AI và kỹ thuật' },
   '跟进开发、AI 与工程实践，发现值得读的内容。': { en: 'Follow development, AI and engineering, and find content worth exploring.', ja: '開発・AI・エンジニアリングの動向と、読む価値のある情報を。', vi: 'Theo dõi phát triển, AI và kỹ thuật, khám phá nội dung đáng đọc.' },
   '视频': { en: 'Video', ja: '動画', vi: 'Video' },
   '观看视频': { en: 'Watch video', ja: '動画を見る', vi: 'Xem video' },
@@ -71,3 +69,5 @@ export const newsMessages = {
   '开源社区': { en: 'Open-source community', ja: 'オープンソース', vi: 'Cộng đồng mã nguồn mở' },
   '追踪 AI 模型、工具与开源实践': { en: 'AI models, tools and open-source practice', ja: 'AI モデル・ツール・オープンソース', vi: 'Mô hình AI, công cụ và thực hành mã nguồn mở' },
 }
+
+registerMessages('news', newsMessages)

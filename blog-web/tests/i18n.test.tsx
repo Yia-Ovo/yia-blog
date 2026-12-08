@@ -13,6 +13,12 @@ import { formatDate } from '../src/lib/article'
 import { request } from '../src/api/http'
 import { clearSession, saveSession, sessions } from '../src/stores/session'
 import { dismissNotice, notify } from '../src/stores/notice'
+// 全量校验在测试入口显式注册，生产核心入口不聚合懒页面词典。
+import '../src/i18n/news'
+import '../src/i18n/ai'
+import '../src/i18n/homeUpdates'
+import '../src/i18n/account'
+import '../src/i18n/editor'
 
 let container: HTMLDivElement
 let root: Root
@@ -58,7 +64,7 @@ async function input(selector: string, value: string) {
 describe('language preferences and messages', () => {
   it('has complete translations with the same interpolation fields in all languages', () => {
     const fields = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    expect(Object.keys(messages).length).toBeGreaterThan(200)
+    expect(Object.keys(messages).length).toBe(827)
     for (const [source, values] of Object.entries(messages)) {
       for (const language of ['en', 'ja', 'vi'] as const) {
         expect(values[language].trim(), source + ' / ' + language).not.toBe('')
