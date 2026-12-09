@@ -136,12 +136,13 @@
 .ai-attach-options small { display: block; padding: 8px 12px; color: var(--muted); font-size: 10px; }
 .ai-attachment-drafts { display: flex; gap: 8px; overflow-x: auto; padding: 10px 10px 4px; }
 .ai-attachment-draft { display: flex; flex-shrink: 0; align-items: center; gap: 9px; min-width: 0; max-width: 90%; border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: var(--surface-soft); }
-.ai-attachment-draft > img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; }
+.ai-attachment-preview img { display: block; width: 42px; height: 42px; border-radius: 6px; object-fit: cover; }
 .ai-attachment-draft > svg { flex-shrink: 0; margin: 8px; color: var(--accent-strong); }
 .ai-attachment-draft > span { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .ai-attachment-draft small { display: block; margin-top: 4px; font-size: 9px; color: var(--muted); }
 .ai-attachment-draft > button { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
 .ai-attachment-draft > button:hover { background: var(--surface); color: var(--text); }
+.ai-attachment-draft > .ai-attachment-preview { width: 44px; height: 44px; padding: 1px; cursor: zoom-in; }
 .ai-message-attachments { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .ai-message-attachments figure { margin: 0; max-width: 100%; }
 .ai-message-attachments figure button { display: block; padding: 0; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); cursor: zoom-in; }
@@ -150,9 +151,11 @@
 .ai-text-attachment { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); font-size: 11px; }
 .ai-text-attachment summary { display: flex; align-items: center; gap: 8px; padding: 12px; cursor: pointer; overflow-wrap: anywhere; }
 .ai-text-attachment pre { max-height: 240px; overflow: auto; margin: 0; padding: 12px; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ai-image-preview { width: min(960px, calc(100% - 32px)); }
+.ai-memory.ai-image-preview { width: min(960px, calc(100% - 32px)); }
 .ai-image-preview header strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .ai-image-preview > img { display: block; max-width: 100%; max-height: 75dvh; object-fit: contain; margin: auto; }
+.ai-memory.ai-draft-image-dialog { width: min(960px, calc(100% - 32px)); }
+.ai-image-preview .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
 .ai-bridge-message-attachments { gap: 8px; margin: 10px 0 0; }
 .ai-bridge-message-attachments .ai-bridge-image { width: 128px; min-width: 0; }
 .ai-bridge-message-attachments .ai-bridge-thumbnail { width: 128px; max-width: 100%; height: 96px; }
@@ -168,7 +171,7 @@
 .ai-bridge-file > svg { flex-shrink: 0; color: var(--accent-strong); }
 .ai-bridge-file > span { min-width: 0; overflow-wrap: anywhere; font-size: 11px; }
 .ai-bridge-file small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
-@media (max-width: 760px) { .ai-attach-menu > summary { width: 44px; height: 44px; } .ai-attachment-draft > button { width: 40px; height: 40px; } }
+@media (max-width: 760px) { .ai-attach-menu > summary { width: 44px; height: 44px; } .ai-attachment-draft > button { width: 44px; height: 44px; } }
 .ai-send { display: grid; place-items: center; width: 33px; height: 33px; flex-shrink: 0; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); }
 .ai-send:hover:not(:disabled) { background: var(--accent-strong); }
 .ai-composer-hint { margin: 9px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; text-align: center; }

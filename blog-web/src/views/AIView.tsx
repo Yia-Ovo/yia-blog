@@ -111,6 +111,10 @@ function AIWorkspace() {
   const importUnavailableHint = '这段聊天已归档或尚未完成同步。草稿已保留，请选择其他聊天或新建对话。'
   const originalMode = localContinuation && Boolean(localThreadID)
   const activeHistoryID = originalMode ? localThreadID : importSelected
+  useEffect(() => {
+    imageDialog.current?.close()
+    setImagePreview(null)
+  }, [activeHistoryID, selected, sharedMode, originalMode])
   const bridgeReady = Boolean(bridge?.device_id && bridge.thread_ids.includes(localThreadID))
   const sharedAvailable = overview?.private_knowledge_enabled === true && admin?.profile.role === 0
   const bridgeFilesEnabled = admin?.profile.role === 0 && overview?.private_knowledge_enabled === true && bridge?.files_enabled === true
@@ -687,7 +691,7 @@ function AIWorkspace() {
               <div className="ai-input-box"><label className="sr-only" htmlFor="ai-question">{t('向 AI 提问')}</label>
                 <input ref={attachmentFile} type="file" multiple accept={originalMode ? undefined : AI_FILE_ACCEPT} hidden aria-label={t('选择附件')} onChange={event => { void addAttachments(event.target.files) }} />
                 <input ref={cameraFile} type="file" accept="image/*" capture="environment" hidden aria-label={t('拍照提问')} onChange={event => { void addAttachments(event.target.files) }} />
-                {!!attachments.length && <div className="ai-attachment-drafts" aria-label={t('待发送附件')}>{attachments.map((a, index) => <div className="ai-attachment-draft" key={index}>{attachmentImage(a) ? <img src={attachmentImage(a)} alt={a.name} /> : <UiIcon name="code" size={23} />}<span title={a.name}>{a.name}<small>{t(a.media_type === 'text/plain' ? '文字文件' : '图片')}</small></span><button type="button" aria-label={t('移除附件 {name}', { name: a.name })} disabled={sending || waiting || attachmentBusy} onClick={() => setAttachments(current => current.filter((_, i) => i !== index))}><UiIcon name="close" size={14} /></button></div>)}</div>}
+                {!!attachments.length && <div className="ai-attachment-drafts" aria-label={t('待发送附件')}>{attachments.map((a, index) => <div className="ai-attachment-draft" key={index}>{attachmentImage(a) ? <button type="button" className="ai-attachment-preview" aria-label={t('查看图片 {name}', { name: a.name })} onClick={() => { setImagePreview(a); imageDialog.current?.showModal() }}><img src={attachmentImage(a)} alt={a.name} /></button> : <UiIcon name="code" size={23} />}<span title={a.name}>{a.name}<small>{t(a.media_type === 'text/plain' ? '文字文件' : '图片')}</small></span><button type="button" aria-label={t('移除附件 {name}', { name: a.name })} disabled={sending || waiting || attachmentBusy} onClick={() => setAttachments(current => current.filter((_, i) => i !== index))}><UiIcon name="close" size={14} /></button></div>)}</div>}
                 {!!bridgeAttachments.length && <div className="ai-attachment-drafts" aria-label={t('待发送附件')}>{bridgeAttachments.map(value => <AIBridgeAttachmentDraft key={value.id} value={value} disabled={sending || waiting || attachmentBusy} onRemove={() => { if (!sending && !waiting && !importBusy && !attachmentLock.current) setBridgeAttachments(current => current.filter(draft => draft.id !== value.id)) }} />)}</div>}
                 <textarea ref={questionField} id="ai-question" value={input} rows={1} maxLength={8000} placeholder={t(importSelected ? '接着这段对话提问…' : '输入问题…')} disabled={sending} onChange={event => setInput(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
                 <div className="ai-input-actions"><details ref={attachmentMenu} className="ai-attach-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
@@ -707,7 +711,11 @@ function AIWorkspace() {
           </div>
         </div>
         <dialog ref={historyDialog} className="ai-history-dialog" aria-label={t('历史对话')}><button type="button" className="icon-button ai-dialog-close" aria-label={t('关闭历史对话')} onClick={() => historyDialog.current?.close()}><UiIcon name="close" size={18} /></button>{renderHistory(mobileViewport)}</dialog>
-        <dialog ref={imageDialog} className="ai-memory ai-image-preview" aria-label={t('查看附件图片')} onClose={() => setImagePreview(null)}><header><strong>{imagePreview?.name}</strong><button type="button" className="icon-button" aria-label={t('关闭图片')} onClick={() => imageDialog.current?.close()}><UiIcon name="close" size={18} /></button></header>{imagePreview && <img src={attachmentImage(imagePreview)} alt={imagePreview.name} />}</dialog>
+        <dialog ref={imageDialog} className="ai-memory ai-image-preview" aria-label={t('查看附件图片')} onClose={() => setImagePreview(null)} onCancel={() => setImagePreview(null)} onClick={event => {
+          if (event.target !== event.currentTarget) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) { imageDialog.current?.close(); setImagePreview(null) }
+        }}><header><strong>{imagePreview?.name}</strong><button type="button" className="icon-button" aria-label={t('关闭图片')} onClick={() => { imageDialog.current?.close(); setImagePreview(null) }}><UiIcon name="close" size={18} /></button></header>{imagePreview && <img src={attachmentImage(imagePreview)} alt={imagePreview.name} />}</dialog>
         {overview.private_knowledge_enabled && <dialog ref={codeDialog} className="ai-memory ai-code-dialog" aria-labelledby="ai-code-title" onClose={() => setCodeOpen(false)}><header><h2 id="ai-code-title">{t('代码任务')}</h2><button type="button" className="icon-button" aria-label={t('关闭代码任务')} onClick={() => codeDialog.current?.close()}><UiIcon name="close" size={18} /></button></header>{codeOpen && <AICodePanel contextMode={contextMode} />}</dialog>}
       </>}
   </section>

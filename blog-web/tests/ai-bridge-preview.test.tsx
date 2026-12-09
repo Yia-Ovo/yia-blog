@@ -148,6 +148,17 @@ it('keeps sent thumbnails under their user question, opens the original on click
   await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
   const field = container.querySelector<HTMLTextAreaElement>('#ai-question')!
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '请看这张发送后的图片'); field.dispatchEvent(new Event('input', { bubbles: true })) })
+  const draftURL = container.querySelector<HTMLImageElement>('.ai-attachment-preview img')!.src
+  const requestsBeforePreview = vi.mocked(fetch).mock.calls.length
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-attachment-preview')!.click())
+  const draftDialog = container.querySelector<HTMLDialogElement>('.ai-draft-image-dialog')!
+  expect(draftDialog.open).toBe(true)
+  expect(draftDialog.querySelector('img')!.src).toBe(draftURL)
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(requestsBeforePreview)
+  await act(async () => draftDialog.querySelector<HTMLButtonElement>('[aria-label="关闭图片"]')!.click())
+  expect(draftDialog.open).toBe(false)
+  expect(field.value).toBe('请看这张发送后的图片')
+  expect(revokeURL).not.toHaveBeenCalledWith(draftURL)
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   const sentRows = () => Array.from(container.querySelectorAll('.ai-message-user')).filter(value => value.querySelector('p')?.textContent === '请看这张发送后的图片')
   expect(sentRows()).toHaveLength(1)
@@ -155,6 +166,7 @@ it('keeps sent thumbnails under their user question, opens the original on click
   expect(thumbnail.getAttribute('src')).toMatch(/^blob:private-preview-/)
   expect(sentRows()[0]!.querySelector('figcaption')?.textContent).toContain(image.name)
   expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)
+  expect(revokeURL).toHaveBeenCalledWith(draftURL)
   expect(container.querySelector<HTMLDetailsElement>('.ai-bridge-pending')?.open).toBe(false)
   expect(container.querySelector('.ai-bridge-job')).toBeNull()
   expect(previewRequests).toEqual([{ thread_id: thread.id, attachment_id: uploaded.id, original: false }])

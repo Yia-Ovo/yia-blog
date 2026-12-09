@@ -5,6 +5,8 @@
 .ai-mobile-menu-trigger { display: grid; place-items: center; flex-shrink: 0; width: 88px; height: 48px; margin-right: -16px; border: 0; border-radius: 12px; background: transparent; color: var(--muted-strong); pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .ai-mobile-menu-trigger:active, .ai-control-drag-handle:active { cursor: grabbing; }
 .ai-control-grip { display: block; width: 34px; height: 4px; border-radius: 999px; background: currentColor; opacity: .65; }
+.ai-mobile-menu-trigger:focus-visible, .ai-control-drag-handle:focus-visible { outline: none; }
+.ai-mobile-menu-trigger:focus-visible .ai-control-grip, .ai-control-drag-handle:focus-visible .ai-control-grip { color: var(--muted-strong); opacity: 1; outline: 2px solid var(--muted-strong); outline-offset: 4px; }
 .ai-mobile-dock .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ai-control-shade { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 24%); backdrop-filter: blur(10px); opacity: var(--ai-control-reveal, 0); transition: opacity 240ms ease; pointer-events: none; }
 .ai-control-shade[hidden] { display: none; }
@@ -23,6 +25,8 @@
 .ai-mobile-menu-dialog .header-actions .write-link { min-height: 44px; padding: 9px 12px; }
 .ai-mobile-menu-dialog .main-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 12px 0 0; overflow: visible; }
 .ai-mobile-menu-dialog .main-nav a { flex-direction: row; justify-content: flex-start; min-height: 54px; padding: 10px 12px; gap: 9px; border-radius: 14px; font-size: 12px; background: var(--surface-soft); }
+.ai-mobile-menu-dialog .main-nav a.active { color: var(--text); border-color: transparent; background: color-mix(in srgb, var(--text) 9%, var(--surface-soft)); }
+.ai-mobile-menu-dialog .main-nav a:focus-visible { outline: 2px solid var(--muted-strong); outline-offset: -3px; }
 .ai-mobile-menu-dialog .main-nav a > span { white-space: normal; min-width: 0; }
 .ai-mobile-menu-dialog .main-nav a small { display: none; }
 @media (max-width: 760px) {
@@ -34,3 +38,8 @@
   .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .footer-brand { font-size: 17px; }
 }
 @media (prefers-reduced-motion: reduce) { .ai-mobile-menu-dialog, .ai-control-shade { transition: none; } }
+@media (forced-colors: active) {
+  .ai-control-grip { background: CanvasText; color: CanvasText; opacity: 1; forced-color-adjust: none; }
+  .ai-mobile-menu-trigger:focus-visible .ai-control-grip, .ai-control-drag-handle:focus-visible .ai-control-grip, .ai-mobile-menu-dialog .main-nav a:focus-visible { outline-color: Highlight; }
+  .ai-mobile-menu-dialog .main-nav a.active { color: HighlightText; border-color: Highlight; background: Highlight; forced-color-adjust: none; }
+}

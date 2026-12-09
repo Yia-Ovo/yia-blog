@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { appearanceApi, artworkURL } from '../api/appearance'
-import { appearanceRefreshDelay, artworkTheme, loadArtwork } from '../lib/artwork'
+import { appearanceRefreshDelay, artworkTheme } from '../lib/artwork'
+import { loadPublicArtwork } from '../lib/publicCdn'
 import type { AppearanceMode, LoadedArtwork } from '../lib/artwork'
 
 type Appearance = LoadedArtwork & { date: string }
@@ -34,7 +35,7 @@ export function useDailyAppearance(mode: AppearanceMode) {
         // 图片下载耗时也计入下一次轮换，避免每日累积延迟。
         appearanceRefreshDelay(daily.server_time, daily.next_change_at)
         if (url !== sourceURL) {
-          const loaded = await loadArtwork(url, signal)
+          const loaded = await loadPublicArtwork(daily.image_url, signal)
           if (!active || signal.aborted) { URL.revokeObjectURL(loaded.objectURL); return }
           sourceURL = url
           setAppearance({ ...loaded, date: daily.date })

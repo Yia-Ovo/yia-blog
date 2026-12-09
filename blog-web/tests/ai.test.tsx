@@ -342,6 +342,32 @@ it('lets regular admins attach code, remove it, and send without a typed questio
   expect(container.querySelector('.ai-attachment-draft')).toBeNull()
 })
 
+it('previews a selected web-chat image locally and keeps the question and attachment after closing', async () => {
+  privateKnowledge = false
+  const file = { name: 'photo.png', media_type: 'image/png' as const, data: 'iVBORw0KGgo=' }
+  vi.spyOn(attachmentTools, 'prepareAttachment').mockResolvedValue(file)
+  await open()
+  const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
+  Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['png'], file.name, { type: 'image/png' })] })
+  await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
+  await change('#ai-question', '这张图怎么样？')
+  const requests = vi.mocked(fetch).mock.calls.length
+  const preview = container.querySelector<HTMLButtonElement>('.ai-attachment-preview')!
+  await act(async () => preview.click())
+  const dialog = container.querySelector<HTMLDialogElement>('.ai-image-preview')!
+  expect(dialog.open).toBe(true)
+  expect(dialog.querySelector('img')!.src).toBe('data:image/png;base64,' + file.data)
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(requests)
+  expect(sent).toBeNull()
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[aria-label="关闭图片"]')!.click())
+  expect(dialog.open).toBe(false)
+  expect(dialog.querySelector('img')).toBeNull()
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('这张图怎么样？')
+  expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain(file.name)
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(sent).toMatchObject({ content: '这张图怎么样？', attachments: [file] })
+})
+
 it('blocks stale file-picker actions while an attachment is being prepared', async () => {
   const file = { name: 'busy.txt', media_type: 'text/plain' as const, data: 'still preparing' }
   let finishAttachment!: (value: typeof file) => void

@@ -6,6 +6,7 @@ import { appearanceApi } from '../src/api/appearance'
 import { loadArtwork } from '../src/lib/artwork'
 import { useDailyAppearance } from '../src/hooks/useDailyAppearance'
 import type { AppearanceMode } from '../src/lib/artwork'
+import catalog from '../../blog-server/assets/appearance/catalog.json'
 
 vi.mock('../src/api/appearance', async importOriginal => ({
   ...await importOriginal<typeof import('../src/api/appearance')>(),
@@ -35,6 +36,7 @@ function Probe({ mode = 'dark' }: { mode?: AppearanceMode }) {
 }
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.stubEnv('VITE_PUBLIC_CDN_ORIGIN', '')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const OriginalURL = URL
   vi.stubGlobal('URL', class extends OriginalURL { static revokeObjectURL = revoke })
@@ -49,7 +51,68 @@ afterEach(async () => {
   expect(document.documentElement.dataset.artworkReady).toBeUndefined()
   container.remove()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+describe('public CDN daily appearance', () => {
+  const cdn = 'https://yia-static-pilot.pages.dev'
+  const daily = (day: number, index: number) => ({ ...metadata(day), image_url: `/api/blog/v1/appearance/images/${catalog[index]!}` })
+
+  it('loads the public image from CDN without resetting the draft or reloading on theme switch', async () => {
+    vi.stubEnv('VITE_PUBLIC_CDN_ORIGIN', cdn)
+    vi.mocked(appearanceApi.today).mockResolvedValue(daily(29, 0))
+    await act(async () => root.render(<Probe />))
+    expect(loadArtwork).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(loadArtwork).mock.calls[0]?.[0]).toBe(`${cdn}/appearance/${catalog[0]!}`)
+    expect(document.documentElement.dataset.artworkReady).toBe('true')
+    const input = container.querySelector('input')!
+    input.value = 'CDN加载后草稿仍保留'
+    await act(async () => root.render(<Probe mode="light" />))
+    expect(container.querySelector('input')).toBe(input)
+    expect(input.value).toBe('CDN加载后草稿仍保留')
+    expect(loadArtwork).toHaveBeenCalledTimes(1)
+    expect(revoke).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch the origin after unmounting during the CDN attempt', async () => {
+    vi.stubEnv('VITE_PUBLIC_CDN_ORIGIN', cdn)
+    vi.mocked(appearanceApi.today).mockResolvedValue(daily(29, 0))
+    const image = deferred<Awaited<ReturnType<typeof loadArtwork>>>()
+    vi.mocked(loadArtwork).mockReturnValueOnce(image.promise)
+    await act(async () => root.render(<Probe />))
+    await act(async () => root.render(null))
+    expect(vi.mocked(loadArtwork).mock.calls[0]![1].aborted).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(loadArtwork).toHaveBeenCalledTimes(1)
+    await act(async () => image.resolve({ color: [40, 100, 180], objectURL: 'blob:late-cdn-after-unmount' }))
+    expect(revoke).toHaveBeenCalledWith('blob:late-cdn-after-unmount')
+    expect(document.documentElement.style.getPropertyValue('--daily-artwork')).toBe('')
+    expect(document.documentElement.dataset.artworkReady).toBeUndefined()
+  })
+
+  it('retains the old midnight image if both CDN and origin fail, then retries normally', async () => {
+    vi.stubEnv('VITE_PUBLIC_CDN_ORIGIN', cdn)
+    vi.mocked(appearanceApi.today).mockResolvedValueOnce(daily(29, 0)).mockResolvedValue(daily(30, 1))
+    vi.mocked(loadArtwork).mockResolvedValueOnce({ color: [40, 100, 180], objectURL: 'blob:first' })
+      .mockRejectedValueOnce(new Error('CDN failure')).mockRejectedValueOnce(new Error('origin failure'))
+      .mockResolvedValue({ color: [180, 80, 40], objectURL: 'blob:second' })
+    await act(async () => root.render(<Probe />))
+    const input = container.querySelector('input')!
+    input.value = '跨日失败时保留'
+    await act(async () => { await vi.advanceTimersByTimeAsync(2001) })
+    expect(container.textContent).toBe('2026-09-29')
+    expect(document.documentElement.style.getPropertyValue('--daily-artwork')).toContain('blob:first')
+    expect(document.documentElement.dataset.artworkReady).toBe('true')
+    expect(revoke).not.toHaveBeenCalledWith('blob:first')
+    expect(vi.mocked(loadArtwork).mock.calls[2]?.[0]).toBe(new URL(daily(30, 1).image_url, window.location.href).href)
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(container.textContent).toBe('2026-09-30')
+    expect(container.querySelector('input')).toBe(input)
+    expect(input.value).toBe('跨日失败时保留')
+    expect(document.documentElement.style.getPropertyValue('--daily-artwork')).toContain('blob:second')
+    expect(revoke).toHaveBeenCalledWith('blob:first')
+  })
 })
 describe('daily appearance lifecycle', () => {
   it('reveals artwork only after both metadata and the image are ready', async () => {
