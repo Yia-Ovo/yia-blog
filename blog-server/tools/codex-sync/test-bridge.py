@@ -1439,6 +1439,86 @@ class ArchiveCatalogCapabilityTests(unittest.TestCase):
             self.assert_only_current_catalog(obj, original)
 
 
+class TitleOnlySyncTests(unittest.TestCase):
+    def fixture(self, path, archived=False):
+        obj = SyncIsolationTests.fixture(self, path)
+        identity = 'fixture-title-only-thread'
+        thread = SyncIsolationTests.thread(self, path, identity)
+        thread['name'] = 'Old rollout name'
+        summary = {'id': identity, 'cwd': path, 'updatedAt': thread['updatedAt'], 'name': 'Current desktop title'}
+        obj.state['sync'] = {identity: thread['updatedAt']}
+        obj.state['history_checkpoints'] = {identity: thread['turns'][0]['id']}
+        obj.state['catalog_archived'] = {identity: archived}
+        obj.state['sync_titles'] = {identity: 'Old rollout name'}
+        def reply(method, params):
+            if method == 'thread/list': return {'data': [summary] if params['archived'] == archived else [], 'nextCursor': None}
+            if method == 'thread/read': return {'thread': {key: value for key, value in thread.items() if key != 'turns'}}
+            if method == 'thread/turns/list': return {'data': thread['turns'], 'nextCursor': None}
+            raise AssertionError('Title sync must only read history: ' + method)
+        obj.rpc = FakeRPC(reply)
+        return obj, thread, summary
+
+    def test_same_watermark_rename_syncs_current_name_once_and_preserves_messages(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj, thread, summary = self.fixture(path)
+            obj.sync(); obj.sync()
+            values = [data for method, data in obj.http.calls if method == 'sync']
+            self.assertEqual(len(values), 1)
+            self.assertEqual(values[0]['title'], summary['name'])
+            self.assertEqual(values[0]['updated_at'], bridge.exporter.utc_time(thread['updatedAt']))
+            self.assertEqual(values[0]['messages'], bridge.exporter.text_messages(thread))
+            self.assertEqual(obj.state['sync'], {thread['id']: thread['updatedAt']})
+            self.assertEqual(obj.state['sync_titles'], {thread['id']: summary['name']})
+            self.assertEqual(obj.state['jobs'], {})
+            self.assertEqual(sum(method == 'thread/read' for method, _ in obj.rpc.calls), 1)
+            self.assertEqual(json.loads(obj.state_path.read_text(encoding='utf-8'))['sync_titles'], obj.state['sync_titles'])
+
+    def test_legacy_cache_backfills_a_named_title_without_new_messages_once(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj, thread, summary = self.fixture(path)
+            del obj.state['sync_titles']
+            obj.sync(); obj.sync()
+            self.assertEqual(sum(method == 'sync' for method, _ in obj.http.calls), 1)
+            self.assertEqual(obj.state['sync_titles'], {thread['id']: summary['name']})
+            self.assertEqual(obj.state['history_checkpoints'], {thread['id']: thread['turns'][0]['id']})
+
+    def test_failed_upload_keeps_title_cache_and_retries_same_watermark(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj, thread, summary = self.fixture(path); obj.save()
+            before = obj.state_path.read_bytes()
+            def fail(method, data):
+                if method == 'sync': raise bridge.BridgeError('fixture title upload failed')
+            obj.http = FakeHTTP(fail)
+            with self.assertRaises(bridge.BridgeError): obj.sync((thread['id'],))
+            self.assertEqual(obj.state_path.read_bytes(), before)
+            self.assertEqual(obj.state['sync_titles'][thread['id']], 'Old rollout name')
+            obj.http = FakeHTTP(); obj.sync()
+            self.assertEqual(sum(method == 'sync' for method, _ in obj.http.calls), 1)
+            self.assertEqual(obj.state['sync_titles'][thread['id']], summary['name'])
+
+    def test_archived_rename_stays_archived_and_does_not_execute(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj, thread, summary = self.fixture(path, archived=True)
+            obj.sync()
+            value = next(data for method, data in obj.http.calls if method == 'sync')
+            self.assertTrue(value['archived'])
+            self.assertEqual(value['title'], summary['name'])
+            self.assertEqual(obj.state['catalog_archived'], {thread['id']: True})
+            self.assertFalse(any(method in ('thread/resume', 'turn/start') for method, _ in obj.rpc.calls))
+
+    def test_title_checkpoint_contains_only_redacted_title(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj, thread, summary = self.fixture(path)
+            secret = 'fixture-title-secret-1234567890'
+            obj.secrets = {secret}; summary['name'] = 'Current ' + secret
+            obj.sync(); obj.sync()
+            self.assertNotIn(secret, obj.state_path.read_text(encoding='utf-8'))
+            value = next(data for method, data in obj.http.calls if method == 'sync')
+            self.assertNotIn(secret, value['title'])
+            self.assertEqual(obj.state['sync_titles'][thread['id']], value['title'])
+            self.assertEqual(sum(method == 'sync' for method, _ in obj.http.calls), 1)
+
+
 class ExportClientRequestTests(unittest.TestCase):
     def export(self, items):
         return bridge.exporter.text_messages({'updatedAt': 1800, 'turns': [{'items': items}]})

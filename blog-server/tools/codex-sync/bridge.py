@@ -556,12 +556,12 @@ def allowed_thread(thread, roots):
     return path
 
 
-def snapshot(thread, roots, secrets):
+def snapshot(thread, roots, secrets, summary=None):
     path = allowed_thread(thread, roots)
     messages = exporter.text_messages(thread, secrets)
     if not messages:
         return None
-    value = {'id': thread['id'], 'title': exporter.redact((thread.get('name') or thread.get('preview') or 'Codex conversation')[:200], secrets), 'workspace': roots[path], 'updated_at': exporter.utc_time(thread['updatedAt']), 'messages': messages}
+    value = {'id': thread['id'], 'title': exporter.thread_title(thread, secrets, summary), 'workspace': roots[path], 'updated_at': exporter.utc_time(thread['updatedAt']), 'messages': messages}
     if len(json.dumps(value, ensure_ascii=False).encode()) > exporter.MAX_FILE or len(messages) > 20000:
         raise BridgeError('Conversation exceeds the export budget')
     return value
@@ -720,6 +720,9 @@ class Bridge:
                     checkpoints = self.state.get('history_checkpoints', {})
                     catalog = self.state.get('catalog_archived', {})
                     archive_changed = not isinstance(catalog, dict) or catalog.get(identity) is not archived
+                    titles = self.state.get('sync_titles', {})
+                    named = isinstance(item.get('name'), str) and bool(item['name'].strip())
+                    title_changed = named and (not isinstance(titles, dict) or titles.get(identity) != exporter.thread_title(item, self.secrets))
                     if archive_changed and getattr(self, 'archive_catalog_supported', False):
                         observed_at = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
                         self.http.post('catalog', {'observed_at': observed_at, 'entries': [{'id': identity, 'archived': archived}]}, deadline=deadline)
@@ -728,12 +731,13 @@ class Bridge:
                         self.state['catalog_archived'][identity] = archived
                         self.save()
                         archive_changed = False
-                    if not selected and not archive_changed and self.state['sync'].get(identity) == item['updatedAt'] and isinstance(checkpoints, dict) and checkpoints.get(identity):
+                    # 改名不一定推进消息水位；旧缓存首次补齐标题，成功上传后才记录。
+                    if not selected and not archive_changed and not title_changed and self.state['sync'].get(identity) == item['updatedAt'] and isinstance(checkpoints, dict) and checkpoints.get(identity):
                         continue
                     try:
                         thread = hydrate(self.rpc, identity, deadline=deadline)
                         anchor = self.check_history(identity, thread)
-                        value = snapshot(thread, self.roots, self.secrets)
+                        value = snapshot(thread, self.roots, self.secrets, item)
                     except (DeviceAuthError, DeadlineExpired):
                         raise
                     except RPCDisconnected:
@@ -755,6 +759,9 @@ class Bridge:
                         self.http.post('heartbeat', {'supports_attachments': True}, deadline=deadline)
                         self.http.post('sync', value, deadline=deadline)
                         self.state['sync'][identity] = thread['updatedAt']
+                        if not isinstance(self.state.get('sync_titles'), dict):
+                            self.state['sync_titles'] = {}
+                        self.state['sync_titles'][identity] = value['title']
                         if not isinstance(self.state.get('catalog_archived'), dict):
                             self.state['catalog_archived'] = {}
                         self.state['catalog_archived'][identity] = archived

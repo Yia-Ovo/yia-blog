@@ -28,6 +28,15 @@ def redact(text, secrets=()):
     return SECRET.sub('[凭据已隐藏]', text)
 
 
+def thread_title(thread, secrets=(), summary=None):
+    """目录当前名称优先于正文快照的旧名称；输出标题仍截断并脱敏。"""
+    summary = summary or {}
+    for value in (summary.get('name'), thread.get('name'), summary.get('preview'), thread.get('preview')):
+        if isinstance(value, str) and value.strip():
+            return redact(value.strip(), secrets)[:200]
+    return 'Codex conversation'
+
+
 def local_secrets(home):
     """Only compare credential values in memory. Never export auth/config files."""
     found = set()
@@ -210,7 +219,7 @@ def export(server, roots, secrets, limit=200, selected=()):
                 messages = text_messages(thread, secrets)
                 if not messages:
                     continue
-                value = {'id': identity, 'title': redact((thread.get('name') or summary.get('name') or summary.get('preview') or 'Codex conversation')[:200], secrets), 'workspace': roots[cwd], 'updated_at': utc_time(thread['updatedAt']), 'messages': messages}
+                value = {'id': identity, 'title': thread_title(thread, secrets, summary), 'workspace': roots[cwd], 'updated_at': utc_time(thread['updatedAt']), 'messages': messages}
                 if len(messages) > 20000 or len(json.dumps(value, ensure_ascii=False).encode('utf-8')) > MAX_FILE-16384:
                     skipped += 1
                     continue
