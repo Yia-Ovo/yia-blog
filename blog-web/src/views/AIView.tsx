@@ -59,6 +59,7 @@ function AIWorkspace() {
   const [imagePreview, setImagePreview] = useState<AIAttachment | null>(null)
   const [contextMode, setContextMode] = useState<AIContextMode>('general')
   const [modelKey, setModelKey] = useState<AIModelKey>('default')
+  const modelChoice = useRef<{ revision: number; pending: AIModelKey | null }>({ revision: 0, pending: null })
   const [sharedMode, setSharedMode] = useState(false)
   const [sharedRecord, setSharedRecord] = useState<AISharedView | null>(null)
   const sharedRecordRef = useRef<AISharedView | null>(null)
@@ -79,6 +80,7 @@ function AIWorkspace() {
   const [originImportID, setOriginImportID] = useState('')
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState('')
+  const [importDirectoryError, setImportDirectoryError] = useState('')
   const [bridge, setBridge] = useState<AIBridge | null>(null)
   const [bridgeReadFailed, setBridgeReadFailed] = useState(false)
   const [localContinuation, setLocalContinuation] = useState(false)
@@ -111,6 +113,7 @@ function AIWorkspace() {
   const importUnavailableHint = '这段聊天已归档或尚未完成同步。草稿已保留，请选择其他聊天或新建对话。'
   const originalMode = localContinuation && Boolean(localThreadID)
   const activeHistoryID = originalMode ? localThreadID : importSelected
+  function clearModelChoice() { modelChoice.current = { revision: modelChoice.current.revision + 1, pending: null } }
   useEffect(() => {
     imageDialog.current?.close()
     setImagePreview(null)
@@ -178,16 +181,16 @@ function AIWorkspace() {
     try {
       const value = await aiApi.imports(signal)
       // 初次读取与定时刷新可能重叠，旧目录不能恢复刚隐藏的聊天。
-      if (!signal?.aborted && alive.current && revision === importsRevision.current) { setImports(value); setImportsLoaded(true) }
+      if (!signal?.aborted && alive.current && revision === importsRevision.current) { setImports(value); setImportsLoaded(true); setImportDirectoryError('') }
     } catch (cause) {
-      if (!signal?.aborted && alive.current && revision === importsRevision.current) throw cause
+      if (!signal?.aborted && alive.current && revision === importsRevision.current) setImportDirectoryError(errorMessage(cause))
     }
   }, [])
 
   useEffect(() => {
-    if (!overview?.private_knowledge_enabled) { setImports([]); setImportsLoaded(false); setImportSelected(''); setImportHistory(null); return }
+    if (!overview?.private_knowledge_enabled) { setImports([]); setImportsLoaded(false); setImportDirectoryError(''); setImportSelected(''); setImportHistory(null); return }
     const abort = new AbortController()
-    void refreshImports(abort.signal).catch(cause => { if (!abort.signal.aborted) setImportError(errorMessage(cause)) })
+    void refreshImports(abort.signal)
     return () => abort.abort()
   }, [overview?.private_knowledge_enabled, refreshImports])
 
@@ -207,9 +210,7 @@ function AIWorkspace() {
         }, () => {
           if (!abort.signal.aborted) { setBridge(current => current ? { ...current, online: false } : null); setBridgeReadFailed(true) }
         }),
-        refreshImports(abort.signal).catch(cause => {
-          if (!abort.signal.aborted) setImportError(errorMessage(cause))
-        }),
+        refreshImports(abort.signal),
       ])
       if (!abort.signal.aborted) timer = setTimeout(() => { void poll() }, 5000)
     }
@@ -242,7 +243,7 @@ function AIWorkspace() {
     if (before && importUnavailable) return
     const resumeUnavailable = !before && importUnavailable && id === localThreadID
     if (before) olderLoading.current = true
-    if (!before) { setSharedMode(false); if (!resumeUnavailable) { setAttachments([]); setBridgeAttachments([]); bridgeRequest.current = null }; setUnavailableImportID(''); setLocalContinuation(true); setOriginImportID(''); setError('') }
+    if (!before) { clearModelChoice(); setSharedMode(false); if (!resumeUnavailable) { setAttachments([]); setBridgeAttachments([]); bridgeRequest.current = null }; setUnavailableImportID(''); setLocalContinuation(true); setOriginImportID(''); setError('') }
     importRequest.current?.abort()
     const abort = new AbortController(); importRequest.current = abort
     setImportBusy(true); setImportError('')
@@ -279,9 +280,12 @@ function AIWorkspace() {
     const abort = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined
     async function poll() {
       try {
+        const modelRevision = modelChoice.current.revision
         const value = await aiApi.conversation(selected, abort.signal)
         if (abort.signal.aborted) return
-        setConversation(value); setModelKey(value.model_key || 'default'); setError('')
+        setConversation(value)
+        if (modelRevision === modelChoice.current.revision && modelChoice.current.pending === null && !request.current) setModelKey(value.model_key || 'default')
+        setError('')
         if (value.messages?.some(message => message.status === 'pending')) timer = setTimeout(() => { void poll() }, 2000)
         else {
           const latest = await aiApi.overview(abort.signal)
@@ -427,8 +431,9 @@ function AIWorkspace() {
     // 恢复同一网页副本时保留丢失回执的请求与附件，其他目标仍使用新请求。
     if (!resumeUnavailableCopy) { setAttachments([]); request.current = null }
     setUnavailableImportID(''); setBridgeAttachments([]); followLatest.current = true
-    const mode = item?.context_mode || contextMode
-    if (item) setModelKey(item.model_key || 'default')
+    const mode = item?.context_mode || 'general'
+    clearModelChoice()
+    if (item) setModelKey(resumeUnavailableCopy ? request.current!.modelKey : item.model_key || 'default')
     setImportSelected(''); setImportHistory(null); setOriginImportID(item?.origin_import_id || '')
     setLocalContinuation(Boolean(item?.origin_import_id)); setContextMode(mode); setSelected(id); setConversation(null)
     setSharedMode(item?.shared_record_id === SHARED_RECORD_ID && !item.origin_import_id)
@@ -445,17 +450,18 @@ function AIWorkspace() {
     if (!preserveRequest) request.current = null
     importRequest.current?.abort(); setUnavailableImportID(''); setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
     setSelected(bound?.id || ''); setConversation(current => bound && current?.id === bound.id ? current : null)
-    if (bound) setModelKey(bound.model_key || 'default')
+    clearModelChoice()
+    if (bound) setModelKey(preserveRequest ? request.current!.modelKey : bound.model_key || 'default')
     setContextMode('project'); setSharedMode(true); setSharedError(''); setError(''); setImportError(''); bridgeRequest.current = null
     followLatest.current = true; historyDialog.current?.close(); questionField.current?.focus({ preventScroll: true })
   }
 
   function changeModel(key: AIModelKey) {
     if (importUnavailable || originalMode || sending || waiting || importBusy || attachmentLock.current || key === modelKey) return
-    // 模型与会话固定绑定；切换后保留输入、附件和当前资料模式，开始新的网页对话。
-    setSelected(''); setConversation(null); request.current = null; setModelKey(key)
-    setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
-    bridgeRequest.current = null; setError(''); setImportError(''); followLatest.current = true
+    if (request.current) { setError(t('上次发送结果尚未确认，请先重试或核对后再切换模型。')); return }
+    // 只选择后续消息模型；迟到详情不能覆盖尚未发送的选择。
+    modelChoice.current = { revision: modelChoice.current.revision + 1, pending: key }
+    setModelKey(key); setError('')
   }
 
   function startInterview() {
@@ -484,6 +490,7 @@ function AIWorkspace() {
 
   function changeContext(mode: AIContextMode) {
     if (importUnavailable || sending || waiting || importBusy || attachmentLock.current) return
+    clearModelChoice()
     setAttachments([])
     setBridgeAttachments([])
     // 每段对话使用固定模式，切换后开始新对话，不继承私人历史。
@@ -553,6 +560,7 @@ function AIWorkspace() {
     try {
       const value = await aiApi.send(id, request.current.id, content, abort.signal, mode, importID || undefined, attachments.length ? attachments : undefined, modelKey, sharedRecordID || undefined)
       if (!alive.current || abort.signal.aborted) return
+      clearModelChoice()
       followLatest.current = true; setInput(''); setAttachments([]); setImportSelected(''); setImportHistory(null); setOriginImportID(importID); setContextMode(mode); setConversation(value); setSelected(id); request.current = null
       const latest = await aiApi.overview(abort.signal)
       if (alive.current) setOverview(latest)
@@ -604,7 +612,7 @@ function AIWorkspace() {
   const activeModel = modelOptions.find(option => option.id === modelKey)
   const modelAvailable = Boolean(activeModel)
   const modelLabel = activeModel?.name || t('当前模型未启用')
-  const modelPicker = !originalMode && (modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={modelKey} options={modelOptions} label={t('选择模型')} title={t('切换模型会新建对话，保留项目记忆。')} unavailableLabel={t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy} onChange={changeModel} />
+  const modelPicker = !originalMode && (modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={modelKey} options={modelOptions} label={t('选择模型')} title={t('切换模型用于后续消息，保留当前对话和资料。')} unavailableLabel={t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy} onChange={changeModel} />
   const availableConversations = overview?.conversations.filter(item => (!item.origin_import_id || importsLoaded && imports.some(value => value.id === item.origin_import_id)) && !(sharedAvailable && item.shared_record_id === SHARED_RECORD_ID && !item.origin_import_id)) || []
   const prompts = privateKnowledge ? [
     { icon: 'book', title: '练习面试', question: '按照资料里的学习进度，继续问我一道面试题。' },
@@ -629,7 +637,7 @@ function AIWorkspace() {
       {manualSync && <button type="button" className="ai-tool-button" disabled={importBusy} onClick={() => importFile.current?.click()}><UiIcon name="folder" size={14} />{t(importBusy ? '正在同步…' : '同步本地历史')}</button>}
       <AIHistoryList label={t('本地 Codex 历史')}>{imports.map(item => <button type="button" key={item.id} disabled={sending || importBusy} aria-current={importSelected === item.id ? 'true' : undefined} onClick={() => { void readImport(item.id) }}><UiIcon name="comment" size={15} /><span><strong>{item.title}</strong><small>{new Date(item.updated_at).toLocaleDateString()}</small></span></button>)}</AIHistoryList>
       <p className="small-help">{t('仅超管可同步和读取；只包含 yia-blog / yia-project。')}</p>
-      {importError && <p className="form-error" role="alert">{importError}</p>}
+      {(importError || importDirectoryError) && <p className="form-error" role="alert">{importError || importDirectoryError}</p>}
     </div>}
     <div className="ai-rail-footer"><span><i className="ai-status-dot" />{originalMode ? t('Codex 原聊天') : privateKnowledge ? t('已关联 {count} 份资料', { count: overview.knowledge_documents }) : t('通用聊天 · 未关联站主私有资料')}</span><small>{t(originalMode ? '电脑在线时接续原聊天，离线时由服务器回复。' : '对话自动保存，可以跨设备继续。')}</small></div>
   </>

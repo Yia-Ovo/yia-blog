@@ -29,6 +29,7 @@ type AIConversationModel struct {
 type AIMessageModel struct {
 	ID          string              `json:"id"`
 	RequestID   string              `json:"request_id"`
+	ModelKey    string              `json:"model_key,omitempty"`
 	Role        string              `json:"role"`
 	Content     string              `json:"content"`
 	Status      string              `json:"status"`

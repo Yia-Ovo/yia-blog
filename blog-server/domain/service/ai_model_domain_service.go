@@ -17,6 +17,22 @@ func (s *AIDomainService) PrepareModelContextTurn(state *do.AIState, access do.A
 	if existing != nil && existing.ModelKey != "" {
 		current = existing.ModelKey
 	}
+	if existing != nil && requestID != "" {
+		for _, message := range existing.Messages {
+			if message.RequestID != requestID || message.Role != consts.AIRoleUser {
+				continue
+			}
+			bound := message.ModelKey
+			if bound == "" {
+				bound = current
+			}
+			if key != "" && key != bound {
+				return nil, false, common.ParamErr.WithMsg("重复请求内容不一致。")
+			}
+			key = bound
+			break
+		}
+	}
 	if key == "" {
 		key = current
 	}
@@ -30,23 +46,24 @@ func (s *AIDomainService) PrepareModelContextTurn(state *do.AIState, access do.A
 	if !allowed {
 		return nil, false, common.ParamErr.WithMsg("该模型尚未配置或不可用。")
 	}
-	// 尚未生成过网页任务的导入或共享会话可在第一问绑定模型；旧网页记录仍归默认模型。
-	seedOnly := existing != nil && (existing.OriginImportID != "" || existing.SharedRecordID != "") && existing.ModelKey == ""
-	if seedOnly {
-		for _, message := range existing.Messages {
-			if message.RequestID != "" {
-				seedOnly = false
-				break
-			}
-		}
-	}
-	if existing != nil && current != key && !seedOnly {
-		return nil, false, common.ParamErr.WithMsg("切换模型时请新建对话。")
-	}
 	conversation, created, err := s.PrepareContextTurn(state, access, conversationID, requestID, content, now, mode, files)
 	if err != nil {
 		return nil, false, err
 	}
-	conversation.ModelKey = key
+	// 先固定旧单模型记录的网页请求，再更新后续默认；原生种子消息不猜模型。
+	for i := range conversation.Messages {
+		message := &conversation.Messages[i]
+		if message.RequestID == "" {
+			continue
+		}
+		if created && message.RequestID == requestID {
+			message.ModelKey = key
+		} else if message.ModelKey == "" {
+			message.ModelKey = current
+		}
+	}
+	if created {
+		conversation.ModelKey = key
+	}
 	return conversation, created, nil
 }

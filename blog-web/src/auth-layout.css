@@ -1,4 +1,4 @@
-/* 登录、注册和账号接续共用固定外壳；内容超出时只滚动正文并显示顶部阅读进度。 */
+/* 登录、注册、账号接续与个人资料共用固定外壳；内容超出时只滚动正文。 */
 html:has(.studio-shell[data-workspace="auth"]),
 body:has(.studio-shell[data-workspace="auth"]) { overflow: hidden; overscroll-behavior: none; }
 .studio-shell[data-workspace="auth"] { height: var(--auth-viewport-height, 100dvh); min-height: 0; overflow: hidden; }
@@ -7,6 +7,7 @@ body:has(.studio-shell[data-workspace="auth"]) { overflow: hidden; overscroll-be
 .studio-shell[data-workspace="auth"] main { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .studio-shell[data-workspace="auth"] .page-transition { min-height: 100%; display: flex; flex-direction: column; padding-block: 24px; }
 .studio-shell[data-workspace="auth"] .auth-page { flex: 1; margin-block: 0; min-height: min-content; max-height: 640px; }
+.studio-shell[data-workspace="auth"] .profile-page { margin-block: 0; }
 .studio-shell[data-workspace="auth"] .auth-story { display: flex; flex-direction: column; padding: 32px; }
 .studio-shell[data-workspace="auth"] .auth-story h1 { margin-block: 22px 14px; }
 .studio-shell[data-workspace="auth"] .auth-illustration { flex: 1; min-height: 110px; }
@@ -31,6 +32,7 @@ body:has(.studio-shell[data-workspace="auth"]) { overflow: hidden; overscroll-be
   .studio-shell[data-workspace="auth"] .studio-workspace { flex: 1; min-height: 0; height: auto; }
   .studio-shell[data-workspace="auth"] .site-sidebar { flex-shrink: 0; }
   .studio-shell[data-workspace="auth"] .header-inner { height: 54px; min-height: 0; padding-block: 0; }
+  .studio-shell[data-workspace="auth"]:has(.profile-page) .header-inner { height: auto; min-height: 54px; padding-block: 8px; }
   .studio-shell[data-workspace="auth"] .page-transition { padding-block: 16px; }
   .studio-shell[data-workspace="auth"] .auth-page { flex: 1; }
   .studio-shell[data-workspace="auth"] .auth-form-panel { padding: 26px 24px; }

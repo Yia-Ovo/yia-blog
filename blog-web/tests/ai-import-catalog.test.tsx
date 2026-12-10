@@ -66,6 +66,53 @@ it('shows the complete six-chat active directory without truncating it', async (
   expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })
 
+it('clears a recovered directory error without selecting a local chat and preserves the draft', async () => {
+  let failed = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/imports') && failed ? reply(null, 500) : basic(url)))
+  await open(); await draft('刷新时保留这段输入')
+  expect(container.querySelector('.ai-sidebar .form-error')?.textContent).toContain('服务暂时不可用')
+  failed = false; await tick()
+  expect(container.querySelector('.ai-sidebar .form-error')).toBeNull()
+  expect(localButtons()).toHaveLength(6)
+  expect(input().value).toBe('刷新时保留这段输入')
+})
+
+it('keeps a detail error visible when the independent directory refresh succeeds', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/import?') ? reply(null, 500) : basic(url)))
+  await open(); await choose(); await tick()
+  expect(localButtons()).toHaveLength(6)
+  expect(container.querySelector('.ai-chat .form-error')?.textContent).toContain('服务暂时不可用')
+})
+
+it('ignores an older failed directory request after the newer directory succeeds', async () => {
+  let rejectOld!: (cause: Error) => void
+  let reads = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/imports') && ++reads === 1) return new Promise<Response>((_, reject) => { rejectOld = reject })
+    return basic(url)
+  }))
+  await open()
+  expect(localButtons()).toHaveLength(6)
+  await act(async () => rejectOld(new Error('迟到的旧目录失败')))
+  expect(container.querySelector('.ai-sidebar .form-error')).toBeNull()
+  expect(localButtons()).toHaveLength(6)
+})
+
+it('starts a general conversation after viewing an original project chat', async () => {
+  let body: Record<string, unknown> | undefined
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/send')) { body = JSON.parse(options.body as string); return reply({ id: body!.conversation_id, title: '普通问题', context_mode: 'general', messages: [] }) }
+    if (url.includes('/conversation')) return reply({ id: body?.conversation_id, title: '普通问题', context_mode: 'general', messages: [] })
+    return basic(url)
+  }))
+  await open(); await choose()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar .ai-new-thread')!.click())
+  await draft('这是普通问题'); await submit()
+  expect(body).toMatchObject({ context_mode: 'general', content: '这是普通问题' })
+  expect(body).not.toHaveProperty('import_id')
+  expect(body).not.toHaveProperty('shared_record_id')
+})
+
 it('locks an archived target, keeps its file and lost receipt, and resumes only after explicit selection', async () => {
   let archived = false, detailReads = 0
   const requests: Record<string, unknown>[] = []

@@ -46,6 +46,89 @@ async function change(selector: string, text: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, text); element.dispatchEvent(new Event('input', { bubbles: true })) })
 }
 
+function existingModelChat(failFirst = false, shared = false) {
+  const saved = { ...completed, context_mode: shared ? 'project' : 'general', model_key: 'default', ...(shared ? { shared_record_id: 'shared-go-interview' } : {}) }
+  const bodies: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/overview')) return reply({ model: 'gpt-test', models: [{ id: 'default', name: 'Sol', model: 'gpt-test' }, { id: 'gemini', name: 'CC', model: 'gemini-test' }], daily_limit: 50, used: 0, private_knowledge_enabled: true, knowledge_documents: 12, memory: '', conversations: [{ ...saved, messages: undefined }] })
+    if (url.includes('/imports')) return reply([])
+    if (url.includes('/shared')) return reply({ revision: 1, context: '', context_hash: '', total: 0, next_before: 0, messages: [] })
+    if (url.includes('/conversation')) return reply(saved)
+    if (url.includes('/send')) {
+      const body = JSON.parse(options.body as string); bodies.push(body)
+      if (failFirst && bodies.length === 1) throw new TypeError('lost send receipt')
+      saved.model_key = body.model_key
+      return reply(saved)
+    }
+    return reply(null)
+  }))
+  return { saved, bodies }
+}
+
+it('changes the next model in the same chat without clearing history, input or attachments', async () => {
+  const { saved, bodies } = existingModelChat()
+  const attachment = { name: 'notes.txt', media_type: 'text/plain' as const, data: '保留附件' }
+  vi.spyOn(attachmentTools, 'prepareAttachment').mockResolvedValue(attachment)
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() })
+  await change('#ai-question', '继续当前会话')
+  const upload = container.querySelector<HTMLInputElement>('input[aria-label="选择附件"]')!
+  await act(async () => { Object.defineProperty(upload, 'files', { configurable: true, value: [new File(['note'], 'notes.txt', { type: 'text/plain' })] }); upload.dispatchEvent(new Event('change', { bubbles: true })) })
+  const textarea = container.querySelector('#ai-question')
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
+  expect(container.querySelector('#ai-question')).toBe(textarea)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('继续当前会话')
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+  expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain('notes.txt')
+  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe(saved.title)
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(bodies[0]).toMatchObject({ conversation_id: saved.id, model_key: 'gemini', context_mode: 'general', content: '继续当前会话', attachments: [attachment] })
+})
+
+it('keeps an unconfirmed send bound to its original model and request when switching is attempted', async () => {
+  const { saved, bodies } = existingModelChat(true)
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() })
+  await change('#ai-question', '这条回执丢失的消息')
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.getAttribute('data-model-key')).toBe('default')
+  expect(container.textContent).toContain('上次发送结果尚未确认')
+  expect(bodies).toHaveLength(1)
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toEqual(bodies[0])
+})
+
+it('preserves the shared conversation binding when selecting a new model', async () => {
+  const { saved, bodies } = existingModelChat(false, true)
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.trim() === '模拟面试')!.click() })
+  await change('#ai-question', '用新模型继续三端面试')
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
+  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('模拟面试')
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(bodies[0]).toMatchObject({ conversation_id: saved.id, model_key: 'gemini', context_mode: 'project', shared_record_id: 'shared-go-interview' })
+})
+
+it('does not replace an unsent model choice with a late conversation response', async () => {
+  const { saved } = existingModelChat()
+  const original = vi.mocked(fetch).getMockImplementation()!
+  let resolveOld!: (response: Response) => void
+  vi.mocked(fetch).mockImplementation(async (url, options) => String(url).includes('/conversation') ? new Promise<Response>(resolve => { resolveOld = resolve }) : original(url, options))
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() })
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
+  await act(async () => resolveOld(reply(saved)))
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.getAttribute('data-model-key')).toBe('gemini')
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+})
+
 it('updates chat progress when scrolling and when expanded content changes height', async () => {
   let resized: (() => void) | undefined
   const observe = vi.fn()

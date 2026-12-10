@@ -99,7 +99,7 @@ export default function App() {
   const activeIdentity: Identity | null = adminArea ? (sessions.admin ? 'admin' : null) : sessions.user ? 'user' : sessions.admin ? 'admin' : null
   const aiRoute = location.pathname === '/admin/ai' || location.pathname === '/admin/ai/'
   const aiWorkspace = Boolean(sessions.admin && aiRoute)
-  const authWorkspace = ['/login', '/register', '/admin/login'].includes(location.pathname.replace(/\/+$/, ''))
+  const authWorkspace = ['/login', '/register', '/admin/login', '/me/profile', '/admin/profile'].includes(location.pathname.replace(/\/+$/, ''))
   useAuthViewport(authWorkspace)
   const mobileViewport = useMediaQuery('(max-width: 760px)')
   const mobileAI = aiWorkspace && mobileViewport

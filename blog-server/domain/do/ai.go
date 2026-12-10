@@ -29,7 +29,7 @@ type AIState struct {
 
 type AIConversation struct {
 	SharedRecordID string // 已保存共享会话的绑定，升级时不得丢失。
-	ModelKey       string // 服务端配置的模型键；旧记录为空时沿用默认模型，每段对话固定。
+	ModelKey       string // 后续新请求默认使用的模型键；空值兼容旧记录的默认模型。
 	OriginImportID string
 	ContextMode    string
 	ID             string
@@ -45,6 +45,7 @@ type AIModelOption struct{ ID, Name, Model string }
 type AIMessage struct {
 	ID          string
 	RequestID   string
+	ModelKey    string // 本轮请求接受时绑定的模型；原生导入消息留空。
 	Role        string
 	Content     string
 	Status      string

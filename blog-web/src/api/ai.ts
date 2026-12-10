@@ -2,7 +2,7 @@ import { request } from './http'
 
 export interface AISource { path: string; line: number; updated_at: string; excerpt: string }
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
-export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[]; shared_source?: 'codex' | 'claude' | 'web' }
+export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; model_key?: AIModelKey; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[]; shared_source?: 'codex' | 'claude' | 'web' }
 export type AIContextMode = 'general' | 'project'
 export type AIModelKey = 'default' | 'gemini'
 export interface AIModelOption { id: AIModelKey; name: string; model: string }
