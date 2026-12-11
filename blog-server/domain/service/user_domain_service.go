@@ -166,6 +166,27 @@ func (u *UserDomainService) FindUserByID(ctx context.Context, userId uint64) (*d
 	return convert.UserModelToDO(userModel), nil
 }
 
+// FindUsersByIDs 批量取得用户领域对象，缺失用户不占位，结果不依赖仓储返回顺序。
+func (u *UserDomainService) FindUsersByIDs(ctx context.Context, userIDs []uint64) (map[uint64]*do.UserDO, error) {
+	users := make(map[uint64]*do.UserDO, len(userIDs))
+	if len(userIDs) == 0 {
+		return users, nil
+	}
+	models, err := u.userMysqlRepo.FindUsersByIDs(ctx, userIDs)
+	if err != nil {
+		logger.Warn("[DOMAIN] 批量查询用户失败", zap.Error(err))
+		return nil, common.UserQueryErr
+	}
+	for _, model := range models {
+		if model == nil || model.ID == 0 {
+			continue
+		}
+		user := convert.UserModelToDO(model)
+		users[user.ID] = user
+	}
+	return users, nil
+}
+
 var userEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 
 // UpdateUserInfo 校验本人资料的部分更新，保留未提交字段与显式零值的区别。

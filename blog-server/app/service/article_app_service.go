@@ -142,7 +142,7 @@ func (s *ArticleAppService) ListArticleByPage(ctx context.Context, req *dto.Arti
 	articleDOList, total := page.Items, page.Total
 
 	// 组装返回
-	authorMemo := make(map[authorRef]*dto.AuthorInfo) // 同页去重，避免同一作者多篇文章重复查询
+	authors := s.resolvePageAuthors(ctx, articleDOList)
 	respList := make([]map[string]interface{}, 0, len(articleDOList))
 	for _, articleDO := range articleDOList {
 		respList = append(respList, map[string]interface{}{
@@ -160,7 +160,7 @@ func (s *ArticleAppService) ListArticleByPage(ctx context.Context, req *dto.Arti
 			"publish_at":  articleDO.PublishAt,
 			"created_at":  articleDO.CreateAt,
 			"updated_at":  articleDO.UpdateAt,
-			"author":      s.resolveAuthorMemo(ctx, articleDO.UserID, articleDO.AdminID, authorMemo),
+			"author":      authors[authorRef{userID: articleDO.UserID, adminID: articleDO.AdminID}],
 		})
 	}
 
@@ -351,13 +351,58 @@ func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID u
 	}
 }
 
-// resolveAuthorMemo 带 memo 的作者关联：同一页内相同作者只查询一次
-func (s *ArticleAppService) resolveAuthorMemo(ctx context.Context, userID, adminID uint64, memo map[authorRef]*dto.AuthorInfo) *dto.AuthorInfo {
-	ref := authorRef{userID: userID, adminID: adminID}
-	if author, ok := memo[ref]; ok {
-		return author
+// resolvePageAuthors 每类作者只批量读取一次；资料不进入分页缓存，缺失或查询失败保持 null。
+func (s *ArticleAppService) resolvePageAuthors(ctx context.Context, articles []articleListItem) map[authorRef]*dto.AuthorInfo {
+	users, admins := make(map[uint64]struct{}), make(map[uint64]struct{})
+	userIDs, adminIDs := make([]uint64, 0), make([]uint64, 0)
+	for _, article := range articles {
+		// 保持既有用户作者优先规则，双引用的历史行不会回退为管理员作者。
+		if article.UserID != 0 {
+			if _, exists := users[article.UserID]; !exists {
+				users[article.UserID] = struct{}{}
+				userIDs = append(userIDs, article.UserID)
+			}
+		} else if article.AdminID != 0 {
+			if _, exists := admins[article.AdminID]; !exists {
+				admins[article.AdminID] = struct{}{}
+				adminIDs = append(adminIDs, article.AdminID)
+			}
+		}
 	}
-	author := s.resolveAuthor(ctx, userID, adminID)
-	memo[ref] = author
-	return author
+	var userProfiles map[uint64]*do.UserDO
+	var adminProfiles map[uint64]*do.AdminDO
+	if len(userIDs) > 0 {
+		profiles, err := s.userDomainService.FindUsersByIDs(ctx, userIDs)
+		if err != nil {
+			logger.Warn("[APP] 批量加载文章用户作者失败", zap.Error(err))
+		} else {
+			userProfiles = profiles
+		}
+	}
+	if len(adminIDs) > 0 {
+		profiles, err := s.adminDomainService.FindAdminsByIDs(ctx, adminIDs)
+		if err != nil {
+			logger.Warn("[APP] 批量加载文章管理员作者失败", zap.Error(err))
+		} else {
+			adminProfiles = profiles
+		}
+	}
+	authors := make(map[authorRef]*dto.AuthorInfo, len(articles))
+	for _, article := range articles {
+		ref := authorRef{userID: article.UserID, adminID: article.AdminID}
+		if _, exists := authors[ref]; exists {
+			continue
+		}
+		var author *dto.AuthorInfo
+		if article.UserID != 0 {
+			if user := userProfiles[article.UserID]; user != nil {
+				author = &dto.AuthorInfo{Type: consts.AuthorTypeUser, Name: user.NickName, Avatar: user.Avatar, Signature: user.Signature}
+			}
+		} else if admin := adminProfiles[article.AdminID]; admin != nil {
+			// Remark 是内部备注，仅投影现有公开作者字段。
+			author = &dto.AuthorInfo{Type: consts.AuthorTypeAdmin, Name: admin.AdminName, Avatar: admin.Avatar}
+		}
+		authors[ref] = author
+	}
+	return authors
 }

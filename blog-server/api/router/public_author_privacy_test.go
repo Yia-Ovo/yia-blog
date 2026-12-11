@@ -20,20 +20,44 @@ import (
 
 type publicAuthorAdminRepo struct {
 	repo.AdminMysqlRepo
-	admin *model.AdminModel
+	admin                   *model.AdminModel
+	batchReads, singleReads int
 }
 
 func (r *publicAuthorAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+	r.singleReads++
 	return r.admin, nil
+}
+
+func (r *publicAuthorAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*model.AdminModel, error) {
+	r.batchReads++
+	for _, id := range ids {
+		if r.admin != nil && r.admin.ID == id {
+			return []*model.AdminModel{r.admin}, nil
+		}
+	}
+	return nil, nil
 }
 
 type publicAuthorUserRepo struct {
 	repo.UserMysqlRepo
-	user *model.UserModel
+	user                    *model.UserModel
+	batchReads, singleReads int
 }
 
 func (r *publicAuthorUserRepo) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+	r.singleReads++
 	return r.user, nil
+}
+
+func (r *publicAuthorUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model.UserModel, error) {
+	r.batchReads++
+	for _, id := range ids {
+		if r.user != nil && r.user.ID == id {
+			return []*model.UserModel{r.user}, nil
+		}
+	}
+	return nil, nil
 }
 
 // TestPublicAuthorPrivacy 通过匿名 HTTP 同时验证公开详情与列表的输出边界。
@@ -105,5 +129,8 @@ func TestPublicAuthorPrivacy(t *testing.T) {
 	}
 	if adminRepo.admin.Remark != internalRemark {
 		t.Fatal("读取公开作者不应修改后台备注")
+	}
+	if adminRepo.singleReads != 1 || userRepo.singleReads != 1 || adminRepo.batchReads != 1 || userRepo.batchReads != 1 {
+		t.Fatalf("详情应单查、列表每类应批量一次：admin=%d/%d user=%d/%d", adminRepo.singleReads, adminRepo.batchReads, userRepo.singleReads, userRepo.batchReads)
 	}
 }

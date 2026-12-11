@@ -90,6 +90,19 @@ func (r *adminMysqlRepo) FindAdminByID(ctx context.Context, adminID uint64) (*mo
 	return &adminModel, nil
 }
 
+// FindAdminsByIDs 在一次查询中取得管理员资料，保持基础查询的软删除条件。
+func (r *adminMysqlRepo) FindAdminsByIDs(ctx context.Context, adminIDs []uint64) ([]*model.AdminModel, error) {
+	admins := make([]*model.AdminModel, 0)
+	if len(adminIDs) == 0 {
+		return admins, nil
+	}
+	if err := r.adminBaseQuery(ctx).Where("id IN ?", adminIDs).Find(&admins).Error; err != nil {
+		logger.Error("[MYSQL] 批量查询管理员失败", zap.Error(err))
+		return nil, err
+	}
+	return admins, nil
+}
+
 // --------------------- 4. 分页查询管理员列表 ---------------------
 func (r *adminMysqlRepo) ListAdmin(ctx context.Context, page, pageSize int) ([]*model.AdminModel, int64, error) {
 	var list []*model.AdminModel

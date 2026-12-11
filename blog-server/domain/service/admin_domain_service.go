@@ -191,6 +191,27 @@ func (a *AdminDomainService) FindAdminByID(ctx context.Context, id uint64) (*do.
 	return convert.AdminModelToDO(model), nil
 }
 
+// FindAdminsByIDs 批量取得管理员领域对象，缺失管理员不占位，结果不依赖仓储返回顺序。
+func (a *AdminDomainService) FindAdminsByIDs(ctx context.Context, adminIDs []uint64) (map[uint64]*do.AdminDO, error) {
+	admins := make(map[uint64]*do.AdminDO, len(adminIDs))
+	if len(adminIDs) == 0 {
+		return admins, nil
+	}
+	models, err := a.adminMysqlRepo.FindAdminsByIDs(ctx, adminIDs)
+	if err != nil {
+		logger.Warn("[DOMAIN] 批量查询管理员失败", zap.Error(err))
+		return nil, common.AdminQueryErr.WithErr(err)
+	}
+	for _, model := range models {
+		if model == nil || model.ID == 0 {
+			continue
+		}
+		admin := convert.AdminModelToDO(model)
+		admins[admin.ID] = admin
+	}
+	return admins, nil
+}
+
 // FindAdminByName 用户名查询
 func (a *AdminDomainService) FindAdminByName(ctx context.Context, name string) (*do.AdminDO, error) {
 	model, err := a.adminMysqlRepo.FindAdminByName(ctx, name)

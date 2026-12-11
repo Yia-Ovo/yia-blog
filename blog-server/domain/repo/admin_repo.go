@@ -30,6 +30,8 @@ type AdminMysqlRepo interface {
 	FindAdminByName(ctx context.Context, adminName string) (*model.AdminModel, error)
 	// FindAdminByID 根据ID查询管理员；不存在返回 (nil, nil)，故障返回 error。
 	FindAdminByID(ctx context.Context, adminID uint64) (*model.AdminModel, error)
+	// FindAdminsByIDs 批量查询未删除管理员；未命中的 ID 不出现在结果中，空列表不查询。
+	FindAdminsByIDs(ctx context.Context, adminIDs []uint64) ([]*model.AdminModel, error)
 	// UpdateAdminInfo 更新管理员个人资料（昵称/头像/邮箱/备注）。
 	// 仅写非 nil 字段与 update_at，空字符串允许清空；不触碰权限列或 token_version。
 	UpdateAdminInfo(ctx context.Context, adminID uint64, update *do.AdminInfoUpdate) error

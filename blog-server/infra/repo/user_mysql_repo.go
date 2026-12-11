@@ -89,6 +89,19 @@ func (r *userMysqlRepo) FindUserByID(ctx context.Context, userID uint64) (*model
 	return &userModel, nil
 }
 
+// FindUsersByIDs 在一次查询中取得用户资料，保持基础查询的软删除条件。
+func (r *userMysqlRepo) FindUsersByIDs(ctx context.Context, userIDs []uint64) ([]*model.UserModel, error) {
+	users := make([]*model.UserModel, 0)
+	if len(userIDs) == 0 {
+		return users, nil
+	}
+	if err := r.userBaseQuery(ctx).Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+		logger.Error("[MYSQL] 批量查询用户失败", zap.Error(err))
+		return nil, err
+	}
+	return users, nil
+}
+
 // --------------------- 4. 更新用户信息 ---------------------
 // UpdateUserInfo 只写本次提供的资料列，不回写查询时的账号状态或其他旧资料。
 func (r *userMysqlRepo) UpdateUserInfo(ctx context.Context, userID uint64, update *do.UserInfoUpdate) error {
