@@ -518,3 +518,39 @@ it('retains attachment drafts and request IDs after a network failure', async ()
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(attempts).toHaveLength(2); expect(attempts[1]).toEqual(attempts[0])
 })
+
+it('keeps a successful send separate from a failed chat-list refresh and retries only the list', async () => {
+  privateKnowledge = false
+  const original = vi.mocked(fetch).getMockImplementation()!
+  let failOverview = false
+  const posts: Record<string, unknown>[] = []
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/overview') && failOverview) return reply(null, 500)
+    if (String(url).endsWith('/send')) {
+      posts.push(JSON.parse(options!.body as string))
+      const response = await original(url, options)
+      failOverview = true
+      return response
+    }
+    return original(url, options)
+  })
+  await open(); await change('#ai-question', '成功接收后只刷新列表')
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(posts).toHaveLength(1)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('')
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
+  expect(container.querySelector('.ai-overview-error')?.textContent).toContain('对话列表暂时无法刷新，已发送的消息已保留。')
+  expect(container.querySelector('.ai-layout')).not.toBeNull()
+  const before = vi.mocked(fetch).mock.calls.length
+  failOverview = false
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar .ai-overview-error button')!.click())
+  const retryCalls = vi.mocked(fetch).mock.calls.slice(before)
+  expect(retryCalls).toHaveLength(1)
+  expect(String(retryCalls[0]![0])).toContain('/overview')
+  expect(retryCalls[0]![1]?.method).toBe('GET')
+  expect(posts).toHaveLength(1)
+  expect(container.querySelector('.ai-overview-error')).toBeNull()
+  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('')
+})

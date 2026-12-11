@@ -262,6 +262,73 @@ it('retains an accepted queued message when the subsequent status refresh fails'
   expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
 })
 
+it.each(['success', 'failure'])('keeps an accepted task when an older bridge poll returns a late %s', async outcome => {
+  vi.useFakeTimers()
+  let bridgeReads = 0
+  let resolveOld!: (response: Response) => void, rejectOld!: (reason: unknown) => void
+  const old = new Promise<Response>((resolve, reject) => { resolveOld = resolve; rejectOld = reject })
+  const requests: Record<string, string>[] = [], jobs: Record<string, string>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/send')) {
+      const request = JSON.parse(options.body as string); requests.push(request)
+      const job = { ...request, executor: 'api', status: 'running', message: '', created_at: '2026-12-12T01:00:00Z', updated_at: '2026-12-12T01:00:00Z' }
+      jobs.push(job); return reply(job)
+    }
+    if (url.endsWith('/bridge')) {
+      if (++bridgeReads === 2) return old
+      return reply({ ...paired(jobs), online: jobs.length > 0 })
+    }
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(bridgeReads).toBe(2)
+  await changeQuestion('已经确认接收的新任务'); await submitQuestion()
+  expect(bridgeReads).toBe(3)
+  await act(async () => {
+    if (outcome === 'success') resolveOld(reply(paired()))
+    else rejectOld(new TypeError('late status failure'))
+  })
+  expect(requests).toHaveLength(1)
+  expect(container.querySelector('.ai-bridge-open')?.textContent).toBe('电脑在线')
+  expect(container.textContent).toContain('已经确认接收的新任务')
+  expect(container.querySelector('.ai-waiting')).not.toBeNull()
+  expect(container.querySelector<HTMLButtonElement>('.ai-send')!.disabled).toBe(true)
+  expect(container.textContent).not.toContain('暂时无法读取电脑连接')
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
+})
+
+it.each(['disabled', 'unmounted'])('cancels a manual bridge refresh when the workspace becomes %s', async change => {
+  let bridgeReads = 0, sent = false
+  let resolveManual!: (response: Response) => void, manualSignal: AbortSignal | undefined
+  const manual = new Promise<Response>(resolve => { resolveManual = resolve })
+  const completed = { id: 'web-manual-00001', title: '独立网页聊天', context_mode: 'general', model_key: 'default', messages: [] }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/revoke')) return reply(null)
+    if (url.endsWith('/bridge')) {
+      if (++bridgeReads === 2) { manualSignal = options.signal as AbortSignal; return manual }
+      return reply(paired())
+    }
+    if (url.endsWith('/send')) { sent = true; return reply(completed) }
+    if (url.includes('/conversation')) return reply(completed)
+    if (url.includes('/overview')) return reply({ ...ownerOverview(), private_knowledge_enabled: !sent })
+    if (url.includes('/imports')) return reply([local])
+    throw new Error('unexpected request: ' + url)
+  }))
+  await openView(); await click('电脑离线'); await click('解除电脑配对')
+  expect(manualSignal?.aborted).toBe(false)
+  if (change === 'disabled') { await changeQuestion('关闭项目能力后的网页问题'); await submitQuestion() }
+  else await act(async () => root.unmount())
+  expect(manualSignal?.aborted).toBe(true)
+  await act(async () => resolveManual(reply({ ...paired(), online: true })))
+  expect(container.querySelector('.ai-bridge-open')).toBeNull()
+  expect(container.textContent).not.toContain('电脑在线')
+})
+
 it('allows reading unpaired original history but blocks sending without falling back to the website model', async () => {
   let posts = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {

@@ -71,6 +71,9 @@ function AIWorkspace() {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
+  const [overviewRefreshError, setOverviewRefreshError] = useState('')
+  const [overviewRefreshBusy, setOverviewRefreshBusy] = useState(false)
+  const overviewRevision = useRef(0)
   const [loading, setLoading] = useState(true)
   const [imports, setImports] = useState<AIImportedThread[]>([])
   const [importsLoaded, setImportsLoaded] = useState(false)
@@ -83,6 +86,9 @@ function AIWorkspace() {
   const [importDirectoryError, setImportDirectoryError] = useState('')
   const [bridge, setBridge] = useState<AIBridge | null>(null)
   const [bridgeReadFailed, setBridgeReadFailed] = useState(false)
+  const bridgeRevision = useRef(0)
+  const bridgeEnabled = useRef(false)
+  const bridgeReadRequest = useRef<AbortController | null>(null)
   const [localContinuation, setLocalContinuation] = useState(false)
   const bridgeRequest = useRef<{ id: string; thread: string; content: string; attachmentIds: string[] } | null>(null)
   const acceptedBridgeRequests = useRef(new Set<string>())
@@ -166,6 +172,7 @@ function AIWorkspace() {
       const value = await aiApi.overview(signal)
       if (signal?.aborted || !alive.current) return
       setOverview(value)
+      setOverviewRefreshError('')
     } catch (cause) { if (!signal?.aborted && alive.current) setLoadError(errorMessage(cause)) }
     finally { if (!signal?.aborted && alive.current) setLoading(false) }
   }, [])
@@ -173,8 +180,22 @@ function AIWorkspace() {
   useEffect(() => {
     alive.current = true
     const abort = new AbortController(); void load(abort.signal)
-    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); importRequest.current?.abort(); sharedOlderRequest.current?.abort() }
+    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); importRequest.current?.abort(); sharedOlderRequest.current?.abort(); bridgeReadRequest.current?.abort() }
   }, [load])
+
+  const refreshOverview = useCallback(async (signal?: AbortSignal) => {
+    const revision = ++overviewRevision.current
+    setOverviewRefreshBusy(true)
+    try {
+      const value = await aiApi.overview(signal)
+      if (!alive.current || signal?.aborted || revision !== overviewRevision.current) return
+      setOverview(value); setOverviewRefreshError('')
+    } catch (cause) {
+      if (alive.current && !signal?.aborted && revision === overviewRevision.current) setOverviewRefreshError(errorMessage(cause))
+    } finally {
+      if (alive.current && revision === overviewRevision.current) setOverviewRefreshBusy(false)
+    }
+  }, [])
 
   const refreshImports = useCallback(async (signal?: AbortSignal) => {
     const revision = ++importsRevision.current
@@ -194,29 +215,42 @@ function AIWorkspace() {
     return () => abort.abort()
   }, [overview?.private_knowledge_enabled, refreshImports])
 
-  const refreshBridge = useCallback(async () => {
-    const value = await aiApi.bridge()
-    if (alive.current) { setBridge(value); setBridgeReadFailed(false) }
+  const refreshBridge = useCallback(async (signal?: AbortSignal) => {
+    if (!alive.current || !bridgeEnabled.current || signal?.aborted) return
+    const revision = ++bridgeRevision.current
+    bridgeReadRequest.current?.abort()
+    const abort = new AbortController(); bridgeReadRequest.current = abort
+    const cancel = () => abort.abort()
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      const value = await aiApi.bridge(abort.signal)
+      if (!alive.current || !bridgeEnabled.current || abort.signal.aborted || revision !== bridgeRevision.current) return
+      setBridge(value); setBridgeReadFailed(false)
+    } catch (cause) {
+      if (!alive.current || !bridgeEnabled.current || abort.signal.aborted || revision !== bridgeRevision.current) return
+      setBridge(current => current ? { ...current, online: false } : null); setBridgeReadFailed(true)
+      throw cause
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      if (bridgeReadRequest.current === abort) bridgeReadRequest.current = null
+    }
   }, [])
 
   useEffect(() => {
+    bridgeEnabled.current = overview?.private_knowledge_enabled === true
     if (!overview?.private_knowledge_enabled) { setBridge(null); setLocalContinuation(false); return }
     const abort = new AbortController(); let timer: ReturnType<typeof setTimeout>
     async function poll() {
       // 目录与电脑能力分别更新，一侧失败不丢弃另一侧已经返回的结果。
       await Promise.allSettled([
-        aiApi.bridge(abort.signal).then(device => {
-          if (!abort.signal.aborted) { setBridge(device); setBridgeReadFailed(false) }
-        }, () => {
-          if (!abort.signal.aborted) { setBridge(current => current ? { ...current, online: false } : null); setBridgeReadFailed(true) }
-        }),
+        refreshBridge(abort.signal),
         refreshImports(abort.signal),
       ])
       if (!abort.signal.aborted) timer = setTimeout(() => { void poll() }, 5000)
     }
     void poll()
-    return () => { abort.abort(); clearTimeout(timer) }
-  }, [overview?.private_knowledge_enabled, refreshImports])
+    return () => { bridgeEnabled.current = false; ++bridgeRevision.current; bridgeReadRequest.current?.abort(); abort.abort(); clearTimeout(timer) }
+  }, [overview?.private_knowledge_enabled, refreshBridge, refreshImports])
 
   useEffect(() => {
     if (!activeHistoryID || importBusy || importUnavailable) return
@@ -288,14 +322,13 @@ function AIWorkspace() {
         setError('')
         if (value.messages?.some(message => message.status === 'pending')) timer = setTimeout(() => { void poll() }, 2000)
         else {
-          const latest = await aiApi.overview(abort.signal)
-          if (!abort.signal.aborted) setOverview(latest)
+          await refreshOverview(abort.signal)
         }
       } catch (cause) { if (!abort.signal.aborted) { setError(errorMessage(cause)); timer = setTimeout(() => { void poll() }, 5000) } }
     }
     void poll()
     return () => { abort.abort(); if (timer) clearTimeout(timer) }
-  }, [selected, sending, originalMode, importUnavailable])
+  }, [selected, sending, originalMode, importUnavailable, refreshOverview])
 
   useEffect(() => {
     if (!sharedAvailable || !sharedMode) {
@@ -540,11 +573,13 @@ function AIWorkspace() {
         if (!alive.current || abort.signal.aborted) return
         const job = await aiApi.sendBridge(pendingRequest.id, localThreadID, content, abort.signal, attachmentIds)
         if (!alive.current || abort.signal.aborted) return
+        // 接收回执立即使旧快照失效，不能把刚接受的任务覆盖掉。
+        ++bridgeRevision.current; bridgeReadRequest.current?.abort()
         if (attachmentIds.length) acceptedBridgeRequests.current.add(job.id)
         setBridge(current => current ? { ...current, jobs: [...current.jobs.filter(value => value.id !== job.id), job] } : current)
         setInput(''); setBridgeAttachments([]); bridgeRequest.current = null; followLatest.current = true
         // 任务已接受；状态刷新失败不能提示发送失败，避免用户重复发送。
-        try { await refreshBridge() } catch { if (alive.current) { setBridgeReadFailed(true); setBridge(current => current ? { ...current, online: false } : null) } }
+        try { await refreshBridge(abort.signal) } catch { /* 读取失败由桥接状态单独展示。 */ }
       } catch (cause) { if (alive.current && !abort.signal.aborted) setError(errorMessage(cause)) }
       finally { attachmentLock.current = false; if (alive.current) { setSending(false); setBridgeUploading(false) } }
       return
@@ -562,8 +597,8 @@ function AIWorkspace() {
       if (!alive.current || abort.signal.aborted) return
       clearModelChoice()
       followLatest.current = true; setInput(''); setAttachments([]); setImportSelected(''); setImportHistory(null); setOriginImportID(importID); setContextMode(mode); setConversation(value); setSelected(id); request.current = null
-      const latest = await aiApi.overview(abort.signal)
-      if (alive.current) setOverview(latest)
+      // 发送回执已确认，目录刷新失败不能变成发送失败或重复请求。
+      await refreshOverview(abort.signal)
     } catch (cause) { if (alive.current && !abort.signal.aborted) setError(errorMessage(cause)) }
     finally { if (alive.current) setSending(false) }
   }
@@ -632,6 +667,7 @@ function AIWorkspace() {
       {availableConversations.map(item => <button type="button" key={item.id} disabled={sending} aria-current={selected === item.id ? 'true' : undefined} onClick={() => choose(item.id)}><UiIcon name="comment" size={15} /><span><strong>{item.title}</strong><small>{new Date(item.update_at).toLocaleDateString()}</small></span></button>)}
       {!availableConversations.length && <p className="ai-rail-empty">{t(!importsLoaded && overview.conversations.some(item => item.origin_import_id) ? '本地会话目录同步中…' : '你的对话会保存在这里。')}</p>}
     </AIHistoryList>
+    {overviewRefreshError && <div className="ai-overview-error"><p className="form-error" role="alert">{t('对话列表暂时无法刷新，已发送的消息已保留。')}</p><button type="button" className="ai-tool-button" disabled={overviewRefreshBusy || sending} onClick={() => { void refreshOverview() }}>{t('重新加载')}</button></div>}
     {overview.private_knowledge_enabled && <div className="ai-import-rail">
       <p className="ai-rail-label">{t('本地 Codex 历史')}</p>
       {manualSync && <button type="button" className="ai-tool-button" disabled={importBusy} onClick={() => importFile.current?.click()}><UiIcon name="folder" size={14} />{t(importBusy ? '正在同步…' : '同步本地历史')}</button>}
