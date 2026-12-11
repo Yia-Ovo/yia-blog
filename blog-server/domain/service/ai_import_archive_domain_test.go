@@ -50,3 +50,41 @@ func TestImportedArchiveDomainRejectsUnknownAndArchivedAcrossEntrypoints(t *test
 		t.Fatal("duplicate catalog identity accepted")
 	}
 }
+
+func TestActiveImportedMetadataIsolatesInvalidFormatWithoutRelaxingOwnership(t *testing.T) {
+	s := &AIDomainService{}
+	access := do.AIAccess{AdminID: 1, PrivateKnowledge: true}
+	now := time.Now()
+	valid := do.AIImportedThread{AdminID: 1, ID: "metadata-domain-001", Title: "原聊天", Workspace: "yia-blog", UpdatedAt: now, Archived: unarchivedImportFlag(), CatalogUpdatedAt: now}
+	for _, field := range []string{"title", "workspace", "archive", "identity"} {
+		t.Run(field, func(t *testing.T) {
+			invalid := valid
+			switch field {
+			case "title":
+				invalid.Title = ""
+			case "workspace":
+				invalid.Workspace = "other-project"
+			case "archive":
+				invalid.CatalogUpdatedAt = time.Time{}
+			case "identity":
+				invalid.ID = "../../other"
+			}
+			list, err := s.ActiveImportedThreads([]do.AIImportedThread{invalid, valid}, access)
+			if err != nil || len(list) != 1 || list[0].ID != valid.ID {
+				t.Fatalf("invalid metadata blocked valid import or became active: %+v %v", list, err)
+			}
+			if err := s.ActiveImportedThread(&invalid, access, false); err == nil {
+				t.Fatal("invalid target became accessible")
+			}
+		})
+	}
+	foreign := valid
+	foreign.AdminID = 2
+	if _, err := s.ActiveImportedThreads([]do.AIImportedThread{valid, foreign}, access); err == nil {
+		t.Fatal("foreign owner was silently accepted")
+	}
+	access.PrivateKnowledge = false
+	if _, err := s.ActiveImportedThreads([]do.AIImportedThread{valid}, access); err == nil {
+		t.Fatal("private metadata exposed to denied account")
+	}
+}

@@ -52,14 +52,18 @@ func (s *AIDomainService) ActiveImportedThread(value *do.AIImportedThread, acces
 	return nil
 }
 
+// ActiveImportedThreads 隔离单条格式异常；身份或所有者错误仍拒绝整个列表。
 func (s *AIDomainService) ActiveImportedThreads(values []do.AIImportedThread, access do.AIAccess) ([]do.AIImportedThread, error) {
 	if err := s.PrivateWorkspace(access); err != nil {
 		return nil, err
 	}
 	result := []do.AIImportedThread{}
 	for _, value := range values {
+		if value.AdminID != access.AdminID {
+			return nil, common.PermissionErr
+		}
 		if err := s.ValidateImportedThread(&value, access, false); err != nil {
-			return nil, err
+			continue
 		}
 		if value.Archived != nil && !*value.Archived {
 			result = append(result, value)

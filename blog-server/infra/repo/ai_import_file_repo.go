@@ -3,6 +3,7 @@ package repo
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
+	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/infra/model"
 	"context"
@@ -16,6 +17,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 var aiImportID = regexp.MustCompile(`^[a-z0-9-]{16,64}$`)
@@ -25,12 +28,15 @@ const aiImportCatalogMaxEntries = 2000
 
 // AIImportFileRepo 保存单进程同步副本；重复上传原子替换，不向静态目录导出。
 type AIImportFileRepo struct {
-	directory string
-	mu        sync.Mutex
+	directory    string
+	mu           sync.Mutex
+	metadataMu   sync.Mutex
+	metadata     map[string]aiImportMetadataCacheEntry
+	readMetadata func(string) ([]byte, error)
 }
 
 func NewAIImportFileRepo(directory string) *AIImportFileRepo {
-	return &AIImportFileRepo{directory: directory}
+	return &AIImportFileRepo{directory: directory, metadata: make(map[string]aiImportMetadataCacheEntry), readMetadata: readAIImportMetadataBytes}
 }
 
 func (r *AIImportFileRepo) Get(ctx context.Context, adminID uint64, id string) (*do.AIImportedThread, error) {
@@ -84,31 +90,65 @@ func (r *AIImportFileRepo) Get(ctx context.Context, adminID uint64, id string) (
 
 func (r *AIImportFileRepo) List(ctx context.Context, adminID uint64) ([]do.AIImportedThread, error) {
 	result := []do.AIImportedThread{}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if r.directory == "" {
 		return result, nil
 	}
-	entries, err := os.ReadDir(filepath.Join(r.directory, fmt.Sprintf("admin-%d", adminID)))
+	if adminID == 0 {
+		return nil, common.ParamErr
+	}
+	// 目录始终取当前可信快照；缓存正文元数据不能绕过目录损坏或归属校验。
+	catalog, err := r.readCatalog(adminID)
+	if err != nil {
+		return nil, err
+	}
+	directory := filepath.Join(r.directory, fmt.Sprintf("admin-%d", adminID))
+	info, err := os.Lstat(directory)
 	if errors.Is(err, os.ErrNotExist) {
+		r.pruneImportMetadata(adminID, nil)
 		return result, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.readCatalog(adminID); err != nil {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("invalid imported thread directory")
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
 		return nil, err
 	}
 	if len(entries) > consts.AIImportMaxThreads {
 		return nil, errors.New("too many imported threads")
 	}
+	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".json" {
-			value, err := r.Get(ctx, adminID, entry.Name()[:len(entry.Name())-5])
-			if err != nil {
-				return nil, err
-			}
-			value.Messages = nil
-			result = append(result, *value)
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
+		if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".json" {
+			id := entry.Name()[:len(entry.Name())-5]
+			path := filepath.Join(directory, entry.Name())
+			seen[path] = true
+			value, cached, err := r.importMetadata(ctx, adminID, id, path)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if !cached {
+					logger.Warn("[FILE] AI 导入记录元数据无法读取，暂不列出此记录", zap.Uint64("admin_id", adminID), zap.String("import_id", id), zap.Error(err))
+				}
+				continue
+			}
+			applyImportCatalog(&value, catalog)
+			result = append(result, value)
+		}
+	}
+	r.pruneImportMetadata(adminID, seen)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].UpdatedAt.After(result[j].UpdatedAt) })
 	return result, nil
@@ -209,7 +249,11 @@ func (r *AIImportFileRepo) Put(ctx context.Context, value do.AIImportedThread) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(temp, path)
+	if err := os.Rename(temp, path); err != nil {
+		return err
+	}
+	r.invalidateImportMetadata(path)
+	return nil
 }
 
 func (r *AIImportFileRepo) catalogPath(adminID uint64) string {
