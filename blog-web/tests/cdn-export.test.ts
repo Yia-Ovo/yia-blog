@@ -54,6 +54,39 @@ async function outputFiles(directory: string, prefix = ''): Promise<string[]> {
   return result.sort()
 }
 
+function headerRules(policy: string) {
+  const rules: { path: string, directives: string[] }[] = []
+  for (const line of policy.split('\n').filter(line => line.trim())) {
+    if (!line.startsWith(' ')) rules.push({ path: line, directives: [] })
+    else rules.at(-1)!.directives.push(line.trim())
+  }
+  return rules
+}
+
+// 按 Pages 文档中的顺序、合并和 detach 语义核对配置；不代替平台验收。
+function headersFor(policy: string, resource: string) {
+  const headers = new Map<string, string>()
+  for (const rule of headerRules(policy)) {
+    if (rule.path !== '/*' && rule.path !== resource) continue
+    for (const directive of rule.directives) {
+      if (directive.startsWith('! ')) headers.delete(directive.slice(2).toLowerCase())
+      else {
+        const colon = directive.indexOf(':')
+        const key = directive.slice(0, colon).toLowerCase()
+        const value = directive.slice(colon + 1).trim()
+        headers.set(key, headers.has(key) ? `${headers.get(key)}, ${value}` : value)
+      }
+    }
+  }
+  return headers
+}
+
+async function addAsset(value: Awaited<ReturnType<typeof fixture>>, name: string, bytes = Buffer.from('export default "Public hash fixture"')) {
+  await mkdir(path.dirname(path.join(value.distDir, 'assets', name)), { recursive: true })
+  await writeFile(path.join(value.distDir, 'assets', name), bytes)
+  value.assets.set(name, bytes)
+}
+
 it('exports the exact public dependency set and original bytes, with metadata outside the upload tree', async () => {
   const value = await fixture()
   await writeFile(path.join(value.distDir, 'index.html'), 'Main application must stay on the original site')
@@ -87,6 +120,62 @@ it('exports the exact public dependency set and original bytes, with metadata ou
   expect(await readFile(path.join(value.outDir, '404.html'), 'utf8')).toContain('404 Not Found')
   expect(result.platformHeadersVerified).toBe(false)
   expect(result.platform404Verified).toBe(false)
+})
+
+it('caches only exported hash assets for seven days without merging conflicting cache directives', async () => {
+  const value = await fixture()
+  const cached = ['app-ABCDEFGH.js', 'chunks/lazy-Zyx_12-3.js']
+  for (const name of cached) await addAsset(value, name)
+  await addAsset(value, 'app-ABCDEFGHI.js')
+  const result = await exportStaticCdn(value)
+  const policy = await readFile(path.join(value.outDir, '_headers'), 'utf8')
+  expect(headerRules(policy).map(rule => rule.path)).toEqual(['/*', ...cached.map(name => `/assets/${name}`)])
+  for (const name of cached) {
+    const headers = headersFor(policy, `/assets/${name}`)
+    expect(headers.get('cache-control')).toBe('public, max-age=604800, immutable')
+    expect(headers.get('access-control-allow-origin')).toBe('*')
+    expect(headers.get('timing-allow-origin')).toBe('*')
+    expect(headers.get('x-robots-tag')).toBe('noindex')
+    expect(await readFile(path.join(value.outDir, 'assets', name))).toEqual(value.assets.get(name))
+  }
+  for (const resource of [
+    '/assets/app.js', '/assets/app-ABCDEFGHI.js', '/assets/not-exported-ABCDEFGH.js',
+    ...[...value.pictures.keys()].map(name => `/appearance/${name}`), '/appearance/missing.jpg', '/404.html',
+  ]) {
+    expect(headersFor(policy, resource).get('cache-control')).toBe('public, max-age=0, must-revalidate')
+  }
+  expect(policy).not.toContain('/assets/*')
+  expect(policy).not.toContain('/appearance/*')
+  expect(result.platformHeadersVerified).toBe(false)
+  expect(result.platform404Verified).toBe(false)
+})
+
+it.each([99, 100])('enforces the 100-rule budget before creating output with %s hash assets', async count => {
+  const value = await fixture()
+  for (let index = 0; index < count; index++) await addAsset(value, `chunk${index}-ABCDEFGH.js`)
+  if (count === 100) {
+    await expect(exportStaticCdn(value)).rejects.toThrow('header rule limit')
+    await expect(lstat(value.outDir)).rejects.toMatchObject({ code: 'ENOENT' })
+  } else {
+    await exportStaticCdn(value)
+    const policy = await readFile(path.join(value.outDir, '_headers'), 'utf8')
+    expect(headerRules(policy)).toHaveLength(100)
+  }
+})
+
+it.each(['unsafe folder', '资源目录'])('rejects unsafe hash-rule directory %s before creating output', async directory => {
+  const value = await fixture()
+  await addAsset(value, `${directory}/app-ABCDEFGH.js`)
+  await expect(exportStaticCdn(value)).rejects.toThrow('Unsafe CDN header path')
+  await expect(lstat(value.outDir)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('rejects a header path exceeding the 2000-character line budget before creating output', async () => {
+  const value = await fixture()
+  const directories = Array.from({ length: 10 }, (_, index) => `level${index}-${'x'.repeat(200)}`)
+  await addAsset(value, `${directories.join('/')}/app-ABCDEFGH.js`)
+  await expect(exportStaticCdn(value)).rejects.toThrow('header line limit')
+  await expect(lstat(value.outDir)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it.each(['../outside.jpg', '..\\outside.jpg', '/outside.jpg'])('rejects catalog traversal %s before creating output', async invalid => {

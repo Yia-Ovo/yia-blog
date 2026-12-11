@@ -11,11 +11,28 @@ const maxFiles = 20_000
 const imageID = /^[a-f0-9]{20}\.jpg$/
 const assetTypes = new Set(['.js', '.css', '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.wasm'])
 const reservedNames = new Set(['.git', '.private', '.vite', 'node_modules', 'functions', '_worker.js', '_routes.json'])
-const headers = Buffer.from('/*\n  Access-Control-Allow-Origin: *\n  Timing-Allow-Origin: *\n  Cache-Control: public, max-age=0, must-revalidate\n  X-Robots-Tag: noindex\n')
+const baseHeaders = '/*\n  Access-Control-Allow-Origin: *\n  Timing-Allow-Origin: *\n  Cache-Control: public, max-age=0, must-revalidate\n  X-Robots-Tag: noindex\n'
+const hashedAssetName = /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/
+const safeHeaderPath = /^[A-Za-z0-9_./-]+$/
 const notFound = Buffer.from('<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>This static resource is unavailable.</p></body></html>\n')
 
 function need(condition, message) {
   if (!condition) throw new Error(message)
+}
+
+function staticHeaders(assetNames) {
+  // Pages 最多 100 条规则；只列实际构建哈希文件，未知路径与画作保持保守缓存。
+  const cachedAssets = assetNames.filter(name => hashedAssetName.test(path.posix.basename(name))).sort()
+  need(cachedAssets.length + 1 <= 100, 'CDN header rule limit exceeded')
+  const lines = baseHeaders.trimEnd().split('\n')
+  for (const name of cachedAssets) {
+    const resourcePath = `/assets/${name}`
+    need(safeHeaderPath.test(resourcePath), 'Unsafe CDN header path')
+    // 同名响应头按规则顺序合并，先移除通用值，避免两个 max-age 相互冲突。
+    lines.push('', resourcePath, '  ! Cache-Control', '  Cache-Control: public, max-age=604800, immutable')
+  }
+  need(lines.every(line => line.length <= 2000), 'CDN header line limit exceeded')
+  return Buffer.from(`${lines.join('\n')}\n`)
 }
 
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -112,6 +129,7 @@ export async function exportStaticCdn(options = {}) {
   const assetsDir = path.join(distDir, 'assets')
   const assetNames = await walkAssets(assetsDir)
   need(assetNames.length > 0, 'No built public assets found')
+  const headers = staticHeaders(assetNames)
   const catalogPath = path.join(appearanceDir, 'catalog.json')
   const catalogBytes = await readRegular(catalogPath, 1024 * 1024)
   const catalog = JSON.parse(catalogBytes.toString('utf8'))
