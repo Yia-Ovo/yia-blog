@@ -590,7 +590,7 @@ function AIWorkspace() {
         const previousRequest = pendingRequest
         if (previousRequest) {
           // 旧消息可能已接受并绑定附件；新消息保留原 File，用新 ID 重传，不能重新绑定旧附件。
-          drafts = drafts.map(value => previousRequest.attachmentIds.includes(value.id) ? { id: crypto.randomUUID(), file: value.file } : value)
+          drafts = drafts.map(value => previousRequest.attachmentIds.includes(value.id) ? { ...value, id: crypto.randomUUID(), uploaded: undefined } : value)
           attachmentIds = drafts.map(value => value.id)
           setBridgeAttachments(drafts)
         }
@@ -603,7 +603,7 @@ function AIWorkspace() {
         if (drafts.some(value => !value.uploaded)) setBridgeUploading(true)
         for (const draft of drafts) {
           if (draft.uploaded) continue
-          const uploaded = verifyBridgeAttachment(await aiApi.uploadBridgeAttachment(draft.id, localThreadID, draft.file, abort.signal), draft)
+          const uploaded = verifyBridgeAttachment(await aiApi.uploadBridgeAttachment(draft.id, localThreadID, draft.file, abort.signal, draft.uploadName), draft)
           if (!alive.current || abort.signal.aborted) return
           setBridgeAttachments(current => current.map(value => value.id === draft.id ? { ...value, uploaded } : value))
         }
@@ -647,8 +647,13 @@ function AIWorkspace() {
     if (!files?.length || sending || waiting || importBusy || attachmentLock.current) return
     if (originalMode) {
       if (bridgeAttachments.length + files.length > 3) { setError(t('每次最多添加 3 个附件。')); return }
-      try { const prepared = Array.from(files).map(prepareBridgeAttachment); setBridgeAttachments(current => [...current, ...prepared]); setError('') }
-      catch (cause) { setError(t(errorMessage(cause))) }
+      const prepared: BridgeFileDraft[] = [], failures: string[] = []
+      for (const file of Array.from(files)) {
+        try { prepared.push(prepareBridgeAttachment(file)) }
+        catch (cause) { failures.push(t('文件“{name}”未添加：{reason}', { name: file.name, reason: t(errorMessage(cause)) })) }
+      }
+      if (prepared.length) setBridgeAttachments(current => current.length + prepared.length <= 3 ? [...current, ...prepared] : current)
+      setError(failures.join('\n'))
       return
     }
     if (attachments.length + files.length > 3) { setError(t('每次最多添加 3 个附件。')); return }

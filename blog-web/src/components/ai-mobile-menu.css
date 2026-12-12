@@ -36,6 +36,12 @@
   .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .ai-heading h1 { font-size: 22px; }
   .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .site-footer { padding-block: 6px; gap: 10px; font-size: 9px; }
   .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .footer-brand { font-size: 17px; }
+  @container ai-viewport (max-height: 440px) {
+    .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .ai-page { padding-top: max(56px, calc(env(safe-area-inset-top) + 52px)); }
+  }
+  @container ai-viewport (max-height: 300px) {
+    .studio-shell[data-workspace="ai"][data-ai-mobile="true"] .site-footer { padding-block: 4px; }
+  }
 }
 @media (prefers-reduced-motion: reduce) { .ai-mobile-menu-dialog, .ai-control-shade { transition: none; } }
 @media (forced-colors: active) {

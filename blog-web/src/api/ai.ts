@@ -32,9 +32,9 @@ export const aiApi = {
   pairBridge: () => request<AIBridgePair>('/admin/ai/bridge/pair', { identity: 'admin', method: 'POST', body: {} }),
   revokeBridge: () => request<null>('/admin/ai/bridge/revoke', { identity: 'admin', method: 'POST', body: {} }),
   reviewBridge: (id: string, signal?: AbortSignal) => request<AIBridgeJob>('/admin/ai/bridge/review', { identity: 'admin', method: 'POST', body: { id }, signal, preferServerMessage: true }),
-  uploadBridgeAttachment: (id: string, thread_id: string, file: File, signal?: AbortSignal) => {
+  uploadBridgeAttachment: (id: string, thread_id: string, file: File, signal?: AbortSignal, uploadName = file.name) => {
     const body = new FormData()
-    body.append('id', id); body.append('thread_id', thread_id); body.append('file', file)
+    body.append('id', id); body.append('thread_id', thread_id); body.append('file', file, uploadName)
     return request<AIBridgeAttachment>('/admin/ai/bridge/attachment', { identity: 'admin', method: 'POST', body, signal, timeoutMs: 60000, preferServerMessage: true })
   },
   previewBridgeAttachment: (thread_id: string, attachment_id: string, original = false, signal?: AbortSignal) => request<Blob>('/admin/ai/bridge/attachment/preview', { identity: 'admin', method: 'POST', body: { thread_id, attachment_id, original }, responseType: 'image', signal, preferServerMessage: true }),

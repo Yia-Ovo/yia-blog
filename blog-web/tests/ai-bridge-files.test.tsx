@@ -18,6 +18,14 @@ const metadata = (body: FormData) => {
   const file = body.get('file') as File
   return { id: body.get('id') as string, name: file.name, media_type: file.type || 'application/octet-stream', size: file.size, sha256: 'a'.repeat(64) }
 }
+const officialLongFiles = () => {
+  const title = '《2027年度广西壮族自治区公务员考试录用公开报名及职位计划说明》'.repeat(3)
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  return [
+    new File([new Uint8Array([0x50, 0x4b, 0, 1, 0xff])], `${title}（附件一）.docx`, { type }),
+    new File([new Uint8Array([0x50, 0x4b, 0, 2, 0x80])], `${title}（附件二）.docx`, { type }),
+  ]
+}
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -101,6 +109,136 @@ it('uploads original documents and image bytes sequentially and queues a file-on
   await act(async () => pendingRecords.querySelector<HTMLElement>('summary')!.click())
   expect(pendingRecords.querySelector('li')?.textContent).toContain('简历.pdf · 报告.docx · 截图.png')
   expect(pendingRecords.querySelector('li')?.textContent).toContain('等待电脑处理')
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/ai/send'))).toBe(false)
+})
+
+it('keeps two long official-style document names visible and uploads distinct compatible names with original bytes', async () => {
+  const files = officialLongFiles(), uploaded: ReturnType<typeof metadata>[] = [], requests: Record<string, unknown>[] = []
+  const modelPrepare = vi.spyOn(attachmentTools, 'prepareAttachment')
+  let uploading = 0, peak = 0, queuedReached!: () => void
+  const queued = new Promise<void>(resolve => { queuedReached = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/attachment')) {
+      const body = options.body as FormData, file = body.get('file') as File, original = files[uploaded.length]!
+      const result = metadata(body)
+      expect(file.name).not.toBe(original.name)
+      expect(file.name).toContain(result.id.slice(0, 8))
+      expect(file.name.endsWith('.docx')).toBe(true)
+      expect([...file.name].length).toBeLessThanOrEqual(120)
+      expect(file.name.length).toBeLessThanOrEqual(120)
+      expect(new TextEncoder().encode(file.name).length).toBeLessThanOrEqual(240)
+      expect(file.type).toBe(original.type)
+      expect(file.size).toBe(original.size)
+      uploading++; peak = Math.max(peak, uploading)
+      expect(await readBytes(file)).toEqual(await readBytes(original))
+      uploading--; uploaded.push(result)
+      return reply(result)
+    }
+    if (url.includes('/bridge/send')) {
+      const body = JSON.parse(options.body as string); requests.push(body); queuedReached()
+      return reply({ ...body, attachments: uploaded, executor: 'desktop', status: 'queued', message: '' })
+    }
+    return normalFetch(url)
+  }))
+  await openOriginal(); await chooseFiles(files)
+  const labels = Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span'))
+  expect(labels).toHaveLength(2)
+  for (const [index, label] of labels.entries()) {
+    expect(label.textContent).toContain(files[index]!.name)
+    expect(label.title).toBe(files[index]!.name)
+  }
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bridge/attachment'))).toBe(false)
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await queued })
+  expect(uploaded).toHaveLength(2)
+  expect(new Set(uploaded.map(value => value.name)).size).toBe(2)
+  expect(peak).toBe(1)
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toMatchObject({ thread_id: thread.id, content: '', attachment_ids: uploaded.map(value => value.id) })
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)
+  expect(modelPrepare).not.toHaveBeenCalled()
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/ai/send'))).toBe(false)
+})
+
+it.each([false, true])('keeps the valid file from a mixed selection and preserves existing file and question drafts (invalid first: %s)', async invalidFirst => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => normalFetch(url)))
+  const existing = new File(['existing bytes'], '已有附件.txt')
+  const valid = new File(['new document bytes'], '职位计划.docx')
+  const invalid = new File(['rejected bytes'], '../outside.docx')
+  await openOriginal(); await chooseFiles([existing]); await changeQuestion('保留这段原问题')
+  await chooseFiles(invalidFirst ? [invalid, valid] : [valid, invalid])
+  const labels = Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span'))
+  expect(labels).toHaveLength(2)
+  expect(labels.map(value => value.title)).toEqual([existing.name, valid.name])
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('保留这段原问题')
+  const error = container.querySelector('.ai-composer [role="alert"]')?.textContent
+  expect(error).toContain(invalid.name)
+  expect(error).toContain('附件文件名无效')
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bridge/attachment') || String(url).includes('/bridge/send') || String(url).endsWith('/ai/send'))).toBe(false)
+})
+
+it('keeps compatible names and raw bytes stable through a lost upload receipt and fresh IDs after changing the accepted question', async () => {
+  const files = officialLongFiles()
+  const uploads: ReturnType<typeof metadata>[] = []
+  const requests: { id: string; thread_id: string; content: string; attachment_ids: string[] }[] = []
+  const stored = new Map<string, { value: ReturnType<typeof metadata>; bytes: number[]; jobID: string }>()
+  const expectedOriginal = [files[0]!, files[0]!, files[1]!, files[0]!, files[1]!]
+  let firstUploadReached!: () => void
+  const firstUpload = new Promise<void>(resolve => { firstUploadReached = resolve })
+  const sendReached: (() => void)[] = []
+  const sends = Array.from({ length: 2 }, () => new Promise<void>(resolve => { sendReached.push(resolve) }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/attachment')) {
+      const body = options.body as FormData, file = body.get('file') as File, result = metadata(body)
+      const original = expectedOriginal[uploads.length]!, bytes = await readBytes(file)
+      expect(bytes).toEqual(await readBytes(original))
+      expect(file.name).not.toBe(original.name)
+      expect(file.name.endsWith('.docx')).toBe(true)
+      expect(file.type).toBe(original.type)
+      const previous = stored.get(result.id)
+      if (previous) { expect(previous.value).toEqual(result); expect(previous.bytes).toEqual(bytes) }
+      else stored.set(result.id, { value: result, bytes, jobID: '' })
+      uploads.push(result)
+      if (uploads.length === 1) { firstUploadReached(); throw new TypeError('upload receipt lost after storage') }
+      return reply(result)
+    }
+    if (url.includes('/bridge/send')) {
+      const body = JSON.parse(options.body as string) as typeof requests[number]; requests.push(body)
+      const attachments = body.attachment_ids.map(id => stored.get(id))
+      sendReached[requests.length - 1]!()
+      if (attachments.some(value => !value || (value.jobID && value.jobID !== body.id))) return reply(null, 403, 'Permission Error')
+      for (const value of attachments) value!.jobID = body.id
+      if (requests.length === 1) throw new TypeError('message receipt lost after acceptance')
+      return reply({ ...body, attachments: attachments.map(value => value!.value), executor: 'desktop', status: 'queued', message: '' })
+    }
+    return normalFetch(url)
+  }))
+  await openOriginal(); await chooseFiles(files); await changeQuestion('原来的两个文件问题')
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await firstUpload })
+  expect(uploads).toHaveLength(1); expect(requests).toHaveLength(0)
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(2)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('原来的两个文件问题')
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await sends[0] })
+  expect(uploads).toHaveLength(3); expect(requests).toHaveLength(1)
+  expect(uploads[1]?.id).toBe(uploads[0]?.id)
+  expect(uploads[1]?.name).toBe(uploads[0]?.name)
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(2)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('原来的两个文件问题')
+  await changeQuestion('修改问题后继续比较这两个原文件')
+  expect(Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span')).map(value => value.title)).toEqual(files.map(value => value.name))
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await sends[1] })
+  expect(uploads).toHaveLength(5); expect(requests).toHaveLength(2)
+  expect(uploads[3]?.id).not.toBe(uploads[1]?.id)
+  expect(uploads[4]?.id).not.toBe(uploads[2]?.id)
+  expect(uploads[3]?.name).toBe(uploads[1]?.name)
+  expect(uploads[4]?.name).toBe(uploads[2]?.name)
+  expect(requests[1]?.id).not.toBe(requests[0]?.id)
+  expect(requests[1]).toMatchObject({ content: '修改问题后继续比较这两个原文件', attachment_ids: [uploads[3]!.id, uploads[4]!.id] })
+  expect(stored.get(uploads[1]!.id)?.jobID).toBe(requests[0]?.id)
+  expect(stored.get(uploads[2]!.id)?.jobID).toBe(requests[0]?.id)
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('')
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/ai/send'))).toBe(false)
 })
 
@@ -231,7 +369,7 @@ it.each([{ role: 1 as const, capability: true, message: '只有超管可以发�
 it('rejects oversized, invalid-name and too-many files before uploading', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => normalFetch(url)))
   await openOriginal()
-  for (const files of [[new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf')], ...['../outside.txt', 'CON.txt', 'COM¹.pdf', '文'.repeat(81)].map(name => [new File(['data'], name)]), Array.from({ length: 4 }, (_, index) => new File(['data'], `file-${index}.txt`))]) {
+  for (const files of [[new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf')], ...['../outside.txt', 'CON.txt', 'COM¹.pdf'].map(name => [new File(['data'], name)]), Array.from({ length: 4 }, (_, index) => new File(['data'], `file-${index}.txt`))]) {
     await chooseFiles(files)
     expect(container.querySelector('.ai-composer [role="alert"]')).not.toBeNull()
     expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)

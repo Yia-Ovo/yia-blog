@@ -22,7 +22,7 @@ export default function AIBridgeAttachmentDraft({ value, disabled, onRemove }: {
   function close() { dialog.current?.close(); setOpened(false) }
   return <><div className="ai-attachment-draft">
     {src ? <button type="button" className="ai-attachment-preview" aria-label={t('查看图片 {name}', { name: value.file.name })} onClick={() => { setOpened(true); dialog.current?.showModal() }}><img src={src} alt={value.file.name} /></button> : <UiIcon name="folder" size={23} />}
-    <span title={value.file.name}>{value.file.name}<small>{bridgeAttachmentSize(value.file.size)}{value.uploaded && ` · ${t('已上传，等待发送')}`}</small></span>
+    <span title={value.file.name}>{value.file.name}<small>{bridgeAttachmentSize(value.file.size)}{value.uploaded && ` · ${t('已上传，等待发送')}`}</small>{value.uploadName && value.uploadName !== value.file.name && <small title={value.uploadName}>{t('发送文件名：{name}', { name: value.uploadName })}</small>}</span>
     <button type="button" aria-label={t('移除附件 {name}', { name: value.file.name })} disabled={disabled} onClick={onRemove}><UiIcon name="close" size={14} /></button>
   </div><dialog ref={dialog} className="ai-memory ai-image-preview ai-draft-image-dialog" aria-label={t('查看图片 {name}', { name: value.file.name })} onClose={() => setOpened(false)} onCancel={() => setOpened(false)} onClick={event => {
     if (event.target !== event.currentTarget) return

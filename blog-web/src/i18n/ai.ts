@@ -1,5 +1,7 @@
 import { registerMessages } from './index'
 export const aiMessages: Record<string, { en: string; ja: string; vi: string }> = {
+  '文件“{name}”未添加：{reason}': { en: 'File “{name}” was not added: {reason}', ja: 'ファイル「{name}」を追加できませんでした：{reason}', vi: 'Chưa thêm tệp “{name}”: {reason}' },
+  '发送文件名：{name}': { en: 'Sent filename: {name}', ja: '送信時のファイル名：{name}', vi: 'Tên tệp khi gửi: {name}' },
   '共享消息编号发生冲突，请重新加载后重试。': { en: 'Shared message IDs conflict. Reload and try again.', ja: '共有メッセージのIDが競合しています。再読み込みしてお試しください。', vi: 'Mã tin nhắn đồng bộ bị xung đột. Hãy tải lại và thử lại.' },
   '三端面试': { en: 'Shared interview', ja: '共有面接', vi: 'Phỏng vấn đồng bộ' },
   '正在读取三端共享记录…': { en: 'Loading shared interview history…', ja: '共有面接の記録を読み込んでいます…', vi: 'Đang tải lịch sử phỏng vấn đồng bộ…' },
