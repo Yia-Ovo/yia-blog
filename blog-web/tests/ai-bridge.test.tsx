@@ -561,7 +561,7 @@ it('keeps sixteen historical desktop receipts out of the chat while all failed q
   expect(review.textContent).toContain('执行状态待本机核对')
   expect(review.textContent).not.toContain(other.content)
   expect(review.textContent).not.toContain(api.content)
-  expect(review.querySelector('button')).toBeNull()
+  expect(review.querySelectorAll('.ai-bridge-review-actions button')).toHaveLength(reviewJobs.length * 2)
   expect(container.querySelector('.ai-bridge-history summary')?.textContent).toBe('最近同步记录（6）')
   expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeDialog)
   expect(JSON.stringify(jobs)).toBe(before)

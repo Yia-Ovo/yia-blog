@@ -89,6 +89,9 @@ function AIWorkspace() {
   const bridgeRevision = useRef(0)
   const bridgeEnabled = useRef(false)
   const bridgeReadRequest = useRef<AbortController | null>(null)
+  const bridgeReviewRequests = useRef(new Map<string, AbortController>())
+  const bridgeReviewedJobs = useRef(new Map<string, string>())
+  const bridgeFocusFrame = useRef(0)
   const [localContinuation, setLocalContinuation] = useState(false)
   const bridgeRequest = useRef<{ id: string; thread: string; content: string; attachmentIds: string[] } | null>(null)
   const acceptedBridgeRequests = useRef(new Set<string>())
@@ -180,7 +183,7 @@ function AIWorkspace() {
   useEffect(() => {
     alive.current = true
     const abort = new AbortController(); void load(abort.signal)
-    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); importRequest.current?.abort(); sharedOlderRequest.current?.abort(); bridgeReadRequest.current?.abort() }
+    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); importRequest.current?.abort(); sharedOlderRequest.current?.abort(); bridgeReadRequest.current?.abort(); for (const request of bridgeReviewRequests.current.values()) request.abort(); cancelAnimationFrame(bridgeFocusFrame.current) }
   }, [load])
 
   const refreshOverview = useCallback(async (signal?: AbortSignal) => {
@@ -215,6 +218,13 @@ function AIWorkspace() {
     return () => abort.abort()
   }, [overview?.private_knowledge_enabled, refreshImports])
 
+  const preserveBridgeReviews = useCallback((value: AIBridge | null) => {
+    if (!value) return null
+    const ids = new Set(value.jobs.map(job => job.id))
+    for (const id of bridgeReviewedJobs.current.keys()) if (!ids.has(id)) bridgeReviewedJobs.current.delete(id)
+    return { ...value, jobs: value.jobs.map(job => job.reviewed_at || !bridgeReviewedJobs.current.has(job.id) ? job : { ...job, reviewed_at: bridgeReviewedJobs.current.get(job.id) }) }
+  }, [])
+
   const refreshBridge = useCallback(async (signal?: AbortSignal) => {
     if (!alive.current || !bridgeEnabled.current || signal?.aborted) return
     const revision = ++bridgeRevision.current
@@ -225,7 +235,7 @@ function AIWorkspace() {
     try {
       const value = await aiApi.bridge(abort.signal)
       if (!alive.current || !bridgeEnabled.current || abort.signal.aborted || revision !== bridgeRevision.current) return
-      setBridge(value); setBridgeReadFailed(false)
+      setBridge(preserveBridgeReviews(value)); setBridgeReadFailed(false)
     } catch (cause) {
       if (!alive.current || !bridgeEnabled.current || abort.signal.aborted || revision !== bridgeRevision.current) return
       setBridge(current => current ? { ...current, online: false } : null); setBridgeReadFailed(true)
@@ -234,11 +244,11 @@ function AIWorkspace() {
       signal?.removeEventListener('abort', cancel)
       if (bridgeReadRequest.current === abort) bridgeReadRequest.current = null
     }
-  }, [])
+  }, [preserveBridgeReviews])
 
   useEffect(() => {
     bridgeEnabled.current = overview?.private_knowledge_enabled === true
-    if (!overview?.private_knowledge_enabled) { setBridge(null); setLocalContinuation(false); return }
+    if (!overview?.private_knowledge_enabled) { bridgeReviewedJobs.current.clear(); for (const request of bridgeReviewRequests.current.values()) request.abort(); setBridge(null); setLocalContinuation(false); return }
     const abort = new AbortController(); let timer: ReturnType<typeof setTimeout>
     async function poll() {
       // 目录与电脑能力分别更新，一侧失败不丢弃另一侧已经返回的结果。
@@ -251,6 +261,34 @@ function AIWorkspace() {
     void poll()
     return () => { bridgeEnabled.current = false; ++bridgeRevision.current; bridgeReadRequest.current?.abort(); abort.abort(); clearTimeout(timer) }
   }, [overview?.private_knowledge_enabled, refreshBridge, refreshImports])
+
+  function viewBridgeOriginal(threadID: string) {
+    // 当前弹窗只列出本聊天任务；查看结果不重新读取或清除草稿、附件与未确认回执。
+    if (!alive.current || !originalMode || threadID !== localThreadID) return false
+    // 原生弹窗先由子组件关闭，再把焦点交还消息区，避免在 inert 区域聚焦失败。
+    cancelAnimationFrame(bridgeFocusFrame.current)
+    bridgeFocusFrame.current = requestAnimationFrame(() => { bridgeFocusFrame.current = 0; if (alive.current) messagesPane.current?.focus({ preventScroll: true }) })
+    return true
+  }
+
+  async function acknowledgeBridge(id: string) {
+    const job = desktopJobs.find(value => value.id === id)
+    if (!alive.current || !bridgeEnabled.current || !job || bridgeReviewRequests.current.has(id)) return
+    const abort = new AbortController()
+    bridgeReviewRequests.current.set(id, abort)
+    try {
+      const value = await aiApi.reviewBridge(id, abort.signal)
+      if (!alive.current || !bridgeEnabled.current || abort.signal.aborted) return
+      if (!value || value.id !== id || value.thread_id !== job.thread_id || value.executor === 'api' || !['failed', 'uncertain'].includes(value.status) || typeof value.reviewed_at !== 'string' || !Number.isFinite(Date.parse(value.reviewed_at))) throw new Error(t('服务响应格式不正确，请稍后重试。'))
+      bridgeReviewedJobs.current.set(id, value.reviewed_at)
+      // 单条核对回执只合并核对时间，旧轮询不能复活提醒或覆盖其他新任务。
+      ++bridgeRevision.current
+      bridgeReadRequest.current?.abort()
+      setBridge(current => current ? { ...current, jobs: current.jobs.map(item => item.id === id ? { ...item, reviewed_at: value.reviewed_at } : item) } : current)
+    } finally {
+      if (bridgeReviewRequests.current.get(id) === abort) bridgeReviewRequests.current.delete(id)
+    }
+  }
 
   useEffect(() => {
     if (!activeHistoryID || importBusy || importUnavailable) return
@@ -501,7 +539,7 @@ function AIWorkspace() {
     if (importUnavailable || sending || waiting || importBusy || attachmentLock.current || input.trim() || attachments.length || bridgeAttachments.length) return
     changeContext('project')
     setInput(t('请根据 yia-blog 源码和面试资料进行 Go 后端模拟面试。每次只问一道题，等我回答后指出正确点与遗漏，结合文件和函数解释，再追问。先从项目请求流程开始；资料不足时明确说明，不要假设我已掌握。'))
-    questionField.current?.focus()
+    questionField.current?.focus({ preventScroll: true })
   }
 
   function continueImport() {
@@ -512,13 +550,13 @@ function AIWorkspace() {
     setOriginImportID(localThreadID); setImportSelected(''); setLocalContinuation(false)
     // 只切换查看路线，保留同绑定网页请求及原聊天可能已入队的请求编号。
     setConversation(null); setContextMode('project')
-    setError(''); setImportError(''); document.getElementById('ai-question')?.focus()
+    setError(''); setImportError(''); document.getElementById('ai-question')?.focus({ preventScroll: true })
   }
 
   function continueOriginal() {
     if (importUnavailable || !localThreadID || importBusy || sending || attachmentLock.current || attachments.length) return
     setLocalContinuation(true); request.current = null
-    setError(''); setImportError(''); followLatest.current = true; document.getElementById('ai-question')?.focus()
+    setError(''); setImportError(''); followLatest.current = true; document.getElementById('ai-question')?.focus({ preventScroll: true })
   }
 
   function changeContext(mode: AIContextMode) {
@@ -683,7 +721,7 @@ function AIWorkspace() {
       <div className="ai-heading-title"><p className="eyebrow">YOUR WORKSPACE</p><h1 id="ai-title">{t('AI 助手')}<span className="accent-dot">.</span></h1></div>
       <div className="ai-heading-actions">
         <button type="button" className="icon-button ai-mobile-history" aria-label={t('历史对话')} onClick={() => historyDialog.current?.showModal()} disabled={!overview}><UiIcon name="clock" size={18} /></button>
-        {overview?.private_knowledge_enabled && <AIBridgePanel value={bridge} refresh={refreshBridge} jobs={desktopJobs} />}
+        {overview?.private_knowledge_enabled && <AIBridgePanel key={`${bridge?.device_id || ''}:${localThreadID}`} value={bridge} refresh={refreshBridge} jobs={desktopJobs} onViewOriginal={viewBridgeOriginal} onAcknowledge={acknowledgeBridge} actionsBusy={sending || importBusy || attachmentBusy || bridgeUploading} />}
         {overview?.private_knowledge_enabled && <details ref={toolsMenu} className="ai-tools" onKeyDown={event => { if (event.key === 'Escape') closeTools() }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}>
           <summary aria-label={t('聊天工具')}><UiIcon name="grip" size={18} /></summary>
           <div className="ai-tool-menu">
@@ -704,7 +742,7 @@ function AIWorkspace() {
           <div className="ai-chat">
             <div className="ai-chat-toolbar"><h2>{sharedMode ? t('模拟面试') : importUnavailable ? t('本地 Codex 历史') : activeHistoryID ? importHistory?.id === activeHistoryID ? importHistory.title : t('本地 Codex 历史') : conversation?.title || t(originImportID ? '继续本地对话' : '新建对话')}</h2>{!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}<button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}</button>{selected && !originalMode && !importUnavailable && <button type="button" className="icon-button" aria-label={t('删除对话')} title={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
             <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" /><div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content">
-              {!sharedMode && !importUnavailable && !activeHistoryID && !conversation?.messages?.length && <div className="ai-empty"><div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div><p className="eyebrow">YIA-BLOG / YOUR WORKSPACE</p><h2>{t('今天想聊什么？')}</h2><p>{t('练一道面试题，或把项目里的一个问题讲清楚。')}</p><div className="ai-prompts">{prompts.map(prompt => <button type="button" key={prompt.title} onClick={() => { setInput(t(prompt.question)); document.getElementById('ai-question')?.focus() }}><UiIcon name={prompt.icon} size={19} /><strong>{t(prompt.title)}</strong><span>{t(prompt.question)}</span><UiIcon name="arrow" size={15} /></button>)}</div></div>}
+              {!sharedMode && !importUnavailable && !activeHistoryID && !conversation?.messages?.length && <div className="ai-empty"><div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div><p className="eyebrow">YIA-BLOG / YOUR WORKSPACE</p><h2>{t('今天想聊什么？')}</h2><p>{t('练一道面试题，或把项目里的一个问题讲清楚。')}</p><div className="ai-prompts">{prompts.map(prompt => <button type="button" key={prompt.title} onClick={() => { setInput(t(prompt.question)); document.getElementById('ai-question')?.focus({ preventScroll: true }) }}><UiIcon name={prompt.icon} size={19} /><strong>{t(prompt.title)}</strong><span>{t(prompt.question)}</span><UiIcon name="arrow" size={15} /></button>)}</div></div>}
               {sharedMode && <div className="ai-import-banner">
                 <p>{t('在哪聊由哪端回答，三端只同步消息和进度。')}</p>
                 {sharedLoading && <p className="small-help" role="status">{t('正在读取三端共享记录…')}</p>}

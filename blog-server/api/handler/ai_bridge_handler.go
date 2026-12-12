@@ -29,6 +29,19 @@ func (h *AIHandler) RevokeBridge(c *gin.Context) {
 	aiWrite(c, nil, h.app.RevokeBridge(ctx, id))
 }
 
+// ReviewBridge 只绑定记录编号，身份取自管理员鉴权。
+func (h *AIHandler) ReviewBridge(c *gin.Context) {
+	ctx, cancel, id := aiSizedRequest(c, 4096)
+	defer cancel()
+	var req dto.AIBridgeReviewReq
+	if c.ShouldBindJSON(&req) != nil {
+		aiWrite(c, nil, common.ParamErr)
+		return
+	}
+	value, err := h.app.ReviewBridge(ctx, service.AIBridgeReviewCommand{AdminID: id, JobID: req.ID})
+	aiWrite(c, value, err)
+}
+
 func (h *AIHandler) SendBridge(c *gin.Context) {
 	ctx, cancel, id := aiSizedRequest(c, 32<<10)
 	defer cancel()

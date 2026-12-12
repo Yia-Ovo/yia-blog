@@ -1275,6 +1275,112 @@ class SyncIsolationTests(unittest.TestCase):
                 self.assertFalse(obj.state_path.exists())
 
 
+    def test_background_upload_failure_with_confirmed_catalog_reaches_claim(self):
+        for stage in ('heartbeat', 'sync'):
+            for cached in (False, True):
+                with self.subTest(stage=stage, cached=cached), tempfile.TemporaryDirectory() as path:
+                    obj = self.fixture(path)
+                    bad, good = self.thread(path, 'fixture-bad-thread'), self.thread(path, 'fixture-good-thread')
+                    self.seed_old_state(obj, bad)
+                    obj.state['sync_titles'] = {bad['id']: 'previous accepted title'}
+                    if cached:
+                        obj.archive_catalog_supported = True
+                        obj.state['catalog_archived'] = {bad['id']: False, good['id']: False}
+                    jobs_before = json.dumps(obj.state['jobs'], sort_keys=True)
+                    obj.rpc = self.rpc([bad, good])
+                    claim = {'lease': 'fixture-lease', 'job': {'id': 'fixture-request', 'thread_id': good['id'],
+                             'status': 'claimed', 'executor': 'desktop', 'content': 'fixture current request'}}
+                    heartbeats = []
+                    def reply(method, data):
+                        if method == 'heartbeat':
+                            heartbeats.append(True)
+                            if stage == 'heartbeat' and len(heartbeats) == 2:
+                                raise bridge.BridgeError('fixture body heartbeat failed')
+                            return {'archive_catalog': True, 'offline_history': False}
+                        if method == 'sync' and data['id'] == bad['id']:
+                            raise bridge.BridgeError('fixture unrelated body upload failed')
+                        return claim if method == 'claim' else None
+                    obj.http = FakeHTTP(reply)
+                    with patch.object(obj, 'execute') as execute, patch.object(bridge, 'local_rpc') as connect:
+                        obj.once()
+                    execute.assert_called_once_with(claim)
+                    connect.assert_not_called()
+                    self.assertEqual(obj.state['sync'][bad['id']], 100)
+                    self.assertEqual(obj.state['sync_titles'][bad['id']], 'previous accepted title')
+                    self.assertEqual(obj.state['history_checkpoints'][bad['id']], bad['turns'][0]['id'])
+                    self.assertEqual(obj.state['sync'][good['id']], good['updatedAt'])
+                    self.assertIs(obj.state['catalog_archived'][bad['id']], False)
+                    self.assertEqual(json.dumps(obj.state['jobs'], sort_keys=True), jobs_before)
+                    self.assertEqual(obj.http.calls[-1][0], 'claim')
+                    self.assertGreater(obj.last_sync, 0)
+                    self.assertFalse(any(method in ('thread/resume', 'turn/start', 'turn/interrupt') for method, _ in obj.rpc.calls))
+                    saved = json.loads(obj.state_path.read_text(encoding='utf-8'))
+                    self.assertEqual(saved['sync'][bad['id']], 100)
+                    self.assertEqual(saved['sync_titles'][bad['id']], 'previous accepted title')
+                    self.assertEqual(json.dumps(saved['jobs'], sort_keys=True), jobs_before)
+
+    def test_upload_failure_without_trusted_catalog_or_with_auth_disconnect_deadline_stops_claim(self):
+        for fault in ('unsupported-catalog', 'missing-catalog', 'invalid-catalog', 'changed-archive', 'catalog-failure', 'device-auth', 'rpc-disconnect', 'deadline'):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as path:
+                obj = self.fixture(path)
+                bad = self.thread(path, 'fixture-bad-thread')
+                self.seed_old_state(obj, bad)
+                obj.rpc = self.rpc([bad])
+                failure = bridge.DeviceAuthError('fixture revoked') if fault == 'device-auth' else \
+                    bridge.RPCDisconnected('fixture sync') if fault == 'rpc-disconnect' else \
+                    bridge.DeadlineExpired('fixture expired') if fault == 'deadline' else \
+                    bridge.BridgeError('fixture upload failure')
+                def reply(method, data):
+                    if method == 'heartbeat':
+                        return {'archive_catalog': fault != 'unsupported-catalog', 'offline_history': False}
+                    if method == 'catalog' and fault == 'catalog-failure':
+                        raise failure
+                    if method == 'sync':
+                        if fault == 'missing-catalog':
+                            obj.state['catalog_archived'].pop(bad['id'], None)
+                        elif fault == 'invalid-catalog':
+                            obj.state['catalog_archived'] = None
+                        elif fault == 'changed-archive':
+                            obj.state['catalog_archived'][bad['id']] = True
+                        raise failure
+                    return None
+                obj.http = FakeHTTP(reply)
+                with patch.object(obj, 'execute') as execute, patch.object(bridge, 'local_rpc') as connect:
+                    with self.assertRaises(type(failure)):
+                        obj.once()
+                execute.assert_not_called()
+                connect.assert_not_called()
+                self.assertFalse(any(method == 'claim' for method, _ in obj.http.calls))
+                self.assertEqual(obj.state['sync'][bad['id']], 100)
+                self.assertEqual(obj.state['history_checkpoints'][bad['id']], bad['turns'][0]['id'])
+                self.assertEqual(obj.last_sync, 0)
+                self.assertFalse(any(method in ('thread/resume', 'turn/start', 'turn/interrupt') for method, _ in obj.rpc.calls))
+
+    def test_selected_body_upload_failure_preserves_started_job_without_completed_report(self):
+        with tempfile.TemporaryDirectory() as path:
+            obj = self.fixture(path)
+            thread = self.thread(path, 'fixture-selected-thread')
+            self.seed_old_state(obj, thread)
+            obj.archive_catalog_supported = True
+            obj.state['catalog_archived'] = {thread['id']: False}
+            obj.rpc = self.rpc([thread])
+            claim = {'lease': 'fixture-lease', 'job': {'id': 'fixture-request', 'thread_id': thread['id']}}
+            obj.state['jobs'][claim['job']['id']] = {'phase': 'started', 'thread': thread['id'],
+                                                    'turn': thread['turns'][0]['id'], 'deadline': 1234567890}
+            jobs_before = json.dumps(obj.state['jobs'], sort_keys=True)
+            def reply(method, data):
+                if method == 'sync':
+                    raise bridge.BridgeError('fixture selected body upload failed')
+                return None
+            obj.http = FakeHTTP(reply)
+            with self.assertRaises(bridge.BridgeError):
+                obj.finish_turn(claim, thread['turns'][0], deadline=bridge.time.monotonic() + 20)
+            self.assertFalse(any(method in ('claim', 'report') for method, _ in obj.http.calls))
+            self.assertEqual(json.dumps(obj.state['jobs'], sort_keys=True), jobs_before)
+            self.assertEqual(obj.state['sync'][thread['id']], 100)
+            self.assertFalse(any(method in ('thread/resume', 'turn/start', 'turn/interrupt') for method, _ in obj.rpc.calls))
+
+
 class ExportTimestampTests(unittest.TestCase):
     def user(self, identity, **fields):
         return {'id': identity, 'type': 'userMessage', 'content': [{'type': 'text', 'text': identity}], **fields}

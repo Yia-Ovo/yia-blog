@@ -38,6 +38,7 @@ type AIBridgeJobModel struct {
 	Answer      string                    `json:"answer,omitempty"`   // API 答复属于队列记录，导入同步不能修改。
 	CreatedAt   time.Time                 `json:"created_at"`
 	UpdatedAt   time.Time                 `json:"updated_at"`
+	ReviewedAt  *time.Time                `json:"reviewed_at,omitempty"`
 	LeaseUntil  time.Time                 `json:"lease_until"`
 	Attachments []AIBridgeAttachmentModel `json:"attachments,omitempty"`
 }

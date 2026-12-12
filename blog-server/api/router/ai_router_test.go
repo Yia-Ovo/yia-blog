@@ -58,7 +58,7 @@ func TestAIBridgeRoutesRejectAnonymousAndOrdinaryAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/bridge", "/bridge/pair", "/bridge/revoke", "/bridge/send", "/bridge/attachment", "/bridge/attachment/preview"} {
+	for _, path := range []string{"/bridge", "/bridge/pair", "/bridge/revoke", "/bridge/review", "/bridge/send", "/bridge/attachment", "/bridge/attachment/preview"} {
 		method := "POST"
 		if path == "/bridge" {
 			method = "GET"

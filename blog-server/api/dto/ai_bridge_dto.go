@@ -24,6 +24,7 @@ type AIBridgeJob struct {
 	Answer      string               `json:"answer,omitempty"`
 	CreatedAt   time.Time            `json:"created_at"`
 	UpdatedAt   time.Time            `json:"updated_at"`
+	ReviewedAt  *time.Time           `json:"reviewed_at,omitempty"` // nil 表示尚未确认，不改变任务状态。
 	Attachments []AIBridgeAttachment `json:"attachments,omitempty"`
 }
 
@@ -56,6 +57,11 @@ type AIBridgeSendReq struct {
 	ThreadID      string   `json:"thread_id" binding:"required,max=64"`
 	Content       string   `json:"content" binding:"max=4000"`
 	AttachmentIDs []string `json:"attachment_ids" binding:"max=3,dive,required,min=16,max=64"`
+}
+
+// AIBridgeReviewReq 只接收记录编号，身份和确认时间均由服务器确定。
+type AIBridgeReviewReq struct {
+	ID string `json:"id" binding:"required,min=16,max=64"`
 }
 
 // AIBridgeClientReq 的缺失字段兼容旧设备；只有本次请求明确支持时才可领取附件任务。

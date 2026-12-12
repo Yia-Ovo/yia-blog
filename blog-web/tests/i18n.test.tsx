@@ -64,7 +64,7 @@ async function input(selector: string, value: string) {
 describe('language preferences and messages', () => {
   it('has complete translations with the same interpolation fields in all languages', () => {
     const fields = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort()
-    expect(Object.keys(messages).length).toBe(829)
+    expect(Object.keys(messages).length).toBe(837)
     for (const [source, values] of Object.entries(messages)) {
       for (const language of ['en', 'ja', 'vi'] as const) {
         expect(values[language].trim(), source + ' / ' + language).not.toBe('')

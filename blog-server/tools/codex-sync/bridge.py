@@ -756,8 +756,19 @@ class Bridge:
                     if value:
                         value['archived'] = archived
                         value['catalog_updated_at'] = dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
-                        self.http.post('heartbeat', {'supports_attachments': True}, deadline=deadline)
-                        self.http.post('sync', value, deadline=deadline)
+                        try:
+                            self.http.post('heartbeat', {'supports_attachments': True}, deadline=deadline)
+                            self.http.post('sync', value, deadline=deadline)
+                        except (DeviceAuthError, RPCDisconnected, DeadlineExpired):
+                            raise
+                        except (BridgeError, OSError, ValueError):
+                            catalog = self.state.get('catalog_archived')
+                            if selected or getattr(self, 'archive_catalog_supported', False) is not True \
+                                    or not isinstance(catalog, dict) or catalog.get(identity) is not archived:
+                                raise
+                            deadline_timeout(45, deadline)
+                            # 当前目录已确认时，单条正文上传失败不阻塞其他任务；水位仍保留旧值。
+                            continue
                         self.state['sync'][identity] = thread['updatedAt']
                         if not isinstance(self.state.get('sync_titles'), dict):
                             self.state['sync_titles'] = {}

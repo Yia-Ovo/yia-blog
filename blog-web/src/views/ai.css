@@ -63,9 +63,13 @@
 .ai-jump-latest:hover { border-color: var(--accent); color: var(--accent-strong); }
 .ai-code-dialog { width: min(900px, calc(100% - 32px)); }
 .ai-bridge-dialog p { overflow-wrap: anywhere; }
+.ai-bridge-dialog > header { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.ai-bridge-dialog > header > .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
 .ai-bridge-history, .ai-bridge-review { margin: 16px 0; border: 1px solid var(--border); border-radius: 10px; }
 .ai-bridge-history > summary, .ai-bridge-review > summary { padding: 10px 12px; color: var(--muted-strong); font-size: 12px; cursor: pointer; }
 .ai-bridge-history > ol, .ai-bridge-review > ol, .ai-bridge-pending > ol { max-height: min(280px, 40dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0 12px; list-style: none; }
+.ai-bridge-review-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; }
+.ai-bridge-review-actions > .ai-tool-button { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
 .ai-bridge-history li, .ai-bridge-review li, .ai-bridge-pending li { padding: 10px 0; border-top: 1px solid var(--border); }
 .ai-bridge-history li > p, .ai-bridge-review li > p, .ai-bridge-pending li > p { margin: 0 0 6px; white-space: pre-wrap; font-size: 12px; line-height: 1.7; }
 .ai-bridge-history li > small, .ai-bridge-review li > small, .ai-bridge-pending li > small { color: var(--accent-strong); font-size: 11px; }
@@ -199,6 +203,8 @@
 }
 @media (max-width: 760px) {
   .studio-shell[data-workspace="ai"] .site-sidebar { flex-shrink: 0; padding: 10px 16px 8px; }
+  /* 原生模态位于顶层，单独按可见窗口居中，避免键盘平移后关闭入口留在屏幕外。 */
+  .ai-bridge-dialog { position: fixed; inset-block: var(--ai-viewport-top, 0px) calc(100% - var(--ai-viewport-top, 0px) - var(--ai-viewport-height, 100dvh)); max-height: calc(var(--ai-viewport-height, 100dvh) - 40px); margin-block: auto; }
   .studio-shell[data-workspace="ai"] .brand > span { font-size: 24px; }
   .studio-shell[data-workspace="ai"] .brand small { font-size: 8px; }
   .studio-shell[data-workspace="ai"] .site-sidebar .main-nav { margin-top: 6px; padding-block: 2px; gap: 4px; }

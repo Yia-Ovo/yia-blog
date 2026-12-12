@@ -29,6 +29,7 @@ type AIBridgeJob struct {
 	ID, ThreadID, Content, Status, Lease, TurnID, Message string
 	Executor, Answer                                      string
 	CreatedAt, UpdatedAt, LeaseUntil                      time.Time
+	ReviewedAt                                            *time.Time // 仅记录所有者已查看，nil 兼容旧记录；不改变执行状态。
 	Attachments                                           []AIBridgeAttachment
 }
 
