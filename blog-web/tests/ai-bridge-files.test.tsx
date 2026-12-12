@@ -26,6 +26,13 @@ const officialLongFiles = () => {
     new File([new Uint8Array([0x50, 0x4b, 0, 2, 0x80])], `${title}（附件二）.docx`, { type }),
   ]
 }
+const phoneSourceFiles = () => {
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  return [
+    new File([new Uint8Array([0x50, 0x4b, 0, 1, 0xff])], '附件2：2027年度广西壮族自治区公安机关人民警察特殊职位招录人工智能与大数据侦察职位专业科目测试和专业技能测试大纲1797094397（来源:公考雷达APP）.docx', { type }),
+    new File([new Uint8Array([0x50, 0x4b, 0, 2, 0x80])], '附件1：职位计划（来源:公考雷达APP）.docx', { type }),
+  ]
+}
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -177,8 +184,48 @@ it.each([false, true])('keeps the valid file from a mixed selection and preserve
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bridge/attachment') || String(url).includes('/bridge/send') || String(url).endsWith('/ai/send'))).toBe(false)
 })
 
-it('keeps compatible names and raw bytes stable through a lost upload receipt and fresh IDs after changing the accepted question', async () => {
-  const files = officialLongFiles()
+it('displays the phone source filenames and uploads their compatible names with both original byte streams', async () => {
+  const files = phoneSourceFiles(), uploaded: ReturnType<typeof metadata>[] = []
+  const requests: Record<string, unknown>[] = []
+  let queuedReached!: () => void
+  const queued = new Promise<void>(resolve => { queuedReached = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/bridge/attachment')) {
+      const body = options.body as FormData, file = body.get('file') as File
+      const original = files[uploaded.length]!
+      expect(file.name).toBe(original.name.replace(/:/g, '：'))
+      expect(file.type).toBe(original.type)
+      expect(file.size).toBe(original.size)
+      expect(await readBytes(file)).toEqual(await readBytes(original))
+      const result = metadata(body); uploaded.push(result); return reply(result)
+    }
+    if (url.includes('/bridge/send')) {
+      expect(uploaded).toHaveLength(2)
+      const body = JSON.parse(options.body as string); requests.push(body); queuedReached()
+      return reply({ ...body, attachments: uploaded, executor: 'desktop', status: 'queued', message: '' })
+    }
+    return normalFetch(url)
+  }))
+  await openOriginal(); await chooseFiles(files)
+  const labels = Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span'))
+  expect(labels.map(label => label.title)).toEqual(files.map(file => file.name))
+  for (const [index, label] of labels.entries()) {
+    expect(label.textContent).toContain(files[index]!.name)
+    expect(label.textContent).toContain(`发送文件名：${files[index]!.name.replace(/:/g, '：')}`)
+  }
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bridge/attachment'))).toBe(false)
+  await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await queued })
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toMatchObject({ thread_id: thread.id, content: '', attachment_ids: uploaded.map(value => value.id) })
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)
+})
+
+it.each([
+  ['long titles', officialLongFiles],
+  ['phone source colons', phoneSourceFiles],
+] as const)('keeps compatible names and raw bytes stable through lost receipts and fresh IDs after changing the accepted question (%s)', async (_label, makeFiles) => {
+  const files = makeFiles()
   const uploads: ReturnType<typeof metadata>[] = []
   const requests: { id: string; thread_id: string; content: string; attachment_ids: string[] }[] = []
   const stored = new Map<string, { value: ReturnType<typeof metadata>; bytes: number[]; jobID: string }>()

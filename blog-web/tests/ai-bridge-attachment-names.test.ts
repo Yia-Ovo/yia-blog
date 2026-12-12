@@ -81,6 +81,41 @@ it('gives two official-style long Chinese DOCX names distinct compatible names a
   }
 })
 
+it('accepts the phone screenshot title with a colon in its source label without changing original bytes', async () => {
+  const name = '附件2：2027年度广西壮族自治区公安机关人民警察特殊职位招录人工智能与大数据侦察职位专业科目测试和专业技能测试大纲1797094397（来源:公考雷达APP）.docx'
+  const contents = [0x50, 0x4b, 0, 0xff, 0x80]
+  const file = new File([new Uint8Array(contents)], name, {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: 73,
+  })
+  const draft = prepareBridgeAttachment(file)
+  expect(transmittedName(draft)).toBe(name.replace(/:/g, '：'))
+  expect(transmittedName(draft)).not.toContain(':')
+  expect(draft.file).toBe(file)
+  expect(draft.file.name).toBe(name)
+  expect(draft.file.lastModified).toBe(73)
+  expect(await readBytes(draft.file)).toEqual(contents)
+  expect(verifyBridgeAttachment(receipt(draft), draft)).toEqual(receipt(draft))
+  expect(() => verifyBridgeAttachment({ ...receipt(draft), name }, draft)).toThrow('上传响应不完整')
+})
+
+it.each(['report:2027.docx', '岗位（来源:公考雷达APP）.docx'])('converts title colons to full-width punctuation for transmission: %s', name => {
+  const file = new File(['unchanged content'], name)
+  const draft = prepareBridgeAttachment(file)
+  expect(draft.file).toBe(file)
+  expect(draft.file.name).toBe(name)
+  expect(transmittedName(draft)).toBe(name.replace(/:/g, '：'))
+})
+
+it('applies the byte limit after converting a title colon', () => {
+  const file = new File(['original bytes'], '文'.repeat(78) + ':.pdf')
+  expect(nameBytes(file.name)).toBe(239)
+  expect(nameBytes(file.name.replace(/:/g, '：'))).toBe(241)
+  const draft = prepareBridgeAttachment(file)
+  expect(draft.file).toBe(file)
+  expectCompatibleName(draft, '.pdf')
+  expect(transmittedName(draft)).not.toContain(':')
+})
+
 it('normalizes NFD before applying name limits while keeping the original File and bytes', async () => {
   const name = 'e\u0301'.repeat(59) + '.txt'
   expect([...name].length).toBeGreaterThan(120)
@@ -116,7 +151,8 @@ it('shortens a name that exceeds only the Windows UTF-16 bound', () => {
 it.each([
   '../outside.docx',
   'folder\\outside.docx',
-  'report:2027.docx',
+  'C:outside.docx',
+  'c:\\folder\\outside.docx',
   'report?.docx',
   'report\u0000.docx',
   'report\u0085.docx',

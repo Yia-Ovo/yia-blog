@@ -24,12 +24,12 @@ function compatibleName(name: string, id: string): string {
 export function prepareBridgeAttachment(file: File): AIBridgeAttachmentDraft {
   const name = file.name.normalize('NFC')
   const stem = name.split('.')[0]!
-  if (!name.trim() || /[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/.test(name) || /[. ]$/.test(name)
+  if (!name.trim() || /^[a-z]:/i.test(name) || /[<>"/\\|?*\u0000-\u001f\u007f-\u009f]/.test(name) || /[. ]$/.test(name)
     || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(stem)) throw new Error('附件文件名无效。')
   if (file.size > AI_BRIDGE_FILE_LIMIT) throw new Error('每个文件最多 5 MB。')
   const id = crypto.randomUUID()
-  // 只指定兼容的传输名称，原 File 和字节始终保留；重试继续复用该名称。
-  const uploadName = compatibleName(name, id)
+  // iOS 标题可含英文冒号；仅替换传输名称，原 File 与字节保留，重试复用。
+  const uploadName = compatibleName(name.replace(/:/g, '：'), id)
   return { id, file, ...(uploadName !== file.name ? { uploadName } : {}) }
 }
 
