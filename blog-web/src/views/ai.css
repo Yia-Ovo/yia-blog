@@ -189,9 +189,12 @@
 .ai-memory .small-help { font-size: 12px; line-height: 1.9; }
 .ai-memory textarea { width: 100%; min-height: 160px; max-height: 45dvh; padding: 14px; font-size: 13px; }
 .ai-memory .ai-privacy { margin: 20px 0 0; border-top: 1px solid var(--border); padding-top: 14px; font-size: 10px; }
-.ai-history-dialog { position: fixed; inset: 0 auto 0 0; width: min(300px, calc(100% - 40px)); max-width: none; height: var(--ai-viewport-height, 100dvh); max-height: none; min-height: 0; overflow: hidden; margin: 0; border-radius: 0 16px 16px 0; padding: 65px 18px 24px; }
+.ai-history-dialog { position: fixed; inset: var(--ai-viewport-top, 0px) auto auto 0; width: min(300px, calc(100% - 40px)); max-width: none; height: var(--ai-viewport-height, 100dvh); max-height: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; border-radius: 0 16px 16px 0; padding: 16px 18px 24px; }
 .ai-history-dialog[open] { display: flex; flex-direction: column; }
-.ai-dialog-close { position: absolute; top: 16px; right: 16px; }
+.ai-history-dialog > .ai-dialog-close { position: sticky; top: 0; align-self: flex-end; flex-shrink: 0; z-index: 1; width: 44px; height: 44px; margin: 0 -2px 13px 0; background: var(--surface); }
+.ai-history-dialog .ai-conversation-list, .ai-history-dialog .ai-import-rail .ai-conversation-list { min-height: 44px; }
+.ai-history-dialog .ai-import-rail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ai-history-dialog .form-error { overflow-wrap: anywhere; }
 @media (max-width: 1100px) {
   .ai-layout { grid-template-columns: 200px minmax(0, 1fr); }
   .ai-heading { flex-wrap: wrap; gap: 10px; }
@@ -324,10 +327,14 @@
     .ai-heading .ai-mobile-history { display: grid; }
   }
 }
-@container ai-viewport (max-height: 440px) {
-  .ai-history-dialog { padding: 56px 14px 12px; }
+@container ai-viewport (max-height: 640px) {
+  .ai-history-dialog { padding: 16px 14px 12px; }
+  .ai-history-dialog > .ai-dialog-close { margin-right: 2px; margin-bottom: 4px; }
   .ai-history-dialog .ai-project-card, .ai-history-dialog .ai-import-rail > .small-help, .ai-history-dialog .ai-rail-footer small { display: none; }
   .ai-history-dialog .ai-rail-label { margin-block: 10px 6px; }
+  /* 短屏保留列表可操作高度，超出空间的说明与操作由弹窗内部滚动承接。 */
+  .ai-history-dialog .ai-conversation-list, .ai-history-dialog .ai-import-rail .ai-conversation-list { flex: 0 0 auto; height: auto; max-height: min(160px, calc(var(--ai-viewport-height, 100dvh) / 4)); }
+  .ai-history-dialog .ai-import-rail { flex: 0 0 auto; overflow: visible; margin-top: 10px; padding-top: 0; }
   .ai-history-dialog .ai-rail-footer { margin-top: 8px; padding-top: 8px; }
 }
 .ai-import-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
