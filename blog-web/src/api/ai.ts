@@ -4,7 +4,7 @@ export interface AISource { path: string; line: number; updated_at: string; exce
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
 export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; model_key?: AIModelKey; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[]; shared_source?: 'codex' | 'claude' | 'web' }
 export type AIContextMode = 'general' | 'project'
-export type AIModelKey = 'default' | 'gemini'
+export type AIModelKey = 'default' | 'gemini' | 'cc'
 export interface AIModelOption { id: AIModelKey; name: string; model: string }
 export interface AIConversation { id: string; context_mode: AIContextMode; model_key?: AIModelKey; origin_import_id?: string; shared_record_id?: string; title: string; update_at: string; messages?: AIMessage[] }
 export interface AISharedView { revision: number; context: string; context_hash: string; total: number; next_before: number; messages: { id: string; source: 'codex' | 'claude' | 'web'; role: 'user' | 'assistant'; content: string; create_at: string }[] }

@@ -140,6 +140,7 @@ func aiProviderTestApp(t *testing.T, cfg config.AIConfig) *appSrv.AIAppService {
 	t.Helper()
 	t.Setenv(consts.AIKeyEnv, "")
 	t.Setenv(consts.AIGeminiKeyEnv, "")
+	t.Setenv(consts.AICCKeyEnv, "")
 	cfg.DataDir = filepath.Join(t.TempDir(), "state")
 	cfg.KnowledgeDir = filepath.Join(t.TempDir(), "knowledge")
 	cfg.AllowedAdminIDs = []uint64{1}

@@ -78,6 +78,12 @@ ai:
     base_url: https://anyrouter.top/v1
     model: gemini-4-neon
     # 可用YIA_GEMINI_API_KEY覆盖；同一服务地址才可复用YIA_AI_API_KEY。
+  # CC格式使用标准Messages接口；确认普通API通道可用后再显式启用。
+  cc:
+    enabled: false
+    base_url: https://anyrouter.top/v1
+    model: gemini-4-neon-cc-format
+    # 可用YIA_CC_API_KEY覆盖；同址时依次复用默认、Neon通道密钥。
   # 后端环境变量 YIA_AI_API_KEY；不要在前端或公开配置中填写密钥。
   allowed_admin_ids: []
   allow_all_admins: false

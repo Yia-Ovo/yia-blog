@@ -14,6 +14,7 @@ type AIConfig struct {
 	APIKey                   string         `yaml:"api_key" json:"-"`
 	Model                    string         `yaml:"model"`
 	Gemini                   AIGeminiConfig `yaml:"gemini"`
+	CC                       AICCConfig     `yaml:"cc"`
 	AllowedAdminIDs          []uint64       `yaml:"allowed_admin_ids"`
 	AllowAllAdmins           bool           `yaml:"allow_all_admins"`            // true 时启用账号均可聊天，仍不能自动读取个人资料。
 	PrivateKnowledgeAdminIDs []uint64       `yaml:"private_knowledge_admin_ids"` // 为空时不给任何账号资料权限。
@@ -35,6 +36,14 @@ type AIGeminiConfig struct {
 	BaseURL  string `yaml:"base_url"`
 	APIKey   string `yaml:"api_key" json:"-"`
 	Model    string `yaml:"model"`
+}
+
+// AICCConfig 使用独立的CC格式API通道；默认关闭，不读取电脑Claude凭据。
+type AICCConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	BaseURL string `yaml:"base_url"`
+	APIKey  string `yaml:"api_key" json:"-"`
+	Model   string `yaml:"model"`
 }
 
 // Effective 仅补充助手自身默认值；环境密钥优先于本地配置，禁用状态不会自动开启。
@@ -76,6 +85,22 @@ func (c AIConfig) Effective() AIConfig {
 	}
 	if c.Gemini.Protocol == "" {
 		c.Gemini.Protocol = consts.AIProtocolGemini
+	}
+	if key := strings.TrimSpace(os.Getenv(consts.AICCKeyEnv)); key != "" {
+		c.CC.APIKey = key
+	}
+	if c.CC.BaseURL == "" {
+		c.CC.BaseURL = c.BaseURL
+	}
+	// 独立CC凭据优先；只在同址时依次复用默认通道、Neon通道凭据。
+	if c.CC.APIKey == "" && strings.TrimRight(c.CC.BaseURL, "/") == strings.TrimRight(c.BaseURL, "/") {
+		c.CC.APIKey = c.APIKey
+	}
+	if c.CC.APIKey == "" && strings.TrimRight(c.CC.BaseURL, "/") == strings.TrimRight(c.Gemini.BaseURL, "/") {
+		c.CC.APIKey = c.Gemini.APIKey
+	}
+	if c.CC.Model == "" {
+		c.CC.Model = "gemini-4-neon-cc-format"
 	}
 	if c.DailyLimit < 1 {
 		c.DailyLimit = 50

@@ -5,7 +5,7 @@ import "time"
 // AISendReq 仅接受服务端公布的模型键，不接受任意型号、URL、密钥、账号或磁盘路径。
 type AISendReq struct {
 	SharedRecordID string         `json:"shared_record_id" binding:"omitempty,max=64"`
-	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini"`
+	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini cc"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
 	RequestID      string         `json:"request_id" binding:"required,max=64"`
 	Content        string         `json:"content" binding:"max=4000"`

@@ -161,10 +161,14 @@ func NewContainer(
 		ai.Enabled && providers.defaultProvider != nil && ai.DataDir != "" && ai.KnowledgeDir != "", providers.defaultModel, ai.DailyLimit,
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
+	c.AIApp.ConfigureDefaultModelName(providers.defaultName)
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
 	c.AIApp.ConfigureShared(infraRepo.NewAISharedFileRepo(ai.SharedDir))
 	if providers.geminiProvider != nil {
 		c.AIApp.ConfigureGemini(providers.geminiProvider, providers.geminiModel)
+	}
+	if providers.ccProvider != nil {
+		c.AIApp.ConfigureCC(providers.ccProvider, providers.ccModel)
 	}
 	c.AIApp.ConfigureBridge(infraRepo.NewAIBridgeFileRepo(ai.BridgeDir))
 	if ai.BridgeDir != "" {
@@ -176,13 +180,16 @@ func NewContainer(
 type aiProviders struct {
 	defaultProvider domainRepo.AIModelRepo
 	defaultModel    string
+	defaultName     string
 	geminiProvider  domainRepo.AIModelRepo
 	geminiModel     string
+	ccProvider      domainRepo.AIModelRepo
+	ccModel         string
 }
 
-// newAIProviders 根据已生效的服务器配置装配通道；仅配置Gemini时将其作为默认，避免重复选项。
+// newAIProviders 装配已启用的独立通道；只有一个通道时作为默认，避免重复选项。
 func newAIProviders(ai config.AIConfig) aiProviders {
-	providers := aiProviders{defaultModel: ai.Model}
+	providers := aiProviders{defaultModel: ai.Model, defaultName: ai.Model}
 	if ai.APIKey != "" {
 		providers.defaultProvider = infraRepo.NewAIResponsesRepo(ai.BaseURL, ai.APIKey, ai.Model)
 	}
@@ -195,13 +202,20 @@ func newAIProviders(ai config.AIConfig) aiProviders {
 			geminiProvider = infraRepo.NewAIChatCompletionsRepo(ai.Gemini.BaseURL, ai.Gemini.APIKey, ai.Gemini.Model)
 		}
 	}
-	if geminiProvider == nil {
-		return providers
+	if geminiProvider != nil {
+		if providers.defaultProvider == nil {
+			providers.defaultProvider, providers.defaultModel, providers.defaultName = geminiProvider, ai.Gemini.Model, "Neon"
+		} else {
+			providers.geminiProvider, providers.geminiModel = geminiProvider, ai.Gemini.Model
+		}
 	}
-	if providers.defaultProvider == nil {
-		providers.defaultProvider, providers.defaultModel = geminiProvider, ai.Gemini.Model
-	} else {
-		providers.geminiProvider, providers.geminiModel = geminiProvider, ai.Gemini.Model
+	if ai.CC.Enabled && ai.CC.APIKey != "" {
+		ccProvider := infraRepo.NewAIAnthropicRepo(ai.CC.BaseURL, ai.CC.APIKey, ai.CC.Model)
+		if providers.defaultProvider == nil {
+			providers.defaultProvider, providers.defaultModel, providers.defaultName = ccProvider, ai.CC.Model, "CC"
+		} else {
+			providers.ccProvider, providers.ccModel = ccProvider, ai.CC.Model
+		}
 	}
 	return providers
 }

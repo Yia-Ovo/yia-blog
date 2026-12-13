@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { AIModelKey, AIModelOption } from '../api/ai'
+import { aiModelName } from '../lib/aiModels'
 import UiIcon from './UiIcon'
 import './ai-model-picker.css'
 
@@ -104,18 +105,18 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
     if (option) reveal(option)
   }
   return <span className="ai-model-picker">
-    <button ref={trigger} type="button" className="ai-model-picker-trigger" data-model-key={value} aria-label={label} title={title} aria-haspopup="listbox" aria-expanded={open && !unavailable} aria-controls={open && !unavailable ? menuID : undefined} disabled={unavailable} onClick={() => open ? close(true) : show()} onKeyDown={event => {
+    <button ref={trigger} type="button" className="ai-model-picker-trigger" data-model-key={value} aria-label={label} title={selected ? `${title}\n${aiModelName(selected)} · ${selected.model}` : title} aria-haspopup="listbox" aria-expanded={open && !unavailable} aria-controls={open && !unavailable ? menuID : undefined} disabled={unavailable} onClick={() => open ? close(true) : show()} onKeyDown={event => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show() }
       else if (event.key === 'Escape' && open) { event.preventDefault(); close(true) }
     }}>
-      <span>{selected?.name || unavailableLabel}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      <span>{selected ? aiModelName(selected) : unavailableLabel}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
     {open && !unavailable && placement && createPortal(<div ref={panel} id={menuID} role="listbox" aria-label={label} className="ai-model-picker-options" data-above={placement.above} style={{ left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight }} onKeyDown={navigate} onBlur={event => {
       const next = event.relatedTarget
       if (next instanceof Node && (event.currentTarget.contains(next) || trigger.current?.contains(next))) return
       close()
     }}>
-      {options.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === value} onClick={() => { onChange(option.id); close(true) }}><span>{option.name}</span>{option.id === value ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
+      {options.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === value} onClick={() => { onChange(option.id); close(true) }}><span className="ai-model-picker-option-label"><span>{aiModelName(option)}</span><small>{option.model}</small></span>{option.id === value ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
     </div>, document.body)}
   </span>
 }

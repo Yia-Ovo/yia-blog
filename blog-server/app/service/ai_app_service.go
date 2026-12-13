@@ -31,27 +31,30 @@ type AISendCommand struct {
 
 // AIAppService 编排私有资料、持久化和模型调用；不授予模型读写文件或执行命令的工具。
 type AIAppService struct {
-	domain         *domainservice.AIDomainService
-	states         repo.AIStateRepo
-	knowledge      repo.AIKnowledgeRepo
-	provider       repo.AIModelRepo
-	shared         repo.AISharedRepo
-	geminiProvider repo.AIModelRepo
-	geminiModel    string
-	imports        repo.AIImportRepo
-	bridge         repo.AIBridgeRepo
-	bridgeFiles    repo.AIBridgeAttachmentRepo
-	workspace      repo.AIWorkspaceRepo
-	workerEnabled  bool
-	workerKey      string
-	enabled        bool
-	model          string
-	dailyLimit     int
-	worker         chan struct{}
+	domain           *domainservice.AIDomainService
+	states           repo.AIStateRepo
+	knowledge        repo.AIKnowledgeRepo
+	provider         repo.AIModelRepo
+	shared           repo.AISharedRepo
+	geminiProvider   repo.AIModelRepo
+	geminiModel      string
+	ccProvider       repo.AIModelRepo
+	ccModel          string
+	imports          repo.AIImportRepo
+	bridge           repo.AIBridgeRepo
+	bridgeFiles      repo.AIBridgeAttachmentRepo
+	workspace        repo.AIWorkspaceRepo
+	workerEnabled    bool
+	workerKey        string
+	enabled          bool
+	model            string
+	defaultModelName string
+	dailyLimit       int
+	worker           chan struct{}
 }
 
 func NewAIAppService(domain *domainservice.AIDomainService, states repo.AIStateRepo, knowledge repo.AIKnowledgeRepo, provider repo.AIModelRepo, enabled bool, model string, dailyLimit int, imports ...repo.AIImportRepo) *AIAppService {
-	value := &AIAppService{domain: domain, states: states, knowledge: knowledge, provider: provider, enabled: enabled, model: model, dailyLimit: dailyLimit, worker: make(chan struct{}, 1)}
+	value := &AIAppService{domain: domain, states: states, knowledge: knowledge, provider: provider, enabled: enabled, model: model, defaultModelName: model, dailyLimit: dailyLimit, worker: make(chan struct{}, 1)}
 	if len(imports) > 0 {
 		value.imports = imports[0]
 	}
@@ -70,10 +73,23 @@ func (s *AIAppService) ConfigureGemini(provider repo.AIModelRepo, model string) 
 	s.geminiProvider, s.geminiModel = provider, model
 }
 
+// ConfigureCC 只在IOC初始化时注入已启用的CC格式API通道。
+func (s *AIAppService) ConfigureCC(provider repo.AIModelRepo, model string) {
+	s.ccProvider, s.ccModel = provider, model
+}
+
+// ConfigureDefaultModelName 标明单通道作为默认模型时的来源，不改变模型或旧绑定。
+func (s *AIAppService) ConfigureDefaultModelName(name string) {
+	s.defaultModelName = name
+}
+
 func (s *AIAppService) modelOptions() []do.AIModelOption {
-	options := []do.AIModelOption{{ID: consts.AIModelDefault, Name: s.model, Model: s.model}}
+	options := []do.AIModelOption{{ID: consts.AIModelDefault, Name: s.defaultModelName, Model: s.model}}
+	if s.ccProvider != nil {
+		options = append(options, do.AIModelOption{ID: consts.AIModelCC, Name: "CC", Model: s.ccModel})
+	}
 	if s.geminiProvider != nil {
-		options = append(options, do.AIModelOption{ID: consts.AIModelGemini, Name: "Gemini", Model: s.geminiModel})
+		options = append(options, do.AIModelOption{ID: consts.AIModelGemini, Name: "Neon", Model: s.geminiModel})
 	}
 	return options
 }
@@ -373,8 +389,11 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	answer := ""
 	if err == nil {
 		provider := s.provider
-		if conversation.ModelKey == consts.AIModelGemini {
+		switch conversation.ModelKey {
+		case consts.AIModelGemini:
 			provider = s.geminiProvider
+		case consts.AIModelCC:
+			provider = s.ccProvider
 		}
 		if provider == nil {
 			err = fmt.Errorf("AI model is unavailable")

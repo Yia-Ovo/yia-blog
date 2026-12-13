@@ -28,8 +28,10 @@ const (
 	AIRoleAssistant           = "assistant"
 	AIKeyEnv                  = "YIA_AI_API_KEY"
 	AIGeminiKeyEnv            = "YIA_GEMINI_API_KEY"
+	AICCKeyEnv                = "YIA_CC_API_KEY"
 	AIModelDefault            = "default"
 	AIModelGemini             = "gemini"
+	AIModelCC                 = "cc"
 	AIProtocolGemini          = "gemini"
 	AIProtocolChatCompletions = "chat_completions"
 	AIChatMaxTokens           = 8192 // 包含模型思考和正文，截断不视为完成。

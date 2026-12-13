@@ -44,7 +44,7 @@ beforeEach(() => {
     requests.push({ url, options })
     const custom = await intercept?.(url, options)
     if (custom) return custom
-    if (url.pathname.endsWith('/overview')) return reply({ model: 'GPT fixture', models: [{ id: 'default', name: 'GPT', model: 'fixture' }, { id: 'gemini', name: 'Gemini', model: 'fixture-gemini' }], private_knowledge_enabled: true, conversations: conversations.map(summary), memory: '', daily_limit: 50, used: 0, knowledge_documents: 2 })
+    if (url.pathname.endsWith('/overview')) return reply({ model: 'GPT fixture', models: [{ id: 'default', name: 'GPT', model: 'fixture' }, { id: 'gemini', name: 'Gemini', model: 'fixture-gemini' }, { id: 'cc', name: 'CC', model: 'fixture-cc' }], private_knowledge_enabled: true, conversations: conversations.map(summary), memory: '', daily_limit: 50, used: 0, knowledge_documents: 2 })
     if (url.pathname.endsWith('/imports')) return reply([])
     if (url.pathname.endsWith('/bridge')) return reply({ device_id: 'fixture-device', device_name: 'fixture', online: true, thread_ids: [], jobs: [], files_enabled: true })
     if (url.pathname.endsWith('/shared')) return reply(record)

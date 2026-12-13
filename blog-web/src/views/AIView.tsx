@@ -2,7 +2,7 @@ import '../i18n/ai'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { aiApi } from '../api/ai'
-import type { AIAttachment, AIBridge, AIContextMode, AIConversation, AIImportedThread, AIModelKey, AIOverview, AISharedView, AISyncImport } from '../api/ai'
+import type { AIAttachment, AIBridge, AIContextMode, AIConversation, AIImportedThread, AIMessage, AIModelKey, AIOverview, AISharedView, AISyncImport } from '../api/ai'
 import { errorMessage } from '../api/http'
 import UiIcon from '../components/UiIcon'
 import AIModelPicker from '../components/AIModelPicker'
@@ -21,6 +21,7 @@ import { AI_FILE_ACCEPT, attachmentImage, prepareAttachment } from '../lib/aiAtt
 import { prepareBridgeAttachment, verifyBridgeAttachment, type AIBridgeAttachmentDraft as BridgeFileDraft } from '../lib/aiBridgeAttachments'
 import { mergeOriginalBridgeMessages } from '../lib/aiBridgeMessages'
 import { mergeSharedPages, sharedMessages } from '../lib/aiSharedMessages'
+import { aiModelName, aiReplyModelName } from '../lib/aiModels'
 import './ai.css'
 
 const SHARED_RECORD_ID = 'shared-go-interview'
@@ -689,8 +690,14 @@ function AIWorkspace() {
   const modelOptions = overview?.models || [{ id: 'default' as const, name: overview?.model || 'yia-blog', model: overview?.model || '' }]
   const activeModel = modelOptions.find(option => option.id === modelKey)
   const modelAvailable = Boolean(activeModel)
-  const modelLabel = activeModel?.name || t('当前模型未启用')
+  const modelLabel = activeModel ? aiModelName(activeModel) : t('当前模型未启用')
   const modelPicker = !originalMode && (modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={modelKey} options={modelOptions} label={t('选择模型')} title={t('切换模型用于后续消息，保留当前对话和资料。')} unavailableLabel={t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy} onChange={changeModel} />
+  function messageLabel(message: AIMessage) {
+    if (message.shared_source) return `${message.role === 'user' ? t('你') + ' · ' : ''}${({ codex: 'Codex', claude: 'CC', web: t('网页') })[message.shared_source]}`
+    if (message.role === 'user') return t('你')
+    const source = aiReplyModelName(message.model_key, modelOptions)
+    return source ? `${source} · ${t('服务器回复')}` : t(message.id.startsWith('api-answer-') ? '服务器回复' : 'AI 助手')
+  }
   const availableConversations = overview?.conversations.filter(item => (!item.origin_import_id || importsLoaded && imports.some(value => value.id === item.origin_import_id)) && !(sharedAvailable && item.shared_record_id === SHARED_RECORD_ID && !item.origin_import_id)) || []
   const prompts = privateKnowledge ? [
     { icon: 'book', title: '练习面试', question: '按照资料里的学习进度，继续问我一道面试题。' },
@@ -767,7 +774,7 @@ function AIWorkspace() {
                 </>}
               </div>}
               {visibleMessages?.map(message => <article className={`ai-message ai-message-${message.role}`} key={message.role === 'user' && message.client_request_id ? `bridge-user-${message.client_request_id}` : message.id}>
-                <span className="ai-message-label">{message.role === 'assistant' && <span className="ai-author-mark" aria-hidden="true">Y.</span>}{message.shared_source ? `${message.role === 'user' ? t('你') + ' · ' : ''}${({ codex: 'Codex', claude: 'CC', web: t('网页') })[message.shared_source]}` : t(message.role === 'user' ? '你' : message.id.startsWith('api-answer-') ? '服务器回复' : 'AI 助手')}</span>
+                <span className="ai-message-label">{message.role === 'assistant' && <span className="ai-author-mark" aria-hidden="true">Y.</span>}{messageLabel(message)}</span>
                 {!!message.attachments?.length && <div className="ai-message-attachments">{message.attachments.map((a, index) => attachmentImage(a) ? <figure key={index}><button type="button" aria-label={t('查看图片 {name}', { name: a.name })} onClick={() => { setImagePreview(a); imageDialog.current?.showModal() }}><img src={attachmentImage(a)} alt={a.name} loading="lazy" onLoad={attachmentLoaded} /></button><figcaption>{a.name}</figcaption></figure> : <details className="ai-text-attachment" key={index}><summary><UiIcon name="code" size={15} />{a.name}</summary><pre>{a.data}</pre></details>)}</div>}
                 {message.status === 'pending' ? <p className="ai-waiting" role="status">{t(privateKnowledge ? '正在结合资料回答，离开页面后仍会继续…' : '正在回答，离开页面后仍会继续…')}</p> : message.role === 'user' || message.status === 'failed' ? <p className={message.status === 'failed' ? 'form-error' : ''}>{message.content}</p> : <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(message.content) }} />}
                 {!!message.bridge_attachments?.length && localThreadID && <AIBridgeMessageAttachments values={message.bridge_attachments} threadID={localThreadID} onLoad={attachmentLoaded} />}
