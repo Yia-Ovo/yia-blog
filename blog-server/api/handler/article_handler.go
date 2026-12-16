@@ -61,7 +61,7 @@ func (h *ArticleHandler) CreateArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.CreateArticle(ctx, userID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
@@ -81,7 +81,7 @@ func (h *ArticleHandler) ListArticle(c *gin.Context) {
 
 	result, err := h.articleAppSrv.ListArticleByPage(ctx, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
@@ -102,7 +102,7 @@ func (h *ArticleHandler) GetArticleById(c *gin.Context) {
 
 	data, err := h.articleAppSrv.GetArticleById(ctx, id)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
@@ -134,7 +134,7 @@ func (h *ArticleHandler) UpdateArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.UpdateArticle(ctx, userID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
@@ -169,7 +169,7 @@ func (h *ArticleHandler) DeleteArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.DeleteArticle(ctx, userID, req.ID)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
@@ -201,14 +201,14 @@ func (h *ArticleHandler) AdminCreateArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.AdminCreateArticle(ctx, adminID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
 	response.WriteResp(c, nil, common.OK)
 }
 
-// AdminUpdateArticle 更新文章（管理员，任意文章） POST /api/blog/v1/article/adminUpdateArticle
+// AdminUpdateArticle 更新角色范围内的文章 POST /api/blog/v1/article/adminUpdateArticle
 func (h *ArticleHandler) AdminUpdateArticle(c *gin.Context) {
 	// 取管理员ID
 	adminIDVal, exists := c.Get(consts.AdminIDKey)
@@ -233,14 +233,14 @@ func (h *ArticleHandler) AdminUpdateArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.AdminUpdateArticle(ctx, adminID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
 	response.WriteResp(c, nil, common.OK)
 }
 
-// AdminDeleteArticle 删除文章（管理员，任意文章） POST /api/blog/v1/article/adminDeleteArticle
+// AdminDeleteArticle 删除角色范围内的文章 POST /api/blog/v1/article/adminDeleteArticle
 func (h *ArticleHandler) AdminDeleteArticle(c *gin.Context) {
 	// 取管理员ID
 	adminIDVal, exists := c.Get(consts.AdminIDKey)
@@ -268,9 +268,17 @@ func (h *ArticleHandler) AdminDeleteArticle(c *gin.Context) {
 
 	err := h.articleAppSrv.AdminDeleteArticle(ctx, adminID, req.ID)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeArticleError(c, err)
 		return
 	}
 
 	response.WriteResp(c, nil, common.OK)
+}
+
+func writeArticleError(c *gin.Context, err error) {
+	errno, ok := err.(common.Errno)
+	if !ok {
+		errno = common.ServerErr
+	}
+	response.WriteResp(c, nil, errno)
 }

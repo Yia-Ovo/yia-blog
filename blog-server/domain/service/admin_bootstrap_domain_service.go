@@ -38,7 +38,7 @@ func (s *AdminBootstrapDomainService) Bootstrap(ctx context.Context, name, passw
 		if existing {
 			return ErrAdminBootstrapExists
 		}
-		_, err := NewAdminDomainService(admins).CreateAdmin(ctx, name, password, consts.AdminRoleSuper)
+		_, err := NewAdminDomainService(admins).createInitialAdmin(ctx, name, password)
 		return err
 	})
 }

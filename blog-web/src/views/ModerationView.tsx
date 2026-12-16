@@ -13,9 +13,12 @@ import WorkspaceNav from '../components/WorkspaceNav'
 import StatePanel from '../components/StatePanel'
 import Pagination from '../components/Pagination'
 import UiIcon from '../components/UiIcon'
+import { useSessions } from '../hooks/useSessions'
+import { hasAdminPermission } from '../lib/adminPermissions'
 
 export default function ModerationView() {
   const { t } = useI18n()
+  const canEditArticle = hasAdminPermission(useSessions().admin?.profile, 'article.write')
   const [status, setStatus] = useState('0')
   const [page, setPage] = useState(1)
   const [articleFilter, setArticleFilter] = useState('')
@@ -63,7 +66,7 @@ export default function ModerationView() {
       : <div className="moderation-list">{comments.data.list.map((comment) => <article key={comment.id} className="moderation-card">
         <div className="moderation-top"><span className="profile-monogram small-monogram">{comment.nickname.slice(0, 1) || 'Y'}</span><div><strong>{comment.nickname}</strong><p>{formatDate(comment.create_at)}{!!comment.parent_id && <span> · {t('回复评论')}</span>}</p></div><span className={`status-pill status-${comment.status}`}>{t(commentStatuses[comment.status])}</span></div>
         <blockquote>{comment.content}</blockquote>
-        <div className="moderation-bottom"><Link to={`/admin/articles/${comment.article_id}/edit`} className="subtle-link">{t('查看所属文章')}<UiIcon name="arrow" size={15} /></Link><div className="row-actions">
+        <div className="moderation-bottom"><Link to={canEditArticle ? `/admin/articles/${comment.article_id}/edit` : `/articles/${comment.article_id}`} className="subtle-link">{t('查看所属文章')}<UiIcon name="arrow" size={15} /></Link><div className="row-actions">
           {comment.status !== 2 && <button className="button secondary small" disabled={busy} onClick={() => review(comment, 2)}>{t(comment.status === 1 ? '撤下评论' : '拒绝')}</button>}
           {comment.status !== 1 && <button className="button primary small" disabled={busy} onClick={() => review(comment, 1)}><UiIcon name="check" size={16} />{t('通过审核')}</button>}
         </div></div>

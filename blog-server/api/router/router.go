@@ -103,6 +103,7 @@ func (r *Router) userRouter(v1 *gin.RouterGroup) {
 func (r *Router) adminRouter(v1 *gin.RouterGroup) {
 	g := v1.Group("/admin")
 	h := handler.NewAdminHandler(r.c.AdminApp)
+	users := handler.NewUserManagementHandler(r.c.UserManagementApp)
 
 	// 1. 公开接口（无需登录）
 	g.POST("/login", h.Login)
@@ -118,15 +119,18 @@ func (r *Router) adminRouter(v1 *gin.RouterGroup) {
 		adminAuth.POST("/uploadAvatar", handler.NewAvatarHandler(r.c.AvatarApp).UploadAdmin)
 	}
 
-	// 3. 超管专属接口（双中间件：登录 + 超管角色）
+	// 3. 账号管理按权限点授权；唯一所有者规则由领域层执行。
 	adminSuper := g.Group("/")
-	adminSuper.Use(middleware.DefaultAdminAuth(), middleware.AdminSuperAuth())
+	adminSuper.Use(middleware.DefaultAdminAuth())
 	{
-		adminSuper.POST("/create", h.CreateAdmin)              // 创建管理员
-		adminSuper.GET("/list", h.ListAdmin)                   // 管理员列表
-		adminSuper.POST("/updateStatus", h.UpdateAdminStatus)  // 修改状态
-		adminSuper.POST("/resetPWD", h.ResetAdminPWD)          // 重置密码
-		adminSuper.POST("/updateAdminRole", h.UpdateAdminRole) // 变更角色（可造超管，权限最高）
+		adminSuper.POST("/create", middleware.AdminPermissionAuth("admins.create"), h.CreateAdmin)
+		adminSuper.GET("/list", middleware.AdminPermissionAuth("admins.read"), h.ListAdmin)
+		adminSuper.POST("/updateStatus", middleware.AdminPermissionAuth("admins.status"), h.UpdateAdminStatus)
+		adminSuper.POST("/resetPWD", middleware.AdminPermissionAuth("admins.password"), h.ResetAdminPWD)
+		adminSuper.POST("/updateAdminRole", middleware.AdminPermissionAuth("admins.roles"), h.UpdateAdminRole)
+		adminSuper.GET("/roleAudits", middleware.AdminPermissionAuth("audit.read"), h.ListAdminRoleAudits)
+		adminSuper.GET("/users", middleware.AdminPermissionAuth("users.read"), users.ListUsers)
+		adminSuper.POST("/users/status", middleware.AdminPermissionAuth("users.status"), users.UpdateUserStatus)
 	}
 }
 
@@ -137,7 +141,7 @@ func (r *Router) categoryRouter(v1 *gin.RouterGroup) {
 	g.GET("/listCategory", h.ListCategory)
 	g.GET("/getCategoryById", h.GetCategoryById)
 
-	g.Use(middleware.DefaultAdminAuth(), middleware.AdminSuperAuth())
+	g.Use(middleware.DefaultAdminAuth(), middleware.AdminPermissionAuth("category.manage"))
 	{
 		g.POST("/createCategory", h.CreateCategory)
 		g.POST("/updateCategory", h.UpdateCategory)
@@ -168,16 +172,16 @@ func (r *Router) articleRouter(v1 *gin.RouterGroup) {
 		userGroup.POST("/deleteArticle", h.DeleteArticle)
 	}
 
-	// 管理员：管理全部文章（管理员 token，不限作者）
+	// 管理员：按权限点进入，领域和 SQL 进一步限制编辑本人的文章。
 	adminGroup := g.Group("/")
 	adminGroup.Use(middleware.DefaultAdminAuth())
 	{
-		adminGroup.GET("/listAdminArticles", management.ListAdminArticles)
-		adminGroup.GET("/getAdminArticle", management.GetAdminArticle)
-		adminGroup.POST("/adminUploadImage", images.UploadAdmin)
-		adminGroup.POST("/adminCreateArticle", h.AdminCreateArticle)
-		adminGroup.POST("/adminUpdateArticle", h.AdminUpdateArticle)
-		adminGroup.POST("/adminDeleteArticle", h.AdminDeleteArticle)
+		adminGroup.GET("/listAdminArticles", middleware.AdminPermissionAuth("article.read"), management.ListAdminArticles)
+		adminGroup.GET("/getAdminArticle", middleware.AdminPermissionAuth("article.read"), management.GetAdminArticle)
+		adminGroup.POST("/adminUploadImage", middleware.AdminPermissionAuth("article.write"), images.UploadAdmin)
+		adminGroup.POST("/adminCreateArticle", middleware.AdminPermissionAuth("article.write"), h.AdminCreateArticle)
+		adminGroup.POST("/adminUpdateArticle", middleware.AdminPermissionAuth("article.write"), h.AdminUpdateArticle)
+		adminGroup.POST("/adminDeleteArticle", middleware.AdminPermissionAuth("article.write"), h.AdminDeleteArticle)
 	}
 }
 
@@ -191,7 +195,7 @@ func (r *Router) commentRouter(v1 *gin.RouterGroup) {
 
 	moderation := handler.NewCommentModerationHandler(r.c.CommentModerationApp)
 	adminGroup := g.Group("/")
-	adminGroup.Use(middleware.DefaultAdminAuth())
+	adminGroup.Use(middleware.DefaultAdminAuth(), middleware.AdminPermissionAuth("comment.review"))
 	{
 		adminGroup.GET("/listAdminComments", moderation.ListAdminComments)
 		adminGroup.POST("/reviewComment", moderation.ReviewComment)

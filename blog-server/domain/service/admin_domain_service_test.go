@@ -109,7 +109,7 @@ func TestAdminManagementPermissions(t *testing.T) {
 			return s.ResetAdminPWD(context.Background(), operator, target, "Reset123")
 		}},
 		{"role", func(s *AdminDomainService, operator, target uint64) error {
-			_, err := s.UpdateAdminRole(context.Background(), operator, target, consts.AdminRoleSuper)
+			_, err := s.UpdateAdminRole(context.Background(), operator, target, do.AdminRoleNormal)
 			return err
 		}},
 	}
@@ -139,10 +139,14 @@ func TestAdminManagementPermissions(t *testing.T) {
 				if action.name == "role" && tc.target == 1 {
 					code = common.AdminChangeSelfRoleErr.Code
 				}
-				err := action.run(NewAdminDomainService(r), 1, tc.target)
+				err := action.run(configuredAdminDomain(r), 1, tc.target)
 				assertAdminErrCode(t, err, code)
 				if code == 0 {
-					if r.writes != 1 || r.writtenID != 2 {
+					if action.name == "role" {
+						if r.writes != 0 {
+							t.Fatal("unchanged unified role reached a write")
+						}
+					} else if r.writes != 1 || r.writtenID != 2 {
 						t.Fatalf("writes = %d, target = %d", r.writes, r.writtenID)
 					}
 				} else if r.writes != 0 {
@@ -162,12 +166,12 @@ func TestAdminStatusRejectsInvalidValues(t *testing.T) {
 
 func TestAdminRoleUnchangedDoesNotWrite(t *testing.T) {
 	r := adminPair()
-	changed, err := NewAdminDomainService(r).UpdateAdminRole(context.Background(), 1, 2, consts.AdminRoleNormal)
+	changed, err := configuredAdminDomain(r).UpdateAdminRole(context.Background(), 1, 2, consts.AdminRoleNormal)
 	assertAdminErrCode(t, err, 0)
 	if changed || r.writes != 0 {
 		t.Fatalf("unchanged role produced changed=%v, writes=%d", changed, r.writes)
 	}
-	_, err = NewAdminDomainService(r).UpdateAdminRole(context.Background(), 1, 2, 3)
+	_, err = configuredAdminDomain(r).UpdateAdminRole(context.Background(), 1, 2, 9)
 	assertAdminErrCode(t, err, common.AdminRoleInvalidErr.Code)
 	if r.writes != 0 {
 		t.Fatal("invalid role reached a write")
@@ -175,23 +179,17 @@ func TestAdminRoleUnchangedDoesNotWrite(t *testing.T) {
 }
 
 func TestAdminConditionalWritesReportConflict(t *testing.T) {
-	for _, action := range []string{"status", "password", "role"} {
+	for _, action := range []string{"status", "password"} {
 		t.Run(action, func(t *testing.T) {
 			r := adminPair()
 			r.writeErr = fmt.Errorf("conditional update: %w", repo.ErrNoRowsAffected)
-			s := NewAdminDomainService(r)
+			s := configuredAdminDomain(r)
 			var err error
 			switch action {
 			case "status":
 				err = s.UpdateAdminStatus(context.Background(), 1, 2, consts.AdminStatusDisabled)
 			case "password":
 				err = s.ResetAdminPWD(context.Background(), 1, 2, "Reset123")
-			case "role":
-				var changed bool
-				changed, err = s.UpdateAdminRole(context.Background(), 1, 2, consts.AdminRoleSuper)
-				if changed {
-					t.Fatal("conflicting role update reported a change")
-				}
 			}
 			assertAdminErrCode(t, err, common.AdminConcurrentModifyErr.Code)
 		})
@@ -205,7 +203,7 @@ func TestSuperAdminCanChangeOwnPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.admins[1].Password = string(hash)
-	err = NewAdminDomainService(r).UpdatePWD(context.Background(), 1, "New12345", "Old12345")
+	err = configuredAdminDomain(r).UpdatePWD(context.Background(), 1, "New12345", "Old12345")
 	assertAdminErrCode(t, err, 0)
 	if r.writtenID != 1 || r.resetHash != "" || bcrypt.CompareHashAndPassword([]byte(r.ownPassword), []byte("New12345")) != nil {
 		t.Fatal("own-password change used the management reset path or stored an invalid hash")
@@ -216,7 +214,7 @@ func TestAdminInfoPreservesOptionalFields(t *testing.T) {
 	r := adminPair()
 	empty := ""
 	input := &do.AdminInfoUpdate{Email: &empty, Avatar: &empty, Remark: &empty}
-	err := NewAdminDomainService(r).UpdateAdminInfo(context.Background(), 1, input)
+	err := configuredAdminDomain(r).UpdateAdminInfo(context.Background(), 1, input)
 	assertAdminErrCode(t, err, 0)
 	if r.info == nil || r.info.AdminName != nil || r.info.Email == nil || *r.info.Email != "" ||
 		r.info.Avatar == nil || *r.info.Avatar != "" || r.info.Remark == nil || *r.info.Remark != "" {
@@ -230,7 +228,7 @@ func TestAdminInfoPreservesOptionalFields(t *testing.T) {
 func TestAdminInfoRejectsEmptyNameOrMissingAdmin(t *testing.T) {
 	empty := ""
 	r := adminPair()
-	s := NewAdminDomainService(r)
+	s := configuredAdminDomain(r)
 	assertAdminErrCode(t, s.UpdateAdminInfo(context.Background(), 1, &do.AdminInfoUpdate{AdminName: &empty}), common.ParamErr.Code)
 	assertAdminErrCode(t, s.UpdateAdminInfo(context.Background(), 3, &do.AdminInfoUpdate{Email: &empty}), common.AdminNotFoundErr.Code)
 	if r.writes != 0 {
@@ -249,7 +247,7 @@ func TestAdminLookupAndLoginNotFound(t *testing.T) {
 
 	s = NewAdminDomainService(&adminSecurityRepo{nameErr: errors.New("db unavailable")})
 	_, err = s.CreateAdmin(context.Background(), "newadmin", "Password123", consts.AdminRoleNormal)
-	assertAdminErrCode(t, err, common.AdminQueryErr.Code)
+	assertAdminErrCode(t, err, common.PermissionDeniedErr.Code)
 	_, err = s.Login(context.Background(), "existing", "Password123")
 	assertAdminErrCode(t, err, common.AdminQueryErr.Code)
 }
@@ -263,8 +261,9 @@ func TestAdminLoginRecordsCurrentTime(t *testing.T) {
 	r := &adminSecurityRepo{nameResult: &model.AdminModel{
 		ID: 1, Password: string(hash), Status: consts.AdminStatusEnabled, LastLoginAt: &oldTime,
 	}}
+	r.admins = map[uint64]*model.AdminModel{1: r.nameResult}
 	before := time.Now()
-	admin, err := NewAdminDomainService(r).Login(context.Background(), "admin", "Password123")
+	admin, err := configuredAdminDomain(r).Login(context.Background(), "admin", "Password123")
 	assertAdminErrCode(t, err, 0)
 	if r.loginAt == nil || r.loginAt.Before(before) || r.loginAt.After(time.Now()) {
 		t.Fatalf("login time was not refreshed: %v", r.loginAt)

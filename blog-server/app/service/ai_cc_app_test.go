@@ -18,7 +18,7 @@ func TestCCUsesProjectSourcesPersistsAndDoesNotFallback(t *testing.T) {
 			defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 			neon := &modelRouteProvider{captured: make(chan string, 1)}
 			cc := &modelRouteProvider{captured: make(chan string, 1), fail: fail}
-			domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+			domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 			app := NewAIAppService(domain, states, aiTestKnowledge{}, defaultModel, true, "default-test", 50)
 			app.ConfigureGemini(neon, "neon-test")
 			app.ConfigureCC(cc, "cc-test")
@@ -61,7 +61,7 @@ func TestCCNeonSwitchPreservesLegacyConversationAndRequestBindings(t *testing.T)
 	defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 	neon := &modelRouteProvider{captured: make(chan string, 2)}
 	cc := &modelRouteProvider{captured: make(chan string, 2)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(directory), aiTestKnowledge{}, defaultModel, true, "default-test", 50)
 	app.ConfigureGemini(neon, "neon-test")
 	app.ConfigureCC(cc, "cc-test")
@@ -119,7 +119,7 @@ func TestCCDoesNotGrantPrivateContextOrBypassAdminAccess(t *testing.T) {
 	knowledge := &aiNoKnowledge{}
 	defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 	cc := &modelRouteProvider{captured: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), knowledge, defaultModel, true, "default-test", 50)
 	app.ConfigureCC(cc, "cc-test")
 	if err := app.SetMemory(context.Background(), 1, "OWNER-PRIVATE-INTERVIEW-MEMORY", consts.AIContextProject); err != nil {
@@ -151,7 +151,7 @@ func TestCCDoesNotGrantPrivateContextOrBypassAdminAccess(t *testing.T) {
 func TestDisabledCCDoesNotFallBackToAnotherConfiguredModel(t *testing.T) {
 	defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 	neon := &modelRouteProvider{captured: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), aiTestKnowledge{}, defaultModel, true, "default-test", 50)
 	app.ConfigureGemini(neon, "neon-test")
 	command := AISendCommand{AdminID: 1, ConversationID: "disabled-cc-chat", RequestID: "disabled-cc-request", Content: "hello", ContextMode: consts.AIContextGeneral, ModelKey: consts.AIModelCC}

@@ -22,7 +22,7 @@ import (
 func bridgePreviewFixture(t *testing.T) (*AIDomainService, *model.AdminModel, *do.AIBridgeState, *do.AIImportedThread, do.AIBridgeAttachment, []byte, time.Time) {
 	t.Helper()
 	admin := &model.AdminModel{ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled, TokenVersion: 9}
-	s := NewAIDomainService(NewAdminDomainService(aiAdminRepo{admin: admin}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: admin}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	now := time.Now()
 	var buffer bytes.Buffer
 	bitmap := image.NewNRGBA(image.Rect(0, 0, 641, 321))

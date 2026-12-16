@@ -20,7 +20,7 @@ func TestBridgeReviewPersistsOnlyMetadataAndKeepsDeviceAndTask(t *testing.T) {
 	directory := t.TempDir()
 	repository := infrarepo.NewAIBridgeFileRepo(directory)
 	admins := &aiImportAdmins{role: consts.AdminRoleSuper, status: consts.AdminStatusEnabled}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	knowledge := &aiNoKnowledge{}
 	provider := &aiGeneralProvider{input: make(chan string, 1)}
 	app := NewAIAppService(domain, nil, knowledge, provider, true, "synthetic", 50)

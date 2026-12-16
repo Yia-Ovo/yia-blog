@@ -38,8 +38,10 @@ const (
 	AdminStatusEnabled  = 1 // 正常启用
 
 	// 管理员角色定义
-	AdminRoleSuper  = 0
-	AdminRoleNormal = 1
+	AdminRoleSuper            = 0
+	AdminRoleNormal           = 1
+	AdminRoleContentEditor    = 2
+	AdminRoleCommentModerator = 3
 
 	// 分类名称上限与现有 varchar(64) 列及 DTO 校验一致。
 	CategoryNameMaxLength  = 64

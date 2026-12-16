@@ -116,7 +116,7 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
       if (next instanceof Node && (event.currentTarget.contains(next) || trigger.current?.contains(next))) return
       close()
     }}>
-      {options.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === value} onClick={() => { onChange(option.id); close(true) }}><span className="ai-model-picker-option-label"><span>{aiModelName(option)}</span><small>{option.model}</small></span>{option.id === value ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
+      {options.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === value} onClick={() => { onChange(option.id); close(true) }}><span className="ai-model-picker-option-label"><span>{aiModelName(option)}</span>{aiModelName(option) !== option.model && <small>{option.model}</small>}</span>{option.id === value ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
     </div>, document.body)}
   </span>
 }

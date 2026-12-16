@@ -23,6 +23,7 @@ func TestBridgeReviewHTTPWhitelistsOnlyJobIDAndPreservesState(t *testing.T) {
 	c, _ := managementHTTPContainer(t)
 	c.AdminRepo = &attachmentHTTPAdmins{}
 	c.AdminDomain = domainservice.NewAdminDomainService(c.AdminRepo)
+	configureHTTPAdminAuthorization(c, 1)
 	domain := domainservice.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	directory := t.TempDir()
 	repository := infrarepo.NewAIBridgeFileRepo(directory)

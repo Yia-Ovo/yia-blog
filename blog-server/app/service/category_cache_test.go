@@ -191,7 +191,7 @@ func newCategoryCacheFixture() (*CategoryAppService, *categoryCacheDB, *category
 		2: {ID: 2, Name: "Redis", Status: 0},
 	}}
 	cache := &categoryMemoryReadCache{}
-	return NewCategoryAppService(domainservice.NewCategoryDomainService(db), cache), db, cache
+	return NewCategoryAppService(domainservice.NewCategoryDomainService(db, appContentAdminDomain(1)), cache), db, cache
 }
 
 func categoryPageIDs(t *testing.T, page *dto.PageResult) []uint64 {
@@ -279,7 +279,7 @@ func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T)
 	_, _ = s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{})
 	_, _ = s.GetCategoryById(ctx, 1)
 	_, _ = s.GetCategoryById(ctx, 3)
-	if err := s.CreateCategory(ctx, &dto.CreateCategoryReq{Name: "New"}); err != nil {
+	if err := s.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "New"}); err != nil {
 		t.Fatal(err)
 	}
 	if created, err := s.GetCategoryById(ctx, 3); err != nil || created["name"] != "New" {
@@ -289,7 +289,7 @@ func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T)
 		t.Fatalf("created list=%v err=%v", page, err)
 	}
 	disabled := 0
-	if err := s.UpdateCategory(ctx, 1, "Renamed", nil, &disabled); err != nil {
+	if err := s.UpdateCategory(ctx, 9, 1, "Renamed", nil, &disabled); err != nil {
 		t.Fatal(err)
 	}
 	if detail, err := s.GetCategoryById(ctx, 1); err != nil || detail["name"] != "Renamed" || detail["status"] != 0 {
@@ -298,7 +298,7 @@ func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T)
 	if page, err := s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{Name: "Renamed"}); err != nil || page.Total != 1 {
 		t.Fatalf("updated list=%v err=%v", page, err)
 	}
-	if err := s.DeleteCategory(ctx, 1); err != nil {
+	if err := s.DeleteCategory(ctx, 9, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetCategoryById(ctx, 1); !errors.Is(err, common.CategoryNotFoundErr) {
@@ -317,13 +317,13 @@ func TestCategoryReadCacheFailedWritesDoNotInvalidate(t *testing.T) {
 	ctx := context.Background()
 	_, _ = s.GetCategoryById(ctx, 1)
 	db.createErr, db.updateErr, db.deleteErr = errors.New("create failed"), errors.New("update failed"), errors.New("delete failed")
-	if err := s.CreateCategory(ctx, &dto.CreateCategoryReq{Name: "New"}); err == nil {
+	if err := s.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "New"}); err == nil {
 		t.Fatal("create should fail")
 	}
-	if err := s.UpdateCategory(ctx, 1, "Changed", nil, nil); err == nil {
+	if err := s.UpdateCategory(ctx, 9, 1, "Changed", nil, nil); err == nil {
 		t.Fatal("update should fail")
 	}
-	if err := s.DeleteCategory(ctx, 1); err == nil {
+	if err := s.DeleteCategory(ctx, 9, 1); err == nil {
 		t.Fatal("delete should fail")
 	}
 	if cache.invalidations != 0 {
@@ -422,7 +422,7 @@ func TestCategoryReadCacheInvalidationFailureDoesNotReturnStale(t *testing.T) {
 	ctx := context.Background()
 	_, _ = s.GetCategoryById(ctx, 1)
 	cache.invalidateErr = errors.New("redis unavailable")
-	if err := s.UpdateCategory(ctx, 1, "Changed", nil, nil); err != nil {
+	if err := s.UpdateCategory(ctx, 9, 1, "Changed", nil, nil); err != nil {
 		t.Fatalf("successful database write must stay successful: %v", err)
 	}
 	if detail, err := s.GetCategoryById(ctx, 1); err != nil || detail["name"] != "Changed" {
@@ -449,7 +449,7 @@ func TestCategoryReadCacheCreateDoesNotAcceptOlderNegativeFill(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("old database read did not start")
 	}
-	if err := s.CreateCategory(context.Background(), &dto.CreateCategoryReq{Name: "Created"}); err != nil {
+	if err := s.CreateCategory(context.Background(), 9, &dto.CreateCategoryReq{Name: "Created"}); err != nil {
 		t.Fatal(err)
 	}
 	db.mu.Lock()

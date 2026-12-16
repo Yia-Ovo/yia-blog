@@ -14,7 +14,7 @@ import (
 func TestBridgePairSyncQueueAndIsolation(t *testing.T) {
 	ctx := context.Background()
 	admins := &aiGeneralAdmins{}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, nil, nil, nil, true, "", 50, infrarepo.NewAIImportFileRepo(t.TempDir()))
 	app.ConfigureBridge(infrarepo.NewAIBridgeFileRepo(t.TempDir()))
 	if _, err := app.PairBridge(ctx, 2); err == nil {

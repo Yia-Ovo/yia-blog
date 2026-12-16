@@ -42,7 +42,7 @@ func TestAIImportOnlyLiveOwnerSuperAdmin(t *testing.T) {
 			directory := t.TempDir()
 			ctx := context.Background()
 			admins := &aiImportAdmins{role: sample.role, status: sample.status}
-			domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: sample.owners}, 50)
+			domain := domainservice.NewAIDomainService(appAITestAdminDomain(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: sample.owners}, 50)
 			app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), aiTestKnowledge{}, nil, true, "gpt-6.1-sol", 50, infrarepo.NewAIImportFileRepo(directory))
 			value := importedSample()
 			value.AdminID = sample.id
@@ -90,7 +90,7 @@ func TestAIImportOnlyLiveOwnerSuperAdmin(t *testing.T) {
 }
 
 func TestAIImportRejectsForeignProjectAndToolContent(t *testing.T) {
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, nil, nil, nil, true, "gpt-6.1-sol", 50, infrarepo.NewAIImportFileRepo(t.TempDir()))
 	for _, kind := range []string{"foreign project", "tool", "path", "duplicate"} {
 		t.Run(kind, func(t *testing.T) {

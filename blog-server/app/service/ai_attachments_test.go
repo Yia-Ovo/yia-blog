@@ -46,7 +46,7 @@ func TestAIAttachmentsReachProviderPersistAndRemainPrivate(t *testing.T) {
 	}))
 	defer server.Close()
 	directory := t.TempDir()
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(attachmentAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(attachmentAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	makeApp := func() *AIAppService {
 		return NewAIAppService(domain, infrarepo.NewAIStateFileRepo(directory), aiTestKnowledge{}, infrarepo.NewAIResponsesRepo(server.URL+"/v1", "fixture-key", "gpt-6.1-sol"), true, "gpt-6.1-sol", 50)
 	}

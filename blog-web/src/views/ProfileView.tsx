@@ -10,6 +10,7 @@ import UiIcon from '../components/UiIcon'
 import { useMutation } from '../hooks/useMutation'
 import { useSessions } from '../hooks/useSessions'
 import { getSessions, refreshProfile } from '../stores/session'
+import { adminWorkspace } from '../lib/adminPermissions'
 
 const maxAvatarBytes = 5 * 1024 * 1024
 
@@ -61,7 +62,7 @@ function ProfileEditor({ identity, token }: { identity: Identity; token: string 
   }
 
   return <div className="container workspace-page profile-page">
-    <Link className="back-link" to={identity === 'admin' ? '/admin/articles' : '/me/articles'}><UiIcon name="back" size={17} />{t(identity === 'admin' ? '返回内容管理' : '返回我的创作')}</Link>
+    <Link className="back-link" to={identity === 'admin' ? adminWorkspace(profile) : '/me/articles'}><UiIcon name="back" size={17} />{t(identity === 'admin' ? '返回内容管理' : '返回我的创作')}</Link>
     <div className="workspace-heading"><div><p className="eyebrow">{t('你的个人空间')}</p><h1>{t('个人资料')}<span className="accent-dot">.</span></h1></div><p className="muted">{t('给你的记录，添上熟悉的面孔。')}</p></div>
     <section className="workspace-panel profile-panel" aria-labelledby="profile-avatar-heading">
       <div className="profile-identity"><Avatar className="profile-current-avatar" url={profile?.avatar} name={name} /><div><strong>{name}</strong><p>{t(identity === 'admin' ? '管理员账号' : '用户账号')}</p></div></div>

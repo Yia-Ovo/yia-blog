@@ -21,11 +21,11 @@ func (s *AIDomainService) BridgeAccess(ctx context.Context, id uint64) (do.AIAcc
 	if err = s.PrivateWorkspace(a); err != nil {
 		return a, 0, err
 	}
-	admin, err := s.admins.FindAdminByID(ctx, id)
+	admin, err := s.admins.GetAdminProfile(ctx, id)
 	if err != nil {
 		return a, 0, err
 	}
-	if admin == nil || admin.ID != id || admin.Role != consts.AdminRoleSuper || admin.Status != consts.AdminStatusEnabled {
+	if admin == nil || admin.ID != id || !admin.IsOwner || admin.Status != consts.AdminStatusEnabled {
 		return a, 0, common.PermissionErr
 	}
 	return a, admin.TokenVersion, nil

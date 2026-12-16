@@ -28,7 +28,7 @@ func (s *CommentModerationDomainService) ListAdminComments(ctx context.Context, 
 	if query == nil || (query.Status != nil && !validReviewStatus(*query.Status)) {
 		return nil, 0, common.ParamErr
 	}
-	if err := ensureContentAdmin(ctx, s.admins, adminID); err != nil {
+	if _, err := contentAdminRole(ctx, s.admins, adminID, "comment.review"); err != nil {
 		return nil, 0, err
 	}
 	query.WithDeleted = false
@@ -43,7 +43,7 @@ func (s *CommentModerationDomainService) ReviewComment(ctx context.Context, admi
 		(review.Status != consts.CommentStatusPassed && review.Status != consts.CommentStatusRejected) {
 		return 0, common.ParamErr
 	}
-	if err := ensureContentAdmin(ctx, s.admins, adminID); err != nil {
+	if _, err := contentAdminRole(ctx, s.admins, adminID, "comment.review"); err != nil {
 		return 0, err
 	}
 	comment, err := s.comments.GetCommentByID(ctx, review.CommentID)

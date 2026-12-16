@@ -5,6 +5,7 @@ import (
 	"blog-server/common/consts"
 	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
+	"blog-server/common/utils/password"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"context"
@@ -17,10 +18,48 @@ import (
 
 type AdminDomainService struct {
 	adminMysqlRepo repo.AdminMysqlRepo
+	authorization  *AdminAuthorizationDomainService
+	roles          repo.AdminRoleRepo
 }
 
 func NewAdminDomainService(adminMysqlRepo repo.AdminMysqlRepo) *AdminDomainService {
 	return &AdminDomainService{adminMysqlRepo: adminMysqlRepo}
+}
+
+// ConfigureRoleManagement 在IOC中装配唯一归属、权限和事务审计仓储。
+func (a *AdminDomainService) ConfigureRoleManagement(auth *AdminAuthorizationDomainService, roles repo.AdminRoleRepo) {
+	a.authorization, a.roles = auth, roles
+}
+func (a *AdminDomainService) ConfigureAuthorization(auth *AdminAuthorizationDomainService) {
+	a.authorization = auth
+}
+func (a *AdminDomainService) RequirePermission(ctx context.Context, id uint64, permission string) error {
+	if a == nil || a.authorization == nil {
+		return common.PermissionDeniedErr.WithMsg("管理员权限服务未配置")
+	}
+	return a.authorization.RequirePermission(ctx, id, permission)
+}
+
+// AuthorizedRole 在单次权限快照中返回资源范围所需角色。
+func (a *AdminDomainService) AuthorizedRole(ctx context.Context, id uint64, permission string) (int, error) {
+	if a == nil || a.authorization == nil {
+		return -1, common.PermissionDeniedErr.WithMsg("管理员权限服务未配置")
+	}
+	return a.authorization.AuthorizedRole(ctx, id, permission)
+}
+
+// GetAdminProfile 始终核验实时权限；信息缓存不能决定角色与所有者身份。
+func (a *AdminDomainService) GetAdminProfile(ctx context.Context, id uint64) (*do.AdminDO, error) {
+	if a == nil || a.authorization == nil {
+		return nil, common.PermissionDeniedErr.WithMsg("管理员权限服务未配置")
+	}
+	return a.authorization.AuthorizedAdmin(ctx, id)
+}
+func (a *AdminDomainService) ValidateAdmin(ctx context.Context, id uint64) error {
+	if a == nil || a.authorization == nil {
+		return common.PermissionDeniedErr.WithMsg("管理员权限服务未配置")
+	}
+	return a.authorization.ValidateAdmin(ctx, id)
 }
 
 // Login 管理员登录
@@ -35,7 +74,7 @@ func (a *AdminDomainService) Login(ctx context.Context, adminName string, passwo
 		logger.Warn("[DOMAIN] 管理员查询失败", zap.Error(err), zap.String("admin_name", adminName))
 		return nil, common.AdminQueryErr.WithErr(err)
 	}
-	if adminModel == nil {
+	if adminModel == nil || adminModel.DeletedAt.Valid {
 		return nil, common.LoginPasswordErr
 	}
 
@@ -50,6 +89,13 @@ func (a *AdminDomainService) Login(ctx context.Context, adminName string, passwo
 	if err := bcrypt.CompareHashAndPassword([]byte(adminDO.Password), []byte(password)); err != nil {
 		return nil, common.LoginPasswordErr
 	}
+	if a.authorization == nil {
+		return nil, common.PermissionDeniedErr.WithMsg("管理员权限服务未配置")
+	}
+	if err := a.authorization.validateIdentity(ctx, adminDO); err != nil {
+		return nil, err
+	}
+	fillAdminAccess(adminDO)
 
 	loginAt := time.Now()
 	_ = a.adminMysqlRepo.UpdateLastLoginInfo(ctx, adminDO.ID, &loginAt)
@@ -59,13 +105,12 @@ func (a *AdminDomainService) Login(ctx context.Context, adminName string, passwo
 
 // UpdatePWD 修改密码
 func (a *AdminDomainService) UpdatePWD(ctx context.Context, adminId uint64, newPassword, oldPassword string) error {
-	adminDO, err := a.adminMysqlRepo.FindAdminByID(ctx, adminId)
+	adminDO, err := a.GetAdminProfile(ctx, adminId)
 	if err != nil {
-		logger.Warn("[DOMAIN] 管理员查询失败", zap.Error(err), zap.Uint64("admin_id", adminId))
-		return common.AdminQueryErr
+		return err
 	}
-	if adminDO == nil {
-		return common.AdminNotFoundErr
+	if msg := password.CheckPasswordFormat(oldPassword, newPassword); msg != "" {
+		return common.UserNewPasswordInvalidErr.WithMsg(msg)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(adminDO.Password), []byte(oldPassword)); err != nil {
@@ -99,7 +144,7 @@ func (a *AdminDomainService) UpdateAdminInfo(ctx context.Context, adminId uint64
 	if data.AdminName != nil && *data.AdminName == "" {
 		return common.ParamErr.WithMsg("管理员账号不能为空")
 	}
-	if _, err := a.FindAdminByID(ctx, adminId); err != nil {
+	if _, err := a.GetAdminProfile(ctx, adminId); err != nil {
 		return err
 	}
 
@@ -112,40 +157,61 @@ func (a *AdminDomainService) UpdateAdminInfo(ctx context.Context, adminId uint64
 
 // UpdateAdminRole 变更管理员角色。
 // operatorID 是操作者（来自鉴权态），targetID 是被操作对象。
-// 权限不变量由 ensureCanManageAdmin 统一保证：操作者须为启用的超管、不能操作自己、目标须为普通管理员。
-// 目标不能是超管，沿用仅允许提升普通管理员的规则；相同角色返回 changed=false，
+// 权限不变量由 ensureCanManageAdmin 统一保证：操作者须为启用的系统所有者、不能操作自己、目标须为可分配角色。
+// 只接受统一普通管理员角色1；旧2/3须通过显式迁移归一，相同角色返回changed=false，
 // App 据此保留缓存和在线令牌，避免未发生变更也强制登出。
 func (a *AdminDomainService) UpdateAdminRole(ctx context.Context, operatorID uint64, targetID uint64, role int) (changed bool, err error) {
 	if operatorID == targetID {
 		return false, common.AdminChangeSelfRoleErr
 	}
-	if err := a.ensureCanManageAdmin(ctx, operatorID, targetID); err != nil {
+	if err := a.ensureCanManageAdmin(ctx, operatorID, targetID, "admins.roles"); err != nil {
 		return false, err
 	}
 
-	if role != consts.AdminRoleSuper && role != consts.AdminRoleNormal {
+	if !do.AdminRoleAssignable(role) {
 		return false, common.AdminRoleInvalidErr
 	}
-	// ensureCanManageAdmin 已保证目标当前为普通管理员。
-	if role == consts.AdminRoleNormal {
+	target, err := a.FindAdminByID(ctx, targetID)
+	if err != nil {
+		return false, err
+	}
+	if role == target.Role {
 		return false, nil
 	}
-
-	if err := a.adminMysqlRepo.ChangeAdminRole(ctx, targetID, role); err != nil {
-		if errors.Is(err, repo.ErrNoRowsAffected) {
-			return false, common.AdminConcurrentModifyErr
-		}
-		logger.Warn("[DOMAIN] 管理员角色修改失败", zap.Error(err), zap.Uint64("admin_id", targetID))
-		return false, common.AdminUpdateErr.WithErr(err)
-	}
-	return true, nil
+	return a.applyManagedChange(ctx, &do.AdminManagementChange{OperatorID: operatorID, TargetID: targetID, ExpectedRole: target.Role, ExpectedStatus: target.Status, ExpectedTokenVersion: target.TokenVersion, Role: &role, Action: "admin.role"})
 }
 
-// CreateAdmin 创建管理员
+// CreateAdmin 拒绝缺少操作者的旧创建入口，首次初始化使用独立受控用例。
 func (a *AdminDomainService) CreateAdmin(ctx context.Context, name, pwd string, role int) (*do.AdminDO, error) {
-	if role != consts.AdminRoleSuper && role != consts.AdminRoleNormal {
+	if !do.AdminRoleAssignable(role) {
 		return nil, common.AdminRoleInvalidErr
 	}
+	return nil, common.PermissionDeniedErr.WithMsg("创建管理员必须提供经过核验的系统所有者")
+}
+
+// createInitialAdmin 只由持有初始化锁且确认空库的Bootstrap用例调用。
+func (a *AdminDomainService) createInitialAdmin(ctx context.Context, name, pwd string) (*do.AdminDO, error) {
+	return a.createAdminIdentity(ctx, name, pwd, consts.AdminRoleSuper, 0)
+}
+
+// CreateManagedAdmin 只允许系统所有者创建可撤销的预置角色。
+func (a *AdminDomainService) CreateManagedAdmin(ctx context.Context, operatorID uint64, name, pwd string, role int) (*do.AdminDO, error) {
+	if !do.AdminRoleAssignable(role) {
+		return nil, common.AdminRoleInvalidErr
+	}
+	if err := a.RequirePermission(ctx, operatorID, "admins.create"); err != nil {
+		return nil, err
+	}
+	if err := validateManagedAdminCredentials(name, pwd); err != nil {
+		return nil, err
+	}
+	if a.roles == nil {
+		return nil, common.PermissionDeniedErr.WithMsg("角色审计仓储未配置")
+	}
+	return a.createAdminIdentity(ctx, name, pwd, role, operatorID)
+}
+
+func (a *AdminDomainService) createAdminIdentity(ctx context.Context, name, pwd string, role int, operatorID uint64) (*do.AdminDO, error) {
 	_, err := a.FindAdminByName(ctx, name)
 	if err == nil {
 		logger.Warn("[DOMAIN] 管理员已存在", zap.String("admin_name", name))
@@ -170,9 +236,18 @@ func (a *AdminDomainService) CreateAdmin(ctx context.Context, name, pwd string, 
 		UpdateAt:  time.Now(),
 	}
 
-	model := convert.AdminDOToModel(adminDO)
-	if err := a.adminMysqlRepo.CreateAdmin(ctx, model); err != nil {
-		logger.Warn("[DOMAIN] 创建管理员失败", zap.Error(err), zap.String("admin_name", name))
+	var createErr error
+	if operatorID == 0 {
+		identity := convert.AdminDOToModel(adminDO)
+		createErr = a.adminMysqlRepo.CreateAdmin(ctx, identity)
+		if createErr == nil {
+			adminDO.ID = identity.ID
+		}
+	} else {
+		createErr = a.roles.CreateManagedAdmin(ctx, operatorID, adminDO)
+	}
+	if createErr != nil {
+		logger.Warn("[DOMAIN] 创建管理员失败", zap.Error(createErr), zap.String("admin_name", name))
 		return nil, common.AdminCreateErr
 	}
 	return adminDO, nil
@@ -225,8 +300,19 @@ func (a *AdminDomainService) FindAdminByName(ctx context.Context, name string) (
 	return convert.AdminModelToDO(model), nil
 }
 
-// ListAdmin 列表
+// ListAdmin 拒绝缺少操作者的旧列表入口。
 func (a *AdminDomainService) ListAdmin(ctx context.Context, page, size int) ([]*do.AdminDO, int64, error) {
+	return nil, 0, common.PermissionDeniedErr.WithMsg("查询管理员必须提供经过核验的操作者")
+}
+
+// ListManagedAdmins 先执行领域权限和分页校验，再查询管理列表。
+func (a *AdminDomainService) ListManagedAdmins(ctx context.Context, operatorID uint64, page, size int) ([]*do.AdminDO, int64, error) {
+	if err := a.RequirePermission(ctx, operatorID, "admins.read"); err != nil {
+		return nil, 0, err
+	}
+	if page < 1 || size < 1 || size > 100 || page-1 > int(^uint(0)>>1)/size {
+		return nil, 0, common.ParamErr.WithMsg("分页参数不合法")
+	}
 	list, total, err := a.adminMysqlRepo.ListAdmin(ctx, page, size)
 	if err != nil {
 		logger.Warn("[DOMAIN] 管理员列表查询失败", zap.Error(err))
@@ -235,7 +321,9 @@ func (a *AdminDomainService) ListAdmin(ctx context.Context, page, size int) ([]*
 
 	var res []*do.AdminDO
 	for _, v := range list {
-		res = append(res, convert.AdminModelToDO(v))
+		if v != nil && !v.DeletedAt.Valid {
+			res = append(res, convert.AdminModelToDO(v))
+		}
 	}
 	return res, total, nil
 }
@@ -244,80 +332,35 @@ func (a *AdminDomainService) ListAdmin(ctx context.Context, page, size int) ([]*
 // operatorId 是操作者（来自鉴权态），adminID 是被操作对象；
 // 权限不变量由 ensureCanManageAdmin 保证，Repo 侧 SQL 条件做并发兜底。
 func (a *AdminDomainService) UpdateAdminStatus(ctx context.Context, operatorId uint64, adminID uint64, status int) error {
-	if status != consts.AdminStatusEnabled && status != consts.AdminStatusDisabled {
-		return common.ParamErr.WithMsg("管理员状态不合法")
-	}
-	if err := a.ensureCanManageAdmin(ctx, operatorId, adminID); err != nil {
-		return err
-	}
-
-	if err := a.adminMysqlRepo.UpdateAdminStatus(ctx, adminID, status); err != nil {
-		// 校验通过后目标被并发提升为超管或删除：如实报冲突，不能静默当成功
-		if errors.Is(err, repo.ErrNoRowsAffected) {
-			logger.Warn("[DOMAIN] 状态更新未生效，目标已变更", zap.Uint64("admin_id", adminID))
-			return common.AdminConcurrentModifyErr.WithMsg("目标管理员状态已变更，请刷新后重试")
-		}
-		logger.Warn("[DOMAIN] 管理员状态更新失败", zap.Error(err), zap.Uint64("admin_id", adminID))
-		return common.AdminUpdateErr
-	}
-	return nil
+	_, err := a.UpdateManagedAdminStatus(ctx, operatorId, adminID, status)
+	return err
 }
 
 // ResetAdminPWD 超管重置指定管理员的密码。
 // operatorID 是操作者（来自鉴权态），adminID 是被重置对象；
 // 权限不变量由 ensureCanManageAdmin 保证，Repo 侧 SQL 条件做并发兜底。
 func (a *AdminDomainService) ResetAdminPWD(ctx context.Context, operatorID uint64, adminID uint64, newPwd string) error {
-	if newPwd == "" {
-		return common.ParamErr.WithMsg("新密码不能为空")
-	}
-	if err := a.ensureCanManageAdmin(ctx, operatorID, adminID); err != nil {
-		return err
-	}
-	hashPwd, err := bcrypt.GenerateFromPassword([]byte(newPwd), bcrypt.DefaultCost)
-	if err != nil {
-		logger.Warn("[DOMAIN] 密码加密失败", zap.Error(err))
-		return common.PasswordEncryptError
-	}
-
-	if err := a.adminMysqlRepo.ResetAdminPWDByID(ctx, adminID, string(hashPwd)); err != nil {
-		// 校验通过后目标被并发提升为超管或删除：拒绝，而不是假装成功
-		if errors.Is(err, repo.ErrNoRowsAffected) {
-			logger.Warn("[DOMAIN] 重置密码未生效，目标已变更", zap.Uint64("admin_id", adminID))
-			return common.AdminConcurrentModifyErr.WithMsg("目标管理员状态已变更，请刷新后重试")
-		}
-		logger.Warn("[DOMAIN] 重置密码失败", zap.Error(err), zap.Uint64("admin_id", adminID))
-		return common.UpdatePasswordError
-	}
-	return nil
+	return a.resetManagedPassword(ctx, operatorID, adminID, newPwd)
 }
 
 // ensureCanManageAdmin 保证启用的超管只能管理其他普通管理员，任何入口都必须遵守。
-func (a *AdminDomainService) ensureCanManageAdmin(ctx context.Context, operatorID, targetID uint64) error {
+func (a *AdminDomainService) ensureCanManageAdmin(ctx context.Context, operatorID, targetID uint64, permission string) error {
 	if operatorID == targetID {
 		return common.PermissionDeniedErr.WithMsg("不能对自己执行该操作")
 	}
-	// 1. 操作者：必须存在、启用、且为超级管理员
-	operator, err := a.adminMysqlRepo.FindAdminByID(ctx, operatorID)
-	if err != nil {
-		return common.AdminQueryErr.WithErr(err)
-	}
-	if operator == nil {
-		return common.PermissionDeniedErr.WithMsg("操作者不存在")
-	}
-	op := convert.AdminModelToDO(operator)
-	if op.Status != consts.AdminStatusEnabled || op.Role != consts.AdminRoleSuper {
-		return common.PermissionDeniedErr.WithMsg("仅启用的超级管理员可执行该操作")
+	if err := a.RequirePermission(ctx, operatorID, permission); err != nil {
+		return err
 	}
 	// 2. 目标：必须存在、且为普通管理员
 	target, err := a.adminMysqlRepo.FindAdminByID(ctx, targetID)
 	if err != nil {
 		return common.AdminQueryErr.WithErr(err)
 	}
-	if target == nil {
+	if target == nil || target.DeletedAt.Valid {
 		return common.AdminNotFoundErr
 	}
 
-	if convert.AdminModelToDO(target).Role != consts.AdminRoleNormal {
+	if !do.AdminRoleAssignable(target.Role) || (target.Status != consts.AdminStatusEnabled && target.Status != consts.AdminStatusDisabled) {
 		return common.PermissionDeniedErr.WithMsg("只能操作普通管理员")
 	}
 

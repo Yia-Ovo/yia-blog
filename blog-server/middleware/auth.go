@@ -251,7 +251,22 @@ func AdminAuthMiddleware(shouldAuth func(*gin.Context) bool, getTokenFun TokenAd
 			ctx.Abort()
 			return
 		}
-		// 8. 组装 dto.AdminBaseDTO
+		// 8. 领域层核验已知角色与唯一所有者，任何管理员入口均不能沿用旧 role=0。
+		if ioc.AppContainer.AdminAuthorizationDomain == nil {
+			response.WriteResp(ctx, nil, common.PermissionDeniedErr)
+			ctx.Abort()
+			return
+		}
+		if err := ioc.AppContainer.AdminAuthorizationDomain.ValidateAdmin(ctx.Request.Context(), adminBase.ID); err != nil {
+			errno, ok := err.(common.Errno)
+			if !ok {
+				errno = common.ServerErr
+			}
+			response.WriteResp(ctx, nil, errno)
+			ctx.Abort()
+			return
+		}
+		// 9. 组装 dto.AdminBaseDTO
 		admin := &dto.AdminBaseDTO{
 			ID:           adminModel.ID,
 			AdminName:    adminModel.AdminName,
@@ -262,7 +277,7 @@ func AdminAuthMiddleware(shouldAuth func(*gin.Context) bool, getTokenFun TokenAd
 			Email:        adminModel.Email,
 			Remark:       adminModel.Remark,
 		}
-		// 9. 写入 Gin context 和 request context
+		// 10. 写入 Gin context 和 request context
 		ctx.Set(consts.CustomerAdminKey, admin)
 		ctx.Set(consts.AdminIDKey, admin.ID)
 		ctx.Set(consts.AdminRoleKey, admin.Role)
@@ -270,7 +285,7 @@ func AdminAuthMiddleware(shouldAuth func(*gin.Context) bool, getTokenFun TokenAd
 		wrapRequestContext(ctx, consts.AdminIDKey, admin.ID)
 		wrapRequestContext(ctx, consts.AdminRoleKey, admin.Role)
 
-		// 10. ctx.Next()
+		// 11. ctx.Next()
 		logger.Info("[MIDDLEWARE] 管理员认证成功", zap.Uint64("admin_id", admin.ID), zap.String("path", path))
 		ctx.Next()
 	}
@@ -281,9 +296,19 @@ func AdminSuperAuth() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		adminVal, exists := ctx.Get(consts.CustomerAdminKey)
 		admin, ok := adminVal.(*dto.AdminBaseDTO)
-		if !exists || !ok || admin == nil || admin.ID == 0 || admin.Role != consts.AdminRoleSuper {
+		if !exists || !ok || admin == nil || admin.ID == 0 || ioc.AppContainer == nil || ioc.AppContainer.AdminAuthorizationDomain == nil {
 			logger.Warn("[MIDDLEWARE] 未获取到管理员角色 | 权限不足，非超级管理员")
 			response.WriteResp(ctx, nil, common.PermissionDeniedErr)
+			ctx.Abort()
+			return
+		}
+		// 所有者权限由实时领域授权核验，原始 role=0 不代表当前系统归属。
+		if err := ioc.AppContainer.AdminAuthorizationDomain.RequirePermission(ctx.Request.Context(), admin.ID, "admins.roles"); err != nil {
+			errno, ok := err.(common.Errno)
+			if !ok {
+				errno = common.ServerErr
+			}
+			response.WriteResp(ctx, nil, errno)
 			ctx.Abort()
 			return
 		}

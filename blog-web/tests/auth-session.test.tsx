@@ -1,3 +1,4 @@
+import type { Profile } from '../src/api/types'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -14,7 +15,7 @@ let root: Root
 let router: ReturnType<typeof createMemoryRouter> | undefined
 const reply = (data: unknown = null, code = 200) => new Response(JSON.stringify({ code, msg: 'Request failed', data }), { status: 200 })
 const login = (identity: Identity, token = identity + '-token') => ({
-  token, expire: '', data: { id: identity === 'admin' ? 8 : 7, avatar: '', status: 1, nick_name: 'Yia', admin_name: 'super_admin' },
+  token, expire: '', data: { id: identity === 'admin' ? 8 : 7, avatar: '', status: 1, nick_name: 'Yia', admin_name: 'super_admin', ...(identity === 'admin' ? { role: 1 as const, permissions: ['article.read', 'article.write'], article_scope: 'all' as const, is_owner: false } : {}) },
 })
 
 async function open(path: string) {
@@ -24,6 +25,8 @@ async function open(path: string) {
     { path: '/admin/login', element: <AuthView key="admin" identity="admin" /> },
     { path: '/me/articles', element: <RequireSession identity="user"><p>my articles</p></RequireSession> },
     { path: '/admin/articles', element: <RequireSession identity="admin"><p>admin articles</p></RequireSession> },
+    { path: '/admin/comments', element: <p>comment workspace</p> },
+    { path: '/admin/profile', element: <p>admin profile</p> },
     { path: '/articles/:id', element: <p>public article and comments</p> },
   ], { initialEntries: [path] })
   await act(async () => { root.render(<RouterProvider router={router!} />) })
@@ -101,6 +104,25 @@ describe('authentication pages with existing sessions', () => {
     expect(container.querySelector('form')).toBeNull()
     expect(container.querySelector('.auth-session-card')?.textContent).toContain('super_admin')
     expect(link('继续访问').getAttribute('href')).toBe('/admin/articles')
+  })
+
+  it('keeps a signed-in legacy role away from content management', async () => {
+    saveSession('admin', { ...login('admin'), data: { ...login('admin').data, role: 3, permissions: ['comment.review'], article_scope: 'none' } as unknown as Profile })
+    await open('/admin/login')
+    expect(link('继续访问').getAttribute('href')).toBe('/admin/profile')
+  })
+
+  it('uses the returned permissions after an ordinary administrator signs in', async () => {
+    vi.mocked(fetch).mockResolvedValue(reply({ ...login('admin'), data: { ...login('admin').data, role: 1, permissions: ['article.read', 'article.write', 'comment.review', 'category.manage', 'users.read', 'users.status'], article_scope: 'all' } }))
+    await open('/admin/login')
+    await submit()
+    expect(router!.state.location.pathname).toBe('/admin/articles')
+  })
+
+  it('keeps a legacy administrator cache without permissions on the profile page', async () => {
+    saveSession('admin', { ...login('admin'), data: { id: 8, avatar: '', status: 1, admin_name: 'legacy', role: 0 } })
+    await open('/admin/login')
+    expect(link('继续访问').getAttribute('href')).toBe('/admin/profile')
   })
 
   it('uses the requested identity when both sessions are present', async () => {

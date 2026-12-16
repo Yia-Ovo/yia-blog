@@ -605,5 +605,8 @@ export const commonMessages = {
   "请选择 JPG 或 PNG 图片。": { "en": "Choose a JPG or PNG image.", "ja": "JPG または PNG 画像を選択してください。", "vi": "Vui lòng chọn ảnh JPG hoặc PNG." },
   "重试": { "en": "Retry", "ja": "再試行", "vi": "Thử lại" },
   "全部": { "en": "All", "ja": "すべて", "vi": "Tất cả" },
-  "正在处理…": { "en": "Processing…", "ja": "処理中…", "vi": "Đang xử lý…" }
+  "正在处理…": { "en": "Processing…", "ja": "処理中…", "vi": "Đang xử lý…" },
+  "当前账号没有此操作权限": { "en": "This account does not have permission for this operation", "ja": "このアカウントには操作の権限がありません", "vi": "Tài khoản này không có quyền thực hiện thao tác này" },
+  "返回工作区": { "en": "Back to workspace", "ja": "ワークスペースに戻る", "vi": "Quay lại không gian làm việc" },
+  "账号管理仅向超级管理员开放": { "en": "Account management is available only to super administrators", "ja": "アカウント管理はスーパー管理者のみ利用できます", "vi": "Quản lý tài khoản chỉ dành cho quản trị viên cấp cao" }
 } satisfies Record<string, { en: string; ja: string; vi: string }>

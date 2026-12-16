@@ -30,6 +30,12 @@ type ArticleMysqlRepo interface {
 	UpdateArticle(ctx context.Context, articleModel *model.ArticleModel) error
 }
 
+// ArticleAdminScopedWriter 在持久化时再次限制管理员作者，防止领域检查后的并发归属变化。
+type ArticleAdminScopedWriter interface {
+	UpdateAdminArticle(ctx context.Context, adminID uint64, article *do.ArticleDO) error
+	DeleteAdminArticle(ctx context.Context, adminID, articleID uint64) error
+}
+
 // ArticleRedisRepo 文章Redis仓储接口
 type ArticleRedisRepo interface {
 	// GetArticleFromRedis 从Redis获取单个文章信息

@@ -3,12 +3,10 @@ package repo
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -73,26 +71,26 @@ func (r *AIGeminiRepo) Reply(ctx context.Context, instructions string, messages 
 	}
 	body, err := json.Marshal(map[string]any{"systemInstruction": aiGeminiContent{Parts: []aiGeminiPart{{Text: instructions}}}, "contents": contents, "generationConfig": map[string]int{"maxOutputTokens": consts.AIChatMaxTokens}})
 	if err != nil {
-		return "", err
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("invalid Gemini endpoint")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request.Header.Set("x-goog-api-key", r.key)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", errors.New("Gemini provider connection failed")
+		return "", aiModelTransportFailure(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Gemini provider returned HTTP %d", response.StatusCode)
+		return "", aiModelHTTPFailure(response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(data) > 4<<20 {
-		return "", errors.New("Gemini response read failed or exceeds limit")
+	data, err := readAIModelResponse(ctx, response.Body)
+	if err != nil {
+		return "", err
 	}
 	var result struct {
 		Candidates []struct {
@@ -105,7 +103,7 @@ func (r *AIGeminiRepo) Reply(ctx context.Context, instructions string, messages 
 		Error json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(data, &result) != nil || (len(result.Error) > 0 && string(result.Error) != "null") || result.PromptFeedback.BlockReason != "" || len(result.Candidates) != 1 || result.Candidates[0].FinishReason != "STOP" {
-		return "", errors.New("Gemini response did not complete")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	var answer strings.Builder
 	for _, part := range result.Candidates[0].Content.Parts {

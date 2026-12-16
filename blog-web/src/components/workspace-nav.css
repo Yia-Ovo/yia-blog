@@ -1,0 +1,5 @@
+.workspace-tabs.workspace-tabs-accounts { flex-wrap: wrap; }
+.workspace-tabs.workspace-tabs-accounts > a { flex: 0 1 auto; }
+@media (max-width: 760px) {
+  .workspace-tabs.workspace-tabs-admin > a { min-height: 44px; }
+}

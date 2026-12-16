@@ -56,6 +56,7 @@ type Container struct {
 	UserRepo      domainRepo.UserMysqlRepo
 	UserRedis     domainRepo.UserRedisRepo
 	AdminRepo     domainRepo.AdminMysqlRepo
+	AdminRoleRepo domainRepo.AdminRoleRepo
 	AdminRedis    domainRepo.AdminRedisRepo
 	CategoryRepo  domainRepo.CategoryMysqlRepo
 	CategoryRedis domainRepo.ReadCacheRepo
@@ -67,9 +68,11 @@ type Container struct {
 	// Domain 领域服务
 	CommentDomain *domainSrv.CommentDomainService
 	// Admain 领域服务
-	AdminDomain *domainSrv.AdminDomainService
+	AdminDomain              *domainSrv.AdminDomainService
+	AdminAuthorizationDomain *domainSrv.AdminAuthorizationDomainService
 	// User 领域服务
-	UserDomain *domainSrv.UserDomainService
+	UserDomain           *domainSrv.UserDomainService
+	UserManagementDomain *domainSrv.UserManagementDomainService
 	// Category 领域服务
 	CategoryDomain *domainSrv.CategoryDomainService
 	// Article 领域服务
@@ -78,6 +81,7 @@ type Container struct {
 
 	// App 应用服务
 	UserApp              *appSrv.UserAppService
+	UserManagementApp    *appSrv.UserManagementAppService
 	AdminApp             *appSrv.AdminAppService
 	CategoryApp          *appSrv.CategoryAppService
 	ArticleApp           *appSrv.ArticleAppService
@@ -103,6 +107,7 @@ func NewContainer(
 	c.UserRedis = infraRepo.NewUserRedisRepo(rdb, conf)
 
 	c.AdminRepo = infraRepo.NewAdminMysqlRepo(db)
+	c.AdminRoleRepo = infraRepo.NewAdminRoleMysqlRepo(db)
 	c.AdminRedis = infraRepo.NewAdminRedisRepo(rdb, conf)
 
 	c.CategoryRepo = infraRepo.NewCategoryMysqlRepo(db)
@@ -119,19 +124,24 @@ func NewContainer(
 	// ========== 初始化领域服务 ==========
 	c.CommentDomain = domainSrv.NewCommentDomainService(c.CommentRepo, c.ArticleRepo)
 	c.AdminDomain = domainSrv.NewAdminDomainService(c.AdminRepo)
+	c.AdminAuthorizationDomain = domainSrv.NewAdminAuthorizationDomainService(c.AdminRepo, c.AdminRoleRepo)
+	c.AdminDomain.ConfigureRoleManagement(c.AdminAuthorizationDomain, c.AdminRoleRepo)
 	c.UserDomain = domainSrv.NewUserDomainService(c.UserRepo)
+	c.UserManagementDomain = domainSrv.NewUserManagementDomainService(c.UserRepo, c.AdminRepo)
+	c.UserManagementDomain.ConfigureAuthorization(c.AdminAuthorizationDomain)
 	c.AvatarRepo = infraRepo.NewAvatarFileRepo(conf.Storage.AvatarDir)
 	c.AvatarDomain = domainSrv.NewAvatarDomainService(c.AdminDomain, c.UserDomain)
 	c.AvatarApp = appSrv.NewAvatarAppService(c.AvatarDomain, c.AvatarRepo, c.AdminRedis, c.UserRedis)
 	c.ArticleImageRepo = infraRepo.NewArticleImageFileRepo(conf.Storage.ArticleImageDir)
 	c.ArticleImageDomain = domainSrv.NewArticleImageDomainService(c.AdminDomain, c.UserDomain)
 	c.ArticleImageApp = appSrv.NewArticleImageAppService(c.ArticleImageDomain, c.ArticleImageRepo)
-	c.CategoryDomain = domainSrv.NewCategoryDomainService(c.CategoryRepo)
+	c.CategoryDomain = domainSrv.NewCategoryDomainService(c.CategoryRepo, c.AdminDomain)
 	c.ArticleDomain = domainSrv.NewArticleDomainService(c.ArticleRepo)
 	c.ArticleManagementDomain = domainSrv.NewArticleManagementDomainService(c.ArticleDomain, c.UserDomain, c.AdminDomain)
 
 	// ========== 初始化应用服务 ==========
 	c.UserApp = appSrv.NewUserAppService(c.UserDomain, c.UserRedis)
+	c.UserManagementApp = appSrv.NewUserManagementAppService(c.UserManagementDomain, c.UserRedis)
 	c.AdminApp = appSrv.NewAdminAppService(c.AdminDomain, c.AdminRedis)
 	c.CategoryApp = appSrv.NewCategoryAppService(c.CategoryDomain, c.CategoryRedis)
 	c.ArticleApp = appSrv.NewArticleAppService(c.ArticleDomain, c.ArticleRedis, c.UserDomain, c.AdminDomain)

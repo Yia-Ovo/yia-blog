@@ -13,6 +13,7 @@ import (
 	"blog-server/common/consts"
 	"blog-server/common/gin/response"
 	"blog-server/domain/repo"
+	domainservice "blog-server/domain/service"
 	"blog-server/infra/model"
 	"blog-server/ioc"
 	"blog-server/middleware"
@@ -120,6 +121,8 @@ func authRedisFailureEngine(t *testing.T, admin bool, state *authRedisFailureSta
 	// 注入已通过解析的身份，只验证 Redis 鉴权边界，避免修改 JWT 包的全局配置。
 	if admin {
 		container.AdminRepo = &authRedisFailureAdmins{state: state}
+		container.AdminDomain = domainservice.NewAdminDomainService(container.AdminRepo)
+		configureHTTPAdminAuthorization(container, 9)
 		container.AdminRedis = &authRedisFailureAdminRedis{state: state}
 		identityKey = consts.AdminIDKey
 		auth = middleware.AdminAuthMiddleware(nil, func(_ context.Context, token string) (*dto.AdminBaseDTO, common.Errno) {
@@ -207,7 +210,11 @@ func TestAuthRedisFailureDeniesProtectedRequest(t *testing.T) {
 							t.Fatalf("internal Redis diagnostic or token exposed: %s", w.Body.String())
 						}
 					}
-					if state.parseCalls != 1 || state.onlineCalls != 1 || state.blacklistCalls != tc.wantBlacklist || state.lookupCalls != tc.wantProtected || state.handlerCalls != tc.wantProtected {
+					wantLookups := tc.wantProtected
+					if identity.admin {
+						wantLookups *= 2
+					}
+					if state.parseCalls != 1 || state.onlineCalls != 1 || state.blacklistCalls != tc.wantBlacklist || state.lookupCalls != wantLookups || state.handlerCalls != tc.wantProtected {
 						t.Fatalf("auth did not stop at the expected boundary: parse=%d online=%d blacklist=%d lookup=%d handler=%d",
 							state.parseCalls, state.onlineCalls, state.blacklistCalls, state.lookupCalls, state.handlerCalls)
 					}

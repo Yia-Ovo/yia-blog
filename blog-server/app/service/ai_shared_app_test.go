@@ -27,7 +27,7 @@ func TestSharedContextKeepsNewestAndLeavesRoomForCode(t *testing.T) {
 }
 
 func TestSharedContextAnswersOnlyCurrentWebQuestion(t *testing.T) {
-	d := domain.NewAIDomainService(domain.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	d := domain.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	provider := &modelRouteProvider{captured: make(chan string, 1)}
 	states := infra.NewAIStateFileRepo(t.TempDir())
 	shared := infra.NewAISharedFileRepo(t.TempDir())

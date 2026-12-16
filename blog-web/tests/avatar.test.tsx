@@ -19,7 +19,7 @@ let router: ReturnType<typeof createMemoryRouter> | undefined
 const revoke = vi.fn()
 const create = vi.fn()
 const reply = (data: unknown = null, code = 200) => new Response(JSON.stringify({ code, msg: 'Request failed', err_msg: '', data }))
-const login = (token: string, avatar = '') => ({ token, expire: '', data: { id: 7, avatar, status: 1, nick_name: 'Yia', admin_name: 'super_admin' } })
+const login = (token: string, avatar = '') => ({ token, expire: '', data: { id: 7, avatar, status: 1, nick_name: 'Yia', admin_name: 'super_admin', role: 1 as const, permissions: ['article.read', 'article.write'], article_scope: 'all' as const, is_owner: false } })
 const photo = (name = 'portrait.jpg') => new File(['image bytes'], name, { type: 'image/jpeg' })
 
 function deferred<T>() {

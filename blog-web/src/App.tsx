@@ -21,6 +21,7 @@ import Avatar from './components/Avatar'
 import LanguageSwitcher from './components/LanguageSwitcher'
 import PageScrollProgress from './components/PageScrollProgress'
 import AIMobileMenu from './components/AIMobileMenu'
+import { adminWorkspace, hasAdminPermission } from './lib/adminPermissions'
 
 export default function App() {
   const { t } = useI18n()
@@ -97,6 +98,8 @@ export default function App() {
 
   const adminArea = location.pathname.startsWith('/admin')
   const activeIdentity: Identity | null = adminArea ? (sessions.admin ? 'admin' : null) : sessions.user ? 'user' : sessions.admin ? 'admin' : null
+  const managementPath = sessions.admin ? adminWorkspace(sessions.admin.profile) : '/admin/articles'
+  const canWrite = activeIdentity !== 'admin' || hasAdminPermission(sessions.admin?.profile, 'article.write')
   const aiRoute = location.pathname === '/admin/ai' || location.pathname === '/admin/ai/'
   const aiWorkspace = Boolean(sessions.admin && aiRoute)
   const authWorkspace = ['/login', '/register', '/admin/login', '/me/profile', '/admin/profile'].includes(location.pathname.replace(/\/+$/, ''))
@@ -108,7 +111,7 @@ export default function App() {
     <NavLink to="/novels"><UiIcon name="book" /><span>{t('小说')}<small>{t('走进另一个世界')}</small></span></NavLink>
     <NavLink to="/news"><UiIcon name="activity" /><span>{t('技术资讯')}<small>{t('开发、AI 与工程实践')}</small></span></NavLink>
     <NavLink to="/me/articles" className={location.pathname.startsWith('/write') || location.pathname.startsWith('/me') ? 'active' : undefined}><UiIcon name="edit" /><span>{t('我的创作')}<small>{t('从一个想法开始')}</small></span></NavLink>
-    <NavLink to="/admin/articles" className={adminArea && !aiRoute ? 'active' : undefined}><UiIcon name="folder" /><span>{t('管理')}<small>{t('整理内容与交流')}</small></span></NavLink>
+    <NavLink to={managementPath} className={adminArea && !aiRoute ? 'active' : undefined}><UiIcon name="folder" /><span>{t('管理')}<small>{t('整理内容与交流')}</small></span></NavLink>
     {sessions.admin && <NavLink to="/admin/ai"><UiIcon name="comment" /><span>{t('AI 助手')}<small>{t('对话与项目工作')}</small></span></NavLink>}
     <NavLink to="/dashboard"><UiIcon name="dashboard" /><span>{t('数据看板')}<small>{t('公告与服务信息')}</small></span></NavLink>
   </nav>
@@ -122,7 +125,7 @@ export default function App() {
       <Link className="account-profile" to="/me/profile" aria-label={t('用户个人资料')}><Avatar url={sessions.user.profile.avatar} name={sessions.user.profile.nick_name} /><span className="account-name">{sessions.user.profile.nick_name}</span></Link>
       <button className="icon-button" disabled={busy} aria-label={t('退出用户登录')} onClick={() => logout('user')}><UiIcon name="logout" /></button>
     </> : <Link className="login-link" to={adminArea ? '/admin/login' : '/login'}>{t('登录')}</Link>}
-    <Link className="button primary small write-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}><UiIcon name="edit" size={16} />{t('写文章')}</Link>
+    {canWrite && <Link className="button primary small write-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}><UiIcon name="edit" size={16} />{t('写文章')}</Link>}
   </>
   return <LeaveGuardContext.Provider value={registerLeaveGuard}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
@@ -133,7 +136,7 @@ export default function App() {
       <p className="nav-label">{t("你的记录空间")}</p>
       {mainNavigation}
       <div className="sidebar-bottom">
-        <div className="sidebar-writing-note"><UiIcon name="edit" size={19} /><p>{t("给想法一点时间，")}<br />{t("也给它一个落脚点。")}</p><Link className="text-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}>{t("写下一篇记录")}<UiIcon name="arrow" size={15} /></Link></div>
+        {canWrite && <div className="sidebar-writing-note"><UiIcon name="edit" size={19} /><p>{t("给想法一点时间，")}<br />{t("也给它一个落脚点。")}</p><Link className="text-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}>{t("写下一篇记录")}<UiIcon name="arrow" size={15} /></Link></div>}
         <span className="sidebar-signature">Keep curious. Keep creating.<br/ > Ya yi ya hoo ~</span>
         <span className="sidebar-theme"><span className="tiny-dot" />{appearance ? t('每日拾色 · {date}', { date: appearance.date.slice(5).replace('-', '.') }) : theme === 'dark' ? t("暖夜咖啡") : t("暖纸日光")}</span>
       </div>

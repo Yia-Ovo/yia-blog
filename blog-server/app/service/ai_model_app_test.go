@@ -59,7 +59,7 @@ func TestAIModelUsesProjectSourcesPersistsAndDoesNotFallback(t *testing.T) {
 			states := infrarepo.NewAIStateFileRepo(t.TempDir())
 			defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 			gemini := &modelRouteProvider{captured: make(chan string, 1), fail: fail}
-			domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+			domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 			app := NewAIAppService(domain, states, aiTestKnowledge{}, defaultModel, true, "default-test", 50)
 			app.ConfigureGemini(gemini, "gemini-test")
 			if err := app.SetMemory(context.Background(), 1, "正在准备Go面试", consts.AIContextProject); err != nil {
@@ -117,7 +117,7 @@ func TestAIModelSwitchPreservesConversationAndOriginalRetry(t *testing.T) {
 	states := infrarepo.NewAIStateFileRepo(t.TempDir())
 	defaultModel := &modelRouteProvider{captured: make(chan string, 2)}
 	gemini := &modelRouteProvider{captured: make(chan string, 2)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, states, aiTestKnowledge{}, defaultModel, true, "default-test", 50)
 	app.ConfigureGemini(gemini, "gemini-test")
 	first := AISendCommand{AdminID: 1, ConversationID: "same-model-chat-01", RequestID: "first-model-request", Content: "first question", ContextMode: consts.AIContextGeneral}
@@ -172,7 +172,7 @@ func TestAIModelSwitchRejectsPendingGeneration(t *testing.T) {
 		}
 	})
 	gemini := &modelRouteProvider{captured: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, states, aiTestKnowledge{}, provider, true, "default-test", 50)
 	app.ConfigureGemini(gemini, "gemini-test")
 	first := AISendCommand{AdminID: 1, ConversationID: "pending-model-chat", RequestID: "pending-first-request", Content: "first", ContextMode: consts.AIContextGeneral}
@@ -203,7 +203,7 @@ func TestAIOwnerGeneralModelSwitchDoesNotReadProjectKnowledge(t *testing.T) {
 	knowledge := &aiNoKnowledge{}
 	defaultModel := &modelRouteProvider{captured: make(chan string, 1)}
 	gemini := &modelRouteProvider{captured: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, states, knowledge, defaultModel, true, "default-test", 50)
 	app.ConfigureGemini(gemini, "gemini-test")
 	if err := app.SetMemory(context.Background(), 1, "OWNER-PRIVATE-INTERVIEW-MEMORY", consts.AIContextProject); err != nil {

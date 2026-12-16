@@ -25,10 +25,11 @@ import (
 
 // ArticleAppService 应用服务：仅做流程编排 + 缓存处理
 type ArticleAppService struct {
-	articleDomainService *service.ArticleDomainService // 领域服务（纯业务）
-	cache                *readCacheState               // 公开正文缓存，不包含作者资料
-	userDomainService    *service.UserDomainService    // 关联文章作者（普通用户）信息
-	adminDomainService   *service.AdminDomainService   // 关联文章作者（管理员）信息
+	articleDomainService *service.ArticleDomainService           // 领域服务（纯业务）
+	cache                *readCacheState                         // 公开正文缓存，不包含作者资料
+	userDomainService    *service.UserDomainService              // 关联文章作者（普通用户）信息
+	adminDomainService   *service.AdminDomainService             // 关联文章作者（管理员）信息
+	articleManagement    *service.ArticleManagementDomainService // 管理员内容授权与作者范围
 }
 
 // NewArticleAppService 构造函数：依赖外部注入，无强耦合
@@ -43,6 +44,7 @@ func NewArticleAppService(
 		cache:                newReadCacheState(redisRepo),
 		userDomainService:    userDomainService,
 		adminDomainService:   adminDomainService,
+		articleManagement:    service.NewArticleManagementDomainService(domainService, userDomainService, adminDomainService),
 	}
 }
 
@@ -106,7 +108,7 @@ func (s *ArticleAppService) AdminCreateArticle(ctx context.Context, adminID uint
 		PublishAt:     req.PublishAt,
 	}
 
-	err := s.articleDomainService.CreateArticle(ctx, articleDO)
+	err := s.articleManagement.CreateAdminArticle(ctx, adminID, articleDO)
 	if err != nil {
 		logger.Error("管理员创建文章失败", zap.String("title", req.Title), zap.Uint64("admin_id", adminID), zap.Error(err))
 		return err
@@ -238,16 +240,16 @@ func (s *ArticleAppService) UpdateArticle(ctx context.Context, userID uint64, re
 	return nil
 }
 
-// AdminUpdateArticle 更新文章（管理员）：可更新任意文章
+// AdminUpdateArticle 编排管理员文章更新，范围由领域层按当前角色核验。
 func (s *ArticleAppService) AdminUpdateArticle(ctx context.Context, adminID uint64, req *dto.UpdateArticleReq) error {
-	if req.ID <= 0 {
+	if req == nil || req.ID <= 0 {
 		logger.Warn("文章ID非法")
 		return common.ParamErr
 	}
 
 	articleDO := buildArticleUpdateDO(req)
 
-	err := s.articleDomainService.UpdateArticle(ctx, articleDO)
+	err := s.articleManagement.UpdateAdminArticle(ctx, adminID, articleDO)
 	if err != nil {
 		logger.Error("管理员更新文章失败", zap.Uint64("id", req.ID), zap.Uint64("admin_id", adminID), zap.Error(err))
 		return err
@@ -276,14 +278,14 @@ func (s *ArticleAppService) DeleteArticle(ctx context.Context, userID uint64, id
 	return nil
 }
 
-// AdminDeleteArticle 删除文章（管理员）：可删除任意文章
+// AdminDeleteArticle 删除文章，具体作者范围由领域授权决定。
 func (s *ArticleAppService) AdminDeleteArticle(ctx context.Context, adminID uint64, id uint64) error {
 	if id <= 0 {
 		logger.Warn("文章ID非法")
 		return common.ParamErr
 	}
 
-	err := s.articleDomainService.DeleteArticle(ctx, id)
+	err := s.articleManagement.DeleteAdminArticle(ctx, adminID, id)
 	if err != nil {
 		logger.Error("管理员删除文章失败", zap.Uint64("id", id), zap.Uint64("admin_id", adminID), zap.Error(err))
 		return err

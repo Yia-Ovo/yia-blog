@@ -3,12 +3,10 @@ package repo
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -53,7 +51,7 @@ func (r *AIAnthropicRepo) Reply(ctx context.Context, instructions string, messag
 	input := []aiAnthropicMessage{}
 	for _, message := range messages {
 		if message.Role != consts.AIRoleUser && message.Role != consts.AIRoleAssistant {
-			return "", errors.New("invalid Anthropic message role")
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 		}
 		parts := []aiAnthropicBlock{}
 		if message.Content != "" {
@@ -85,11 +83,11 @@ func (r *AIAnthropicRepo) Reply(ctx context.Context, instructions string, messag
 		Stream    bool                 `json:"stream"`
 	}{Model: r.model, System: instructions, Messages: input, MaxTokens: consts.AIChatMaxTokens})
 	if err != nil {
-		return "", errors.New("Anthropic request encoding failed")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("invalid Anthropic endpoint")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request.Header.Set("x-api-key", r.key)
 	request.Header.Set("anthropic-version", "2023-06-01")
@@ -97,15 +95,15 @@ func (r *AIAnthropicRepo) Reply(ctx context.Context, instructions string, messag
 	request.Header.Set("Accept", "application/json")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", errors.New("Anthropic provider connection failed")
+		return "", aiModelTransportFailure(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Anthropic provider returned HTTP %d", response.StatusCode)
+		return "", aiModelHTTPFailure(response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(data) > 4<<20 {
-		return "", errors.New("Anthropic response read failed or exceeds limit")
+	data, err := readAIModelResponse(ctx, response.Body)
+	if err != nil {
+		return "", err
 	}
 	var result struct {
 		Type       string             `json:"type"`
@@ -115,7 +113,7 @@ func (r *AIAnthropicRepo) Reply(ctx context.Context, instructions string, messag
 		Error      json.RawMessage    `json:"error"`
 	}
 	if !utf8.Valid(data) || json.Unmarshal(data, &result) != nil || (len(result.Error) > 0 && !bytes.Equal(bytes.TrimSpace(result.Error), []byte("null"))) || result.Type != "message" || result.Role != consts.AIRoleAssistant || result.StopReason != "end_turn" {
-		return "", errors.New("Anthropic response did not complete")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	var answer strings.Builder
 	for _, block := range result.Content {
@@ -125,7 +123,7 @@ func (r *AIAnthropicRepo) Reply(ctx context.Context, instructions string, messag
 		case "thinking", "redacted_thinking":
 			// 思考块只用于上游推理，不作为网页答复或后续历史保存。
 		default:
-			return "", errors.New("Anthropic response contains unsupported content")
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 	}
 	return validateAIChatText(answer.String())

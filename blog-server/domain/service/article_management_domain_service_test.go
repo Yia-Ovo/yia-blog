@@ -31,6 +31,22 @@ func (r *contentTestAdmins) FindAdminByID(context.Context, uint64) (*model.Admin
 	return r.admin, r.err
 }
 
+type contentTestOwner struct {
+	repo.AdminRoleRepo
+	id uint64
+}
+
+func (r contentTestOwner) OwnerAdminID(context.Context) (uint64, error) { return r.id, nil }
+func contentTestAdminDomain(r repo.AdminMysqlRepo) *AdminDomainService {
+	return contentTestAdminDomainWithOwner(r, 9)
+}
+
+func contentTestAdminDomainWithOwner(r repo.AdminMysqlRepo, ownerID uint64) *AdminDomainService {
+	s := NewAdminDomainService(r)
+	s.ConfigureAuthorization(NewAdminAuthorizationDomainService(r, contentTestOwner{id: ownerID}))
+	return s
+}
+
 type managedArticleTestRepo struct {
 	repo.ArticleMysqlRepo
 	article *model.ArticleModel
@@ -93,14 +109,15 @@ func TestManagedArticleChecksAdminInDomain(t *testing.T) {
 		{"normal", 9, &model.AdminModel{ID: 9, Status: 1, Role: 1}, nil, nil},
 		{"super", 9, &model.AdminModel{ID: 9, Status: 1, Role: 0}, nil, nil},
 		{"anonymous", 0, nil, nil, common.LoginNotLoginErr},
-		{"missing", 9, nil, nil, common.AdminNotFoundErr},
-		{"disabled", 9, &model.AdminModel{ID: 9, Status: 0, Role: 1}, nil, common.AdminAccountDisabledErr},
-		{"invalid role", 9, &model.AdminModel{ID: 9, Status: 1, Role: 3}, nil, common.PermissionDeniedErr},
+		{"missing", 9, nil, nil, common.PermissionDeniedErr},
+		{"disabled", 9, &model.AdminModel{ID: 9, Status: 0, Role: 1}, nil, common.PermissionDeniedErr},
+		{"legacy editor", 9, &model.AdminModel{ID: 9, Status: 1, Role: 2}, nil, common.PermissionDeniedErr},
+		{"legacy reviewer", 9, &model.AdminModel{ID: 9, Status: 1, Role: 3}, nil, common.PermissionDeniedErr},
 		{"database failure", 9, nil, errors.New("offline"), common.AdminQueryErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &managedArticleTestRepo{article: &model.ArticleModel{ID: 3, Status: consts.ArticleStatusDraft}}
-			s := NewArticleManagementDomainService(NewArticleDomainService(r), nil, NewAdminDomainService(&contentTestAdmins{admin: tc.admin, err: tc.queryErr}))
+			s := NewArticleManagementDomainService(NewArticleDomainService(r), nil, contentTestAdminDomain(&contentTestAdmins{admin: tc.admin, err: tc.queryErr}))
 			_, err := s.GetAdminArticle(context.Background(), tc.id, 3)
 			if !contentErrorMatches(err, tc.want) || (tc.want != nil && r.calls != 0) {
 				t.Fatalf("detail err=%v calls=%d want=%v", err, r.calls, tc.want)

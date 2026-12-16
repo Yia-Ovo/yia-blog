@@ -14,7 +14,7 @@ func unarchivedImportFlag() *bool { active := false; return &active }
 
 func TestImportedArchiveCatalogHidesOriginalAndWebCopyWithoutDeletingHistory(t *testing.T) {
 	ctx := context.Background()
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	imports := infrarepo.NewAIImportFileRepo(t.TempDir())
 	states := infrarepo.NewAIStateFileRepo(t.TempDir())
 	provider := &modelRouteProvider{captured: make(chan string, 1)}
@@ -110,7 +110,7 @@ func TestImportedArchiveCatalogHidesOriginalAndWebCopyWithoutDeletingHistory(t *
 
 func TestImportedLegacyUnknownRemainsHiddenUntilCatalogArrives(t *testing.T) {
 	ctx := context.Background()
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	imports := infrarepo.NewAIImportFileRepo(t.TempDir())
 	app := NewAIAppService(domain, nil, nil, nil, true, "fixture", 50, imports)
 	value := importedSample()

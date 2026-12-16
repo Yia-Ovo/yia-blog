@@ -11,6 +11,9 @@ export interface Profile {
   nick_name?: string
   admin_name?: string
   role?: 0 | 1
+  permissions?: string[]
+  article_scope?: 'all' | 'none'
+  is_owner?: boolean
   signature?: string
   remark?: string
   email?: string

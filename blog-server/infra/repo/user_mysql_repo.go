@@ -102,6 +102,57 @@ func (r *userMysqlRepo) FindUsersByIDs(ctx context.Context, userIDs []uint64) ([
 	return users, nil
 }
 
+// ListUsers 只读取账号管理列表的必要字段，密码、令牌版本和邮箱不进入列表结果。
+func (r *userMysqlRepo) ListUsers(ctx context.Context, page, pageSize int) ([]*do.UserDO, int64, error) {
+	var total int64
+	if err := r.userBaseQuery(ctx).Count(&total).Error; err != nil {
+		logger.Error("[MYSQL] 统计用户总数失败", zap.Error(err))
+		return nil, 0, err
+	}
+
+	users := make([]*model.UserModel, 0)
+	if err := r.userBaseQuery(ctx).
+		Select("id", "nick_name", "avatar", "status", "create_at", "last_login_at").
+		Order("id DESC").
+		Limit(pageSize).
+		Offset((page - 1) * pageSize).
+		Find(&users).Error; err != nil {
+		logger.Error("[MYSQL] 分页查询用户列表失败", zap.Error(err))
+		return nil, 0, err
+	}
+
+	list := make([]*do.UserDO, 0, len(users))
+	for _, user := range users {
+		if user == nil {
+			continue
+		}
+		list = append(list, &do.UserDO{
+			ID: user.ID, NickName: user.NickName, Avatar: user.Avatar,
+			Status: user.Status, CreateAt: user.CreateAt, LastLoginAt: user.LastLoginAt,
+		})
+	}
+	return list, total, nil
+}
+
+// UpdateUserStatus 防止覆盖读取后发生的状态或密码变更，软删除条件由 GORM 自动叠加。
+func (r *userMysqlRepo) UpdateUserStatus(ctx context.Context, userID uint64, expectedStatus int, expectedTokenVersion uint64, status int) error {
+	result := r.userBaseQuery(ctx).
+		Where("id = ? AND status = ? AND token_version = ?", userID, expectedStatus, expectedTokenVersion).
+		Updates(map[string]interface{}{
+			"status":        status,
+			"token_version": gorm.Expr("token_version + ?", 1),
+			"update_at":     time.Now(),
+		})
+	if err := result.Error; err != nil {
+		logger.Error("[MYSQL] 更新用户状态失败", zap.Uint64("user_id", userID), zap.Error(err))
+		return err
+	}
+	if result.RowsAffected == 0 {
+		return repo.ErrNoRowsAffected
+	}
+	return nil
+}
+
 // --------------------- 4. 更新用户信息 ---------------------
 // UpdateUserInfo 只写本次提供的资料列，不回写查询时的账号状态或其他旧资料。
 func (r *userMysqlRepo) UpdateUserInfo(ctx context.Context, userID uint64, update *do.UserInfoUpdate) error {

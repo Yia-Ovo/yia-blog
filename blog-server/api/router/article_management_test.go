@@ -36,6 +36,7 @@ func (*managementHTTPUsers) FindUserByID(_ context.Context, id uint64) (*model.U
 type managementHTTPAdmins struct {
 	repo.AdminMysqlRepo
 	disabled bool
+	roles    map[uint64]int
 }
 
 func (r *managementHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
@@ -43,7 +44,11 @@ func (r *managementHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*mod
 	if r.disabled {
 		status = consts.AdminStatusDisabled
 	}
-	return &model.AdminModel{ID: id, Status: status, Role: consts.AdminRoleNormal}, nil
+	role := consts.AdminRoleNormal
+	if value, ok := r.roles[id]; ok {
+		role = value
+	}
+	return &model.AdminModel{ID: id, Status: status, Role: role}, nil
 }
 
 type managementHTTPUserRedis struct{ repo.UserRedisRepo }
@@ -66,8 +71,10 @@ func (*managementHTTPAdminRedis) IsAdminTokenBlacklisted(context.Context, string
 
 type managementHTTPArticles struct {
 	repo.ArticleMysqlRepo
-	articles []*model.ArticleModel
-	query    *do.ArticleQuery
+	articles    []*model.ArticleModel
+	query       *do.ArticleQuery
+	writes      int
+	scopedAdmin uint64
 }
 
 func (r *managementHTTPArticles) GetArticleById(_ context.Context, id uint64) (*model.ArticleModel, error) {
@@ -86,12 +93,63 @@ func (r *managementHTTPArticles) ListArticleByPage(_ context.Context, q *do.Arti
 		if q.UserID != nil && (a.UserID != *q.UserID || a.AdminID != 0) {
 			continue
 		}
+		if q.AdminID != nil && (a.AdminID != *q.AdminID || a.UserID != 0) {
+			continue
+		}
 		if q.Status != nil && a.Status != *q.Status {
 			continue
 		}
 		list = append(list, a)
 	}
 	return list, int64(len(list)), nil
+}
+
+func (r *managementHTTPArticles) UpdateArticle(ctx context.Context, article *model.ArticleModel) error {
+	target, err := r.GetArticleById(ctx, article.ID)
+	if err != nil {
+		return err
+	}
+	if target == nil {
+		return repo.ErrNoRowsAffected
+	}
+	target.Title, target.Content = article.Title, article.Content
+	r.writes++
+	return nil
+}
+func (r *managementHTTPArticles) DeleteArticle(_ context.Context, id uint64) error {
+	for i, target := range r.articles {
+		if target.ID == id {
+			r.articles = append(r.articles[:i], r.articles[i+1:]...)
+			r.writes++
+			return nil
+		}
+	}
+	return repo.ErrNoRowsAffected
+}
+func (r *managementHTTPArticles) UpdateAdminArticle(ctx context.Context, adminID uint64, article *do.ArticleDO) error {
+	target, err := r.GetArticleById(ctx, article.ID)
+	if err != nil {
+		return err
+	}
+	if target == nil || target.AdminID != adminID || target.UserID != 0 {
+		return repo.ErrNoRowsAffected
+	}
+	target.Title, target.Content = article.Title, article.Content
+	r.writes++
+	r.scopedAdmin = adminID
+	return nil
+}
+
+func (r *managementHTTPArticles) DeleteAdminArticle(_ context.Context, adminID, id uint64) error {
+	for i, target := range r.articles {
+		if target.ID == id && target.AdminID == adminID && target.UserID == 0 {
+			r.articles = append(r.articles[:i], r.articles[i+1:]...)
+			r.writes++
+			r.scopedAdmin = adminID
+			return nil
+		}
+	}
+	return repo.ErrNoRowsAffected
 }
 
 func managementHTTPContainer(t *testing.T) (*ioc.Container, *managementHTTPArticles) {
@@ -105,6 +163,7 @@ func managementHTTPContainer(t *testing.T) (*ioc.Container, *managementHTTPArtic
 	c := &ioc.Container{UserRepo: &managementHTTPUsers{}, AdminRepo: &managementHTTPAdmins{}, UserRedis: &managementHTTPUserRedis{}, AdminRedis: &managementHTTPAdminRedis{}, ArticleRepo: r}
 	c.UserDomain = domainservice.NewUserDomainService(c.UserRepo)
 	c.AdminDomain = domainservice.NewAdminDomainService(c.AdminRepo)
+	configureHTTPAdminAuthorization(c, 9)
 	c.ArticleDomain = domainservice.NewArticleDomainService(r)
 	c.ArticleApp = appservice.NewArticleAppService(c.ArticleDomain, nil, c.UserDomain, c.AdminDomain)
 	c.ArticleManagementDomain = domainservice.NewArticleManagementDomainService(c.ArticleDomain, c.UserDomain, c.AdminDomain)

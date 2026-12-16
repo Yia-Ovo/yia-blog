@@ -2,28 +2,18 @@ package service
 
 import (
 	"blog-server/common"
-	"blog-server/common/consts"
 	"context"
 )
 
-// ensureContentAdmin 读取当前账号状态；内容管理允许启用的普通管理员和超管。
-// 不能仅信任 HTTP 中间件，否则其他入口调用领域用例时会绕过权限规则。
-func ensureContentAdmin(ctx context.Context, admins *AdminDomainService, adminID uint64) error {
+// contentAdminRole 读取现行授权和角色；所有者资格也由统一领域授权核验。
+// 身份不来自客户端角色字段，绕过 HTTP 的用例仍遵守相同权限。
+func contentAdminRole(ctx context.Context, admins *AdminDomainService, adminID uint64, permission string) (int, error) {
 	if adminID == 0 {
-		return common.LoginNotLoginErr
+		return 0, common.LoginNotLoginErr
 	}
-	admin, err := admins.FindAdminByID(ctx, adminID)
-	if err != nil {
-		return err
+	if admins == nil {
+		return 0, common.PermissionDeniedErr
 	}
-	if admin == nil || admin.ID != adminID {
-		return common.AuthErr
-	}
-	if admin.Status != consts.AdminStatusEnabled {
-		return common.AdminAccountDisabledErr
-	}
-	if admin.Role != consts.AdminRoleSuper && admin.Role != consts.AdminRoleNormal {
-		return common.PermissionDeniedErr
-	}
-	return nil
+	// 权限与数据范围来自同一次账号快照，避免角色并发变更扩大文章范围。
+	return admins.AuthorizedRole(ctx, adminID, permission)
 }

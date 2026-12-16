@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 200, data: null }))))
   clearSession('admin'); clearSession('user'); localStorage.clear(); setLocale('zh-CN')
-  saveSession('admin', { token: 'lazy-layout-fixture', expire: '', data: { id: 1, admin_name: '预览', role: 0, status: 1, avatar: '' } })
+  saveSession('admin', { token: 'lazy-layout-fixture', expire: '', data: { id: 1, admin_name: '预览', role: 0, status: 1, avatar: '', permissions: ['article.read', 'article.write'], article_scope: 'all', is_owner: true } })
   container = document.createElement('div'); document.body.append(container); root = createRoot(container)
 })
 afterEach(async () => {

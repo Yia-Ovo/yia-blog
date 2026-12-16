@@ -149,8 +149,8 @@ it('keeps reply sources tied to each saved message when switching or reopening a
   const chooseSaved = async () => { await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() }) }
   const labels = () => Array.from(container.querySelectorAll('.ai-message-assistant .ai-message-label')).map(label => label.textContent)
   await open(); await chooseSaved()
-  expect(container.querySelector('[aria-label="选择模型"]')?.textContent).toBe('CC')
-  const expected = ['Y.CC · 服务器回复', 'Y.Neon · 服务器回复', 'Y.Sol · 服务器回复', 'Y.AI 助手']
+  expect(container.querySelector('[aria-label="选择模型"]')?.textContent).toBe('cc-test')
+  const expected = ['Y.cc-test · 服务器回复', 'Y.Neon · 服务器回复', 'Y.Sol · 服务器回复', 'Y.AI 助手']
   expect(labels()).toEqual(expected)
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
   await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
@@ -161,7 +161,7 @@ it('keeps reply sources tied to each saved message when switching or reopening a
   ccEnabled = false
   await act(async () => root.render(<MemoryRouter><AIView key="disabled-cc-history" /></MemoryRouter>)); await chooseSaved()
   expect(container.querySelector('[aria-label="选择模型"]')?.textContent).toBe('当前模型未启用')
-  expect(labels()).toEqual(expected)
+  expect(labels()).toEqual(['Y.CC · 服务器回复', ...expected.slice(1)])
   expect(posts).toHaveLength(0)
 })
 

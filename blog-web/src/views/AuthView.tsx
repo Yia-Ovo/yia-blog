@@ -13,6 +13,7 @@ import { getSessions, saveSession } from '../stores/session'
 import { notify } from '../stores/notice'
 import UiIcon from '../components/UiIcon'
 import Avatar from '../components/Avatar'
+import { adminWorkspace } from '../lib/adminPermissions'
 
 export default function AuthView({ identity, register = false }: { identity: Identity; register?: boolean }) {
   const { t } = useI18n()
@@ -32,10 +33,10 @@ export default function AuthView({ identity, register = false }: { identity: Ide
   const showAccount = !!account && (sameIdentity || !showOtherForm)
   const accountLabel = accountIdentity === 'admin' ? '管理员' : '普通用户'
   const accountName = account?.profile[accountIdentity === 'admin' ? 'admin_name' : 'nick_name'] || t(accountLabel)
-  const accountWorkspace = accountIdentity === 'admin' ? '/admin/articles' : '/me/articles'
+  const accountWorkspace = accountIdentity === 'admin' ? adminWorkspace(account?.profile) : '/me/articles'
   const formLabel = identity === 'admin' ? '管理员' : '普通用户'
   const heading = showAccount ? '继续使用当前账号' : register ? '开始你的第一篇记录' : identity === 'admin' ? '回到内容工作台' : '欢迎回来'
-  const destination = safeNext(params.get('next'), identity === 'admin' ? '/admin/articles' : '/me/articles')
+  const destination = safeNext(params.get('next'), identity === 'admin' ? adminWorkspace(sessions.admin?.profile) : '/me/articles')
   const nextQuery = params.has('next') ? `?next=${encodeURIComponent(destination)}` : ''
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -62,7 +63,7 @@ export default function AuthView({ identity, register = false }: { identity: Ide
         saveSession(identity, result)
         setPassword('')
         notify('登录成功，欢迎回来。')
-        void navigate(destination, { replace: true })
+        void navigate(identity === 'admin' && !params.has('next') ? adminWorkspace(result.data) : destination, { replace: true })
       }, (cause) => { if (sessionUnchanged()) setError(errorMessage(cause)) })
     }
   }

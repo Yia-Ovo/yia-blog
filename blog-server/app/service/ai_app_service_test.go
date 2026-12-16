@@ -47,7 +47,7 @@ func (p *aiTestProvider) Reply(ctx context.Context, _ string, messages []do.AIMo
 func TestAIBackgroundPersistenceMemoryAndDuplicate(t *testing.T) {
 	states := infrarepo.NewAIStateFileRepo(t.TempDir())
 	provider := &aiTestProvider{release: make(chan struct{}), contextText: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, states, aiTestKnowledge{}, provider, true, "gpt-6.1-sol", 50)
 	if err := app.SetMemory(context.Background(), 1, "我正在准备 Go 后端面试", consts.AIContextProject); err != nil {
 		t.Fatal(err)

@@ -39,7 +39,7 @@ func (r *attachmentTestAdmins) FindAdminByID(_ context.Context, id uint64) (*mod
 func attachmentTestApp(t *testing.T) (*AIAppService, *attachmentTestAdmins, *infrarepo.AIBridgeFileRepo, *infrarepo.AIBridgeAttachmentFileRepo, string, string) {
 	t.Helper()
 	admins := &attachmentTestAdmins{role: consts.AdminRoleSuper, status: consts.AdminStatusEnabled}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1, 2}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(admins), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1, 2}}, 50)
 	app := NewAIAppService(domain, nil, nil, nil, true, "", 50, infrarepo.NewAIImportFileRepo(t.TempDir()))
 	stateDirectory := t.TempDir()
 	state := infrarepo.NewAIBridgeFileRepo(stateDirectory)

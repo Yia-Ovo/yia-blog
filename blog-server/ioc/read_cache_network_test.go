@@ -210,6 +210,19 @@ type networkCategoryRepo struct {
 	creates atomic.Int32
 }
 
+type networkCategoryAdminRepo struct{ domainrepo.AdminMysqlRepo }
+
+func (networkCategoryAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+	return &model.AdminModel{ID: 9, Role: 1, Status: 1}, nil
+}
+
+func networkCategoryWriteDomain(db domainrepo.CategoryMysqlRepo) *domainservice.CategoryDomainService {
+	admins := networkCategoryAdminRepo{}
+	domain := domainservice.NewAdminDomainService(admins)
+	domain.ConfigureAuthorization(domainservice.NewAdminAuthorizationDomainService(admins, nil))
+	return domainservice.NewCategoryDomainService(db, domain)
+}
+
 func (r *networkCategoryRepo) GetCategoryById(_ context.Context, id uint64) (*model.CategoryModel, error) {
 	r.reads.Add(1)
 	if r.readErr != nil {
@@ -282,11 +295,11 @@ func TestReadCacheNetworkInvalidationFailureSkipsOldSnapshot(t *testing.T) {
 	server := newCacheFaultServer(t, "invalidate_stall")
 	cache := networkReadCache(t, server, 3)
 	db := &networkCategoryRepo{}
-	app := appservice.NewCategoryAppService(domainservice.NewCategoryDomainService(db), cache)
+	app := appservice.NewCategoryAppService(networkCategoryWriteDomain(db), cache)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	started := time.Now()
-	if err := app.CreateCategory(ctx, &dto.CreateCategoryReq{Name: "fresh"}); err != nil {
+	if err := app.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "fresh"}); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheFaultBound(t, started)

@@ -39,7 +39,7 @@ func (s *AvatarDomainService) checkAdmin(ctx context.Context, id uint64) error {
 	if id == 0 {
 		return common.LoginNotLoginErr
 	}
-	admin, err := s.admin.FindAdminByID(ctx, id)
+	admin, err := s.admin.GetAdminProfile(ctx, id)
 	if err != nil {
 		return err
 	}

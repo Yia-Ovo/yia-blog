@@ -45,6 +45,23 @@ type adminFlowCache struct {
 	cached  *model.AdminModel
 }
 
+type adminFlowRoles struct {
+	repo.AdminRoleRepo
+	admins *adminFlowRepo
+}
+
+func (r adminFlowRoles) OwnerAdminID(context.Context) (uint64, error) { return 1, nil }
+func (r adminFlowRoles) ApplyAdminChange(context.Context, *do.AdminManagementChange) error {
+	r.admins.writes++
+	return r.admins.writeErr
+}
+func configuredAdminFlow(r *adminFlowRepo) *domainsvc.AdminDomainService {
+	roles := adminFlowRoles{admins: r}
+	domain := domainsvc.NewAdminDomainService(r)
+	domain.ConfigureRoleManagement(domainsvc.NewAdminAuthorizationDomainService(r, roles), roles)
+	return domain
+}
+
 func (r *adminFlowCache) GetAdminFromRedis(_ context.Context, _ uint64) (*model.AdminModel, error) {
 	return nil, repo.ErrCacheMiss
 }
@@ -65,34 +82,32 @@ func (r *adminFlowCache) SetAdminToRedis(_ context.Context, id uint64, admin *mo
 	return nil
 }
 
-func TestAdminRoleClearsOnlyChangedTarget(t *testing.T) {
+func TestAdminRoleRejectsLegacyOrUnchangedWithoutRevoking(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		role int
-		err  error
-		want bool
+		code int
 	}{
-		{"promote", consts.AdminRoleSuper, nil, true},
-		{"unchanged", consts.AdminRoleNormal, nil, false},
-		{"conflict", consts.AdminRoleSuper, repo.ErrNoRowsAffected, false},
+		{"unchanged normal", do.AdminRoleNormal, 0},
+		{"legacy editor", do.AdminRoleEditor, common.AdminRoleInvalidErr.Code},
+		{"legacy moderator", do.AdminRoleModerator, common.AdminRoleInvalidErr.Code},
+		{"owner", do.AdminRoleOwner, common.AdminRoleInvalidErr.Code},
+		{"unknown", 99, common.AdminRoleInvalidErr.Code},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &adminFlowRepo{admins: map[uint64]*model.AdminModel{
 				1: {ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled},
 				2: {ID: 2, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled},
-			}, writeErr: tc.err}
+			}}
 			cache := &adminFlowCache{}
-			s := NewAdminAppService(domainsvc.NewAdminDomainService(r), cache)
+			s := NewAdminAppService(configuredAdminFlow(r), cache)
 			err := s.UpdateAdminRole(context.Background(), 1, &dto.AdminUpdateRoleReq{ID: 2, Role: &tc.role})
-			if (err != nil) != (tc.err != nil) {
+			var errno common.Errno
+			if tc.code == 0 && err != nil || tc.code != 0 && (!errors.As(err, &errno) || errno.Code != tc.code) {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if tc.want {
-				if len(cache.deleted) != 1 || cache.deleted[0] != 2 || len(cache.cleared) != 1 || cache.cleared[0] != 2 {
-					t.Fatalf("wrong cache targets: deleted=%v, cleared=%v", cache.deleted, cache.cleared)
-				}
-			} else if len(cache.deleted) != 0 || len(cache.cleared) != 0 {
-				t.Fatal("failed or unchanged role request invalidated a session")
+			if r.writes != 0 || len(cache.deleted) != 0 || len(cache.cleared) != 0 {
+				t.Fatal("rejected or unchanged role request wrote or revoked a session")
 			}
 		})
 	}
@@ -113,7 +128,7 @@ func TestAdminInfoDoesNotFlattenPointersOrClearSessions(t *testing.T) {
 		1: {ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled},
 	}}
 	cache := &adminFlowCache{}
-	s := NewAdminAppService(domainsvc.NewAdminDomainService(r), cache)
+	s := NewAdminAppService(configuredAdminFlow(r), cache)
 	_, err := s.UpdateAdminInfo(context.Background(), 1, &dto.AdminUpdateInfoReq{Email: &empty, Avatar: &empty, Remark: &empty})
 	if err != nil {
 		t.Fatal(err)
@@ -127,14 +142,15 @@ func TestAdminInfoDoesNotFlattenPointersOrClearSessions(t *testing.T) {
 	}
 }
 
-func TestAdminInfoMissingUsesEmptyCache(t *testing.T) {
+func TestAdminInfoMissingDoesNotReadStaleAuthorizationCache(t *testing.T) {
 	cache := &adminFlowCache{}
-	s := NewAdminAppService(domainsvc.NewAdminDomainService(&adminFlowRepo{}), cache)
+	s := NewAdminAppService(configuredAdminFlow(&adminFlowRepo{}), cache)
 	info, err := s.GetAdminInfo(context.Background(), 99)
-	if !errors.Is(err, common.AdminNotFoundErr) || info != nil {
+	var errno common.Errno
+	if !errors.As(err, &errno) || errno.Code != common.AdminNotFoundErr.Code || info != nil {
 		t.Fatalf("missing admin = %+v, %v", info, err)
 	}
 	if len(cache.setIDs) != 1 || cache.setIDs[0] != 99 || cache.cached != nil {
-		t.Fatal("missing admin did not write the existing empty-cache placeholder")
+		t.Fatal("missing identity did not preserve the empty-cache placeholder")
 	}
 }

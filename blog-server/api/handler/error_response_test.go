@@ -27,6 +27,7 @@ func TestBindingErrorsDoNotExposeInternalDetails(t *testing.T) {
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
 				c.Set(consts.UserIDKey, uint64(1))
+				c.Set(consts.AdminIDKey, uint64(1))
 				c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(payload))
 				c.Request.Header.Set("Content-Type", "application/json")
 				tc.handle(c)

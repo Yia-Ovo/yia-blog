@@ -3,12 +3,11 @@ package repo
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -57,34 +56,37 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 	}
 	body, err := json.Marshal(map[string]any{"model": r.model, "messages": input, "stream": true, "max_tokens": consts.AIChatMaxTokens})
 	if err != nil {
-		return "", err
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("invalid AI endpoint")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request.Header.Set("Authorization", "Bearer "+r.key)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", errors.New("AI provider connection failed")
+		return "", aiModelTransportFailure(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("AI provider returned HTTP %d", response.StatusCode)
+		return "", aiModelHTTPFailure(response.StatusCode)
 	}
-	reader := io.LimitReader(response.Body, 4<<20)
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
 		var result struct {
 			Choices []aiChatChoice `json:"choices"`
 		}
-		data, err := io.ReadAll(reader)
-		if err != nil || json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
-			return "", errors.New("AI response did not complete")
+		data, err := readAIModelResponse(ctx, response.Body)
+		if err != nil {
+			return "", err
+		}
+		if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 		return validateAIChatText(result.Choices[0].Message.Content)
 	}
+	reader := &io.LimitedReader{R: response.Body, N: aiModelResponseMaxBytes}
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	var text strings.Builder
@@ -103,34 +105,49 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 			Choices []aiChatChoice  `json:"choices"`
 			Error   json.RawMessage `json:"error"`
 		}
-		if json.Unmarshal([]byte(data), &event) != nil || (len(event.Error) > 0 && string(event.Error) != "null") {
-			return "", errors.New("invalid AI stream")
+		if json.Unmarshal([]byte(data), &event) != nil {
+			if reader.N == 0 {
+				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
+			}
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+		}
+		if len(event.Error) > 0 && string(event.Error) != "null" {
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 		for _, choice := range event.Choices {
 			if choice.Index != 0 || completed {
-				return "", errors.New("invalid AI stream choice")
+				return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 			}
 			text.WriteString(choice.Delta.Content)
 			if utf8.RuneCountInString(text.String()) > consts.AIAnswerMaxRunes {
-				return "", errors.New("AI answer exceeds length limit")
+				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 			}
 			if choice.FinishReason != "" {
 				if choice.FinishReason != "stop" {
-					return "", errors.New("AI generation did not complete")
+					return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 				}
 				completed = true
 			}
 		}
 	}
-	if scanner.Err() != nil || !completed || !done {
-		return "", errors.New("AI stream interrupted")
+	if err := scanner.Err(); err != nil {
+		return "", aiModelReadFailure(ctx, err)
+	}
+	if !completed || !done {
+		if reader.N == 0 {
+			return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
+		}
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	return validateAIChatText(text.String())
 }
 
 func validateAIChatText(text string) (string, error) {
-	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > consts.AIAnswerMaxRunes {
-		return "", errors.New("AI answer empty or exceeds length limit")
+	if strings.TrimSpace(text) == "" || !utf8.ValidString(text) {
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+	}
+	if utf8.RuneCountInString(text) > consts.AIAnswerMaxRunes {
+		return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 	}
 	return text, nil
 }

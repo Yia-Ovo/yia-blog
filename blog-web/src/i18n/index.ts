@@ -11,8 +11,8 @@ export const localeNames: Record<Locale, string> = { 'zh-CN': '中文', en: 'Eng
 export const localeStorageKey = 'yia.locale'
 export type MessageTranslations = { en: string; ja: string; vi: string }
 export type MessageDictionary = Record<string, MessageTranslations>
-export type MessageModule = 'news' | 'ai' | 'homeUpdates' | 'account' | 'editor'
-const moduleOrder: readonly MessageModule[] = ['news', 'ai', 'homeUpdates', 'account', 'editor']
+export type MessageModule = 'news' | 'ai' | 'homeUpdates' | 'account' | 'accountManagement' | 'editor'
+const moduleOrder: readonly MessageModule[] = ['news', 'ai', 'homeUpdates', 'account', 'accountManagement', 'editor']
 const registeredMessages = new Map<MessageModule, MessageDictionary>()
 const coreMessages: MessageDictionary = {
   ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...commonMessages,

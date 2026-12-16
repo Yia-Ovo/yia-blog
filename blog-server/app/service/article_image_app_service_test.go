@@ -25,7 +25,7 @@ func (articleImageFailingFiles) Save(context.Context, []byte) (string, error) {
 func TestArticleImageUploadIndependentIdentitiesAndNoProfileMutation(t *testing.T) {
 	admins := &adminFlowRepo{admins: map[uint64]*model.AdminModel{1: {ID: 1, Status: consts.AdminStatusEnabled}}}
 	users := &avatarUserRepo{}
-	domain := domainservice.NewArticleImageDomainService(domainservice.NewAdminDomainService(admins), domainservice.NewUserDomainService(users))
+	domain := domainservice.NewArticleImageDomainService(configuredAdminFlow(admins), domainservice.NewUserDomainService(users))
 	files := infrarepo.NewArticleImageFileRepo(t.TempDir())
 	s := NewArticleImageAppService(domain, files)
 	var input bytes.Buffer

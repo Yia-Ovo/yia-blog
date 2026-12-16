@@ -3,12 +3,12 @@ package repo
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,31 +56,32 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 	// AnyRouter 的 Codex 通道拒绝 max_output_tokens；以请求额度、上下文边界和流式长度/时间上限控制使用。
 	body, err := json.Marshal(map[string]any{"model": r.model, "instructions": instructions, "input": input, "stream": true, "store": false, "prompt_cache_key": cacheKey})
 	if err != nil {
-		return "", err
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/responses", bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("invalid AI endpoint")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
 	request.Header.Set("Authorization", "Bearer "+r.key)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", errors.New("AI provider connection failed")
+		return "", aiModelTransportFailure(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("AI provider returned HTTP %d", response.StatusCode)
+		return "", aiModelHTTPFailure(response.StatusCode)
 	}
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
-		data, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+		data, err := readAIModelResponse(ctx, response.Body)
 		if err != nil {
-			return "", errors.New("AI response read failed")
+			return "", err
 		}
 		return aiResponseText(data)
 	}
-	scanner := bufio.NewScanner(io.LimitReader(response.Body, 4<<20))
+	reader := &io.LimitedReader{R: response.Body, N: aiModelResponseMaxBytes}
+	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	var output strings.Builder
 	completed := false
@@ -99,13 +100,16 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 			Response json.RawMessage `json:"response"`
 		}
 		if json.Unmarshal([]byte(data), &event) != nil {
-			return "", errors.New("invalid AI stream")
+			if reader.N == 0 {
+				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
+			}
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 		switch event.Type {
 		case "response.output_text.delta":
 			output.WriteString(event.Delta)
 			if utf8.RuneCountInString(output.String()) > consts.AIAnswerMaxRunes {
-				return "", errors.New("AI answer exceeds length limit")
+				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 			}
 		case "response.completed":
 			text, parseErr := aiResponseText(event.Response)
@@ -117,11 +121,17 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 			}
 			completed = true
 		case "response.failed", "response.incomplete", "error":
-			return "", errors.New("AI generation did not complete")
+			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 	}
-	if scanner.Err() != nil || !completed || strings.TrimSpace(output.String()) == "" {
-		return "", errors.New("AI stream interrupted")
+	if err := scanner.Err(); err != nil {
+		return "", aiModelReadFailure(ctx, err)
+	}
+	if !completed || strings.TrimSpace(output.String()) == "" {
+		if reader.N == 0 {
+			return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
+		}
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	return output.String(), nil
 }
@@ -138,7 +148,7 @@ func aiResponseText(data []byte) (string, error) {
 		} `json:"output"`
 	}
 	if json.Unmarshal(data, &result) != nil || result.Status != "completed" {
-		return "", errors.New("AI response did not complete")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	var output strings.Builder
 	for _, item := range result.Output {
@@ -151,10 +161,10 @@ func aiResponseText(data []byte) (string, error) {
 		}
 	}
 	if strings.TrimSpace(output.String()) == "" {
-		return "", errors.New("AI provider returned no answer")
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	if utf8.RuneCountInString(output.String()) > consts.AIAnswerMaxRunes {
-		return "", errors.New("AI answer exceeds length limit")
+		return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 	}
 	return output.String(), nil
 }

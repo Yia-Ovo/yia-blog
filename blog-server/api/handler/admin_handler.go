@@ -48,9 +48,13 @@ func (h *AdminHandler) CreateAdmin(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	data, err := h.adminAppSrv.CreateAdmin(ctx, &req)
+	operatorID, ok := adminManagementOperatorID(c)
+	if !ok {
+		return
+	}
+	data, err := h.adminAppSrv.CreateManagedAdmin(ctx, service.CreateManagedAdminCommand{OperatorID: operatorID, AdminName: req.AdminName, Password: req.Password, Role: *req.Role})
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 
@@ -71,7 +75,7 @@ func (h *AdminHandler) Login(c *gin.Context) {
 
 	loginResp, err := h.adminAppSrv.Login(ctx, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 
@@ -98,7 +102,7 @@ func (h *AdminHandler) GetInfo(c *gin.Context) {
 
 	adminInfo, err := h.adminAppSrv.GetAdminInfo(ctx, adminId)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, adminInfo, common.OK)
@@ -131,7 +135,7 @@ func (h *AdminHandler) UpdatePWD(c *gin.Context) {
 
 	err := h.adminAppSrv.UpdatePWD(ctx, adminId, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, nil, common.OK)
@@ -165,7 +169,7 @@ func (h *AdminHandler) UpdateAdminRole(c *gin.Context) {
 
 	err := h.adminAppSrv.UpdateAdminRole(ctx, operatorID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, nil, common.OK)
@@ -198,7 +202,7 @@ func (h *AdminHandler) UpdateAdminInfo(c *gin.Context) {
 
 	res, err := h.adminAppSrv.UpdateAdminInfo(ctx, adminId, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 
@@ -233,7 +237,7 @@ func (h *AdminHandler) Logout(c *gin.Context) {
 
 	err := h.adminAppSrv.Logout(ctx, adminId, token)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, nil, common.OK)
@@ -251,15 +255,19 @@ func (h *AdminHandler) ListAdmin(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	data, err := h.adminAppSrv.ListAdmin(ctx, &req)
+	operatorID, ok := adminManagementOperatorID(c)
+	if !ok {
+		return
+	}
+	data, err := h.adminAppSrv.ListManagedAdmins(ctx, service.ListManagedAdminsCommand{OperatorID: operatorID, Page: req.Page, PageSize: req.PageSize})
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, data, common.OK)
 }
 
-// UpdateAdminStatus 修改账号状态 PATCH /api/blog/v1/admin/status/:id
+// UpdateAdminStatus 修改账号状态 POST /api/blog/v1/admin/updateStatus，目标 ID 在 JSON 中。
 func (h *AdminHandler) UpdateAdminStatus(c *gin.Context) {
 	var req dto.AdminStatusReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -280,13 +288,13 @@ func (h *AdminHandler) UpdateAdminStatus(c *gin.Context) {
 
 	err := h.adminAppSrv.UpdateAdminStatus(ctx, operatorID, req.ID, *req.Status)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, nil, common.OK)
 }
 
-// ResetAdminPWD 重置管理员密码 POST /api/blog/v1/admin/resetPWD/:id
+// ResetAdminPWD 重置管理员密码 POST /api/blog/v1/admin/resetPWD，目标 ID 在 JSON 中。
 func (h *AdminHandler) ResetAdminPWD(c *gin.Context) {
 	var req dto.AdminResetPWDReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -307,8 +315,47 @@ func (h *AdminHandler) ResetAdminPWD(c *gin.Context) {
 
 	err := h.adminAppSrv.ResetAdminPWD(ctx, operatorID, req.ID, req.NewPassword)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeAdminManagementError(c, err)
 		return
 	}
 	response.WriteResp(c, nil, common.OK)
+}
+
+func writeAdminManagementError(c *gin.Context, err error) {
+	if errno, ok := err.(common.Errno); ok {
+		response.WriteResp(c, nil, errno)
+		return
+	}
+	response.WriteResp(c, nil, common.ServerErr)
+}
+
+func adminManagementOperatorID(c *gin.Context) (uint64, bool) {
+	value, exists := c.Get(consts.AdminIDKey)
+	id, ok := value.(uint64)
+	if !exists || !ok || id == 0 {
+		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("请先完成管理员登录"))
+		return 0, false
+	}
+	return id, true
+}
+
+// ListAdminRoleAudits 分页读取成功操作审计，操作者只来自鉴权上下文。
+func (h *AdminHandler) ListAdminRoleAudits(c *gin.Context) {
+	var req dto.AdminListReq
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.WriteResp(c, nil, common.ParamErr.WithMsg("分页查询参数格式错误"))
+		return
+	}
+	operatorID, ok := adminManagementOperatorID(c)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	data, err := h.adminAppSrv.ListAdminRoleAudits(ctx, service.ListManagedAdminsCommand{OperatorID: operatorID, Page: req.Page, PageSize: req.PageSize})
+	if err != nil {
+		writeAdminManagementError(c, err)
+		return
+	}
+	response.WriteResp(c, data, common.OK)
 }

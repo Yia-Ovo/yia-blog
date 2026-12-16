@@ -93,7 +93,7 @@ func TestAIRegularAdminNeverReadsOwnerKnowledge(t *testing.T) {
 	}
 	knowledge := &aiNoKnowledge{}
 	provider := &aiGeneralProvider{input: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, states, knowledge, provider, true, "gpt-6.1-sol", 50)
 	if err := app.SetMemory(ctx, 2, "NORMAL-OWN-MEMORY"); err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestAIOldPrivateStateDeniedToGeneralAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	knowledge := &aiNoKnowledge{}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(dir), knowledge, nil, true, "gpt-6.1-sol", 50)
 	if _, err := app.Overview(context.Background(), 2); err == nil {
 		t.Fatal("legacy private memory exposed")
@@ -147,7 +147,7 @@ func TestAIOldPrivateStateDeniedToGeneralAdmin(t *testing.T) {
 func TestAIBackgroundRechecksDisabledAccount(t *testing.T) {
 	knowledge := &aiNoKnowledge{}
 	provider := &aiGeneralProvider{input: make(chan string, 1)}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{denyBackground: true}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{denyBackground: true}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), knowledge, provider, true, "gpt-6.1-sol", 50)
 	cmd := AISendCommand{AdminID: 1, ConversationID: "private-chat-00001", RequestID: "private-request-00001", Content: "test"}
 	if _, err := app.Send(context.Background(), cmd); err != nil {

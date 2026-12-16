@@ -41,7 +41,7 @@ func NewCategoryAppService(
 }
 
 // CreateCategory 创建分类：调用领域服务
-func (s *CategoryAppService) CreateCategory(ctx context.Context, req *dto.CreateCategoryReq) error {
+func (s *CategoryAppService) CreateCategory(ctx context.Context, adminID uint64, req *dto.CreateCategoryReq) error {
 	if req == nil {
 		logger.Warn("创建分类参数为空")
 		return common.ParamErr
@@ -55,7 +55,7 @@ func (s *CategoryAppService) CreateCategory(ctx context.Context, req *dto.Create
 	}
 
 	// 1. 执行核心业务逻辑
-	err := s.categoryDomainService.CreateCategory(ctx, categoryDO)
+	err := s.categoryDomainService.CreateCategoryByAdmin(ctx, adminID, categoryDO)
 	if err != nil {
 		logger.Error("创建分类失败", zap.String("name", req.Name), zap.Error(err))
 		return err
@@ -161,7 +161,7 @@ func (s *CategoryAppService) GetCategoryById(ctx context.Context, id uint64) (ma
 // sort/status 为 nil 表示客户端本次未提交该字段。这里刻意不做 ptr.Val 压平——
 // 一旦压成 0 就与「显式提交 0」（排最前 / 禁用）无法区分，
 // 指针一路保留到 Repo 组装更新列时才解释。
-func (s *CategoryAppService) UpdateCategory(ctx context.Context, id uint64, name string, sort *int, status *int) error {
+func (s *CategoryAppService) UpdateCategory(ctx context.Context, adminID, id uint64, name string, sort *int, status *int) error {
 	if id <= 0 {
 		logger.Warn("分类ID非法")
 		return common.ParamErr
@@ -174,7 +174,7 @@ func (s *CategoryAppService) UpdateCategory(ctx context.Context, id uint64, name
 		Status: status,
 	}
 
-	err := s.categoryDomainService.UpdateCategory(ctx, categoryUpdate)
+	err := s.categoryDomainService.UpdateCategoryByAdmin(ctx, adminID, categoryUpdate)
 	if err != nil {
 		logger.Error("更新分类失败", zap.Uint64("category_id", id), zap.Error(err))
 		return err
@@ -186,13 +186,13 @@ func (s *CategoryAppService) UpdateCategory(ctx context.Context, id uint64, name
 }
 
 // DeleteCategory 删除分类：调用领域服务
-func (s *CategoryAppService) DeleteCategory(ctx context.Context, id uint64) error {
+func (s *CategoryAppService) DeleteCategory(ctx context.Context, adminID, id uint64) error {
 	if id <= 0 {
 		logger.Warn("分类ID非法")
 		return common.ParamErr
 	}
 
-	err := s.categoryDomainService.DeleteCategory(ctx, id)
+	err := s.categoryDomainService.DeleteCategoryByAdmin(ctx, adminID, id)
 	if err != nil {
 		logger.Error("删除分类失败", zap.Uint64("category_id", id), zap.Error(err))
 		return err

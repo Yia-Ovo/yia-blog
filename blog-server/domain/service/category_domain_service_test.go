@@ -53,7 +53,7 @@ func TestCreateCategory_PersistsSubmittedFields(t *testing.T) {
 	svc := NewCategoryDomainService(fake)
 
 	status := 1
-	err := svc.CreateCategory(context.Background(), &do.CategoryCreate{Name: "tech", Sort: 5, Status: &status})
+	err := svc.createCategory(context.Background(), &do.CategoryCreate{Name: "tech", Sort: 5, Status: &status})
 	if err != nil {
 		t.Fatalf("CreateCategory 返回错误: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestCreateCategory_RejectsNilDO(t *testing.T) {
 	fake := &fakeCategoryMysqlRepo{}
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.CreateCategory(context.Background(), nil)
+	err := svc.createCategory(context.Background(), nil)
 
 	if err != common.ParamErr {
 		t.Errorf("err = %v, 期望 %v", err, common.ParamErr)
@@ -95,7 +95,7 @@ func TestCreateCategory_RejectsEmptyName(t *testing.T) {
 	fake := &fakeCategoryMysqlRepo{}
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.CreateCategory(context.Background(), &do.CategoryCreate{Name: "", Sort: 1})
+	err := svc.createCategory(context.Background(), &do.CategoryCreate{Name: "", Sort: 1})
 
 	if err != common.ErrCategoryNameEmpty {
 		t.Errorf("err = %v, 期望 %v", err, common.ErrCategoryNameEmpty)
@@ -115,7 +115,7 @@ func TestUpdateCategory_OmittedFieldsStayNil(t *testing.T) {
 	}
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.UpdateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: "new"})
+	err := svc.updateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: "new"})
 	if err != nil {
 		t.Fatalf("UpdateCategory 返回错误: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestUpdateCategory_ExplicitZeroIsPreserved(t *testing.T) {
 	}
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.UpdateCategory(context.Background(), &do.CategoryUpdate{
+	err := svc.updateCategory(context.Background(), &do.CategoryUpdate{
 		ID: 7, Name: "new", Sort: &zero, Status: &zero,
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func TestUpdateCategory_NotFound(t *testing.T) {
 	fake := &fakeCategoryMysqlRepo{existing: nil} // Repo 约定：查不到返回 (nil, nil)
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.UpdateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: "new"})
+	err := svc.updateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: "new"})
 
 	if err != common.CategoryNotFoundErr {
 		t.Errorf("err = %v, 期望 %v", err, common.CategoryNotFoundErr)
@@ -196,7 +196,7 @@ func TestUpdateCategory_RejectsEmptyName(t *testing.T) {
 	}
 	svc := NewCategoryDomainService(fake)
 
-	err := svc.UpdateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: ""})
+	err := svc.updateCategory(context.Background(), &do.CategoryUpdate{ID: 7, Name: ""})
 
 	if err != common.ErrCategoryNameEmpty {
 		t.Errorf("err = %v, 期望 %v", err, common.ErrCategoryNameEmpty)

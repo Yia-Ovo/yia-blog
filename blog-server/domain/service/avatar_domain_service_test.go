@@ -127,7 +127,7 @@ func TestAvatarDomainUpdatesOnlyCurrentEnabledAccount(t *testing.T) {
 	name := strings.Repeat("a", 64) + ".png"
 	adminRepo := adminPair()
 	userRepo := &avatarDomainUserRepo{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled}}
-	s := NewAvatarDomainService(NewAdminDomainService(adminRepo), NewUserDomainService(userRepo))
+	s := NewAvatarDomainService(aiTestAdminDomain(adminRepo), NewUserDomainService(userRepo))
 	if err := s.SetAdminAvatar(context.Background(), 1, name); err != nil {
 		t.Fatal(err)
 	}

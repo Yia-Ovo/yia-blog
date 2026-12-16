@@ -14,6 +14,7 @@ import (
 	"blog-server/api/dto"
 	"blog-server/app/service"
 	"blog-server/common"
+	"blog-server/common/consts"
 	"blog-server/common/gin/response"
 	"context"
 	"strconv"
@@ -36,6 +37,10 @@ func NewCategoryHandler(categoryAppSrv *service.CategoryAppService) *CategoryHan
 
 // CreateCategory 创建分类 POST /api/blog/v1/category/createCategory
 func (h *CategoryHandler) CreateCategory(c *gin.Context) {
+	adminID, ok := categoryOperator(c)
+	if !ok {
+		return
+	}
 	var req dto.CreateCategoryReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
@@ -45,9 +50,9 @@ func (h *CategoryHandler) CreateCategory(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.categoryAppSrv.CreateCategory(ctx, &req)
+	err := h.categoryAppSrv.CreateCategory(ctx, adminID, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		categoryWriteError(c, err)
 		return
 	}
 
@@ -67,7 +72,7 @@ func (h *CategoryHandler) ListCategory(c *gin.Context) {
 
 	result, err := h.categoryAppSrv.ListCategoryByPage(ctx, &req)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		categoryWriteError(c, err)
 		return
 	}
 
@@ -88,7 +93,7 @@ func (h *CategoryHandler) GetCategoryById(c *gin.Context) {
 
 	data, err := h.categoryAppSrv.GetCategoryById(ctx, id)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		categoryWriteError(c, err)
 		return
 	}
 
@@ -97,6 +102,10 @@ func (h *CategoryHandler) GetCategoryById(c *gin.Context) {
 
 // UpdateCategory 更新分类 POST /api/blog/v1/category/updateCategory
 func (h *CategoryHandler) UpdateCategory(c *gin.Context) {
+	adminID, ok := categoryOperator(c)
+	if !ok {
+		return
+	}
 	var req dto.UpdateCategoryReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
@@ -107,9 +116,9 @@ func (h *CategoryHandler) UpdateCategory(c *gin.Context) {
 	defer cancel()
 
 	// Sort/Status 保持指针原样下传：nil 与 0 的区别一直保留到 Repo 组装更新列时才解释
-	err := h.categoryAppSrv.UpdateCategory(ctx, req.ID, req.Name, req.Sort, req.Status)
+	err := h.categoryAppSrv.UpdateCategory(ctx, adminID, req.ID, req.Name, req.Sort, req.Status)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		categoryWriteError(c, err)
 		return
 	}
 
@@ -118,6 +127,10 @@ func (h *CategoryHandler) UpdateCategory(c *gin.Context) {
 
 // DeleteCategory 删除分类 POST /api/blog/v1/category/deleteCategory
 func (h *CategoryHandler) DeleteCategory(c *gin.Context) {
+	adminID, ok := categoryOperator(c)
+	if !ok {
+		return
+	}
 	type Req struct {
 		ID uint64 `json:"id" binding:"required"`
 	}
@@ -130,11 +143,29 @@ func (h *CategoryHandler) DeleteCategory(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.categoryAppSrv.DeleteCategory(ctx, req.ID)
+	err := h.categoryAppSrv.DeleteCategory(ctx, adminID, req.ID)
 	if err != nil {
-		response.WriteResp(c, nil, err.(common.Errno))
+		categoryWriteError(c, err)
 		return
 	}
 
 	response.WriteResp(c, nil, common.OK)
+}
+
+func categoryOperator(c *gin.Context) (uint64, bool) {
+	value, exists := c.Get(consts.AdminIDKey)
+	id, ok := value.(uint64)
+	if !exists || !ok || id == 0 {
+		response.WriteResp(c, nil, common.LoginNotLoginErr)
+		return 0, false
+	}
+	return id, true
+}
+
+func categoryWriteError(c *gin.Context, err error) {
+	errno, ok := err.(common.Errno)
+	if !ok {
+		errno = common.ServerErr
+	}
+	response.WriteResp(c, nil, errno)
 }

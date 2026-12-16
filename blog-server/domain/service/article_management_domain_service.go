@@ -4,7 +4,9 @@ import (
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	"blog-server/domain/repo"
 	"context"
+	"errors"
 )
 
 // ArticleManagementDomainService 提供受身份与归属约束的私有文章读取用例。
@@ -29,6 +31,7 @@ func (s *ArticleManagementDomainService) ListMyArticles(ctx context.Context, use
 		return nil, 0, err
 	}
 	query.UserID = &userID
+	query.AdminID = nil
 	return s.articles.ListArticleByPage(ctx, query)
 }
 
@@ -47,24 +50,133 @@ func (s *ArticleManagementDomainService) GetMyArticle(ctx context.Context, userI
 	return article, nil
 }
 
-// ListAdminArticles 允许当前有效管理员查看全部未删除文章，包括草稿和下架文章。
+// ListAdminArticles 系统所有者与普通管理员均可管理全部文章。
 func (s *ArticleManagementDomainService) ListAdminArticles(ctx context.Context, adminID uint64, query *do.ArticleQuery) ([]do.ArticleDO, int64, error) {
 	if err := validateManagedArticleQuery(query); err != nil {
 		return nil, 0, err
 	}
-	if err := ensureContentAdmin(ctx, s.admins, adminID); err != nil {
+	role, err := contentAdminRole(ctx, s.admins, adminID, "article.read")
+	if err != nil {
 		return nil, 0, err
 	}
 	query.UserID = nil
+	query.AdminID = nil
+	switch do.AdminArticleScope(role) {
+	case "all":
+	case "own":
+		query.AdminID = &adminID
+	default:
+		return nil, 0, common.PermissionDeniedErr
+	}
 	return s.articles.ListArticleByPage(ctx, query)
 }
 
 // GetAdminArticle 管理详情仍须在领域入口验证当前管理员资格。
 func (s *ArticleManagementDomainService) GetAdminArticle(ctx context.Context, adminID, articleID uint64) (*do.ArticleDO, error) {
-	if err := ensureContentAdmin(ctx, s.admins, adminID); err != nil {
+	role, err := contentAdminRole(ctx, s.admins, adminID, "article.read")
+	if err != nil {
 		return nil, err
 	}
-	return s.articles.GetArticleById(ctx, articleID)
+	article, err := s.articles.GetArticleById(ctx, articleID)
+	if err != nil {
+		return nil, err
+	}
+	switch do.AdminArticleScope(role) {
+	case "all":
+	case "own":
+		if article.AdminID != adminID || article.UserID != 0 {
+			return nil, common.ArticleNotFoundErr
+		}
+	default:
+		return nil, common.PermissionDeniedErr
+	}
+	return article, nil
+}
+
+// CreateAdminArticle 作者由可信操作者强制设置，不能创建其他账号名下的文章。
+func (s *ArticleManagementDomainService) CreateAdminArticle(ctx context.Context, adminID uint64, article *do.ArticleCreate) error {
+	if _, err := contentAdminRole(ctx, s.admins, adminID, "article.write"); err != nil {
+		return err
+	}
+	if article == nil {
+		return common.ParamErr
+	}
+	copy := *article
+	copy.AdminID, copy.UserID = adminID, 0
+	return s.articles.CreateArticle(ctx, &copy)
+}
+
+// UpdateAdminArticle 当前管理员角色管理全部文章，保留作者受限写入的防御路径。
+func (s *ArticleManagementDomainService) UpdateAdminArticle(ctx context.Context, adminID uint64, article *do.ArticleDO) error {
+	role, err := contentAdminRole(ctx, s.admins, adminID, "article.write")
+	if err != nil {
+		return err
+	}
+	if err := validateArticleUpdate(article); err != nil {
+		return err
+	}
+	switch do.AdminArticleScope(role) {
+	case "all":
+		return s.articles.UpdateArticle(ctx, article)
+	case "own":
+	default:
+		return common.PermissionDeniedErr
+	}
+	if err := s.ensureAdminArticleOwner(ctx, adminID, article.ID); err != nil {
+		return err
+	}
+	writer, ok := s.articles.articleMysqlRepo.(repo.ArticleAdminScopedWriter)
+	if !ok {
+		return common.PermissionDeniedErr
+	}
+	return adminScopedArticleError(writer.UpdateAdminArticle(ctx, adminID, article))
+}
+
+// DeleteAdminArticle 当前管理员角色管理全部文章，受限路径仍由SQL约束双作者字段。
+func (s *ArticleManagementDomainService) DeleteAdminArticle(ctx context.Context, adminID, articleID uint64) error {
+	role, err := contentAdminRole(ctx, s.admins, adminID, "article.write")
+	if err != nil {
+		return err
+	}
+	if articleID == 0 {
+		return common.ParamErr
+	}
+	switch do.AdminArticleScope(role) {
+	case "all":
+		return s.articles.DeleteArticle(ctx, articleID)
+	case "own":
+	default:
+		return common.PermissionDeniedErr
+	}
+	if err := s.ensureAdminArticleOwner(ctx, adminID, articleID); err != nil {
+		return err
+	}
+	writer, ok := s.articles.articleMysqlRepo.(repo.ArticleAdminScopedWriter)
+	if !ok {
+		return common.PermissionDeniedErr
+	}
+	return adminScopedArticleError(writer.DeleteAdminArticle(ctx, adminID, articleID))
+}
+
+func (s *ArticleManagementDomainService) ensureAdminArticleOwner(ctx context.Context, adminID, articleID uint64) error {
+	article, err := s.articles.GetArticleById(ctx, articleID)
+	if err != nil {
+		return err
+	}
+	if article.AdminID != adminID || article.UserID != 0 {
+		return common.PermissionDeniedErr
+	}
+	return nil
+}
+
+func adminScopedArticleError(err error) error {
+	if errors.Is(err, repo.ErrNoRowsAffected) {
+		return common.ArticleNotFoundErr
+	}
+	if err != nil {
+		return common.DatabaseErr.WithErr(err)
+	}
+	return nil
 }
 
 func (s *ArticleManagementDomainService) ensureUser(ctx context.Context, userID uint64) error {

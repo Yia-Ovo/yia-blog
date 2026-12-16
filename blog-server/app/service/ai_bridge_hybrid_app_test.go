@@ -75,7 +75,7 @@ func (r *bridgeHybridFaultRepo) Update(ctx context.Context, id uint64, change fu
 
 func bridgeHybridApp(t *testing.T, provider *bridgeHybridProvider, dailyLimit int) (*AIAppService, *infrarepo.AIBridgeFileRepo, string, do.AIImportedThread) {
 	t.Helper()
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, dailyLimit)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, dailyLimit)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), aiTestKnowledge{}, provider, true, "synthetic-model", dailyLimit, infrarepo.NewAIImportFileRepo(t.TempDir()))
 	bridge := infrarepo.NewAIBridgeFileRepo(t.TempDir())
 	app.ConfigureBridge(bridge)

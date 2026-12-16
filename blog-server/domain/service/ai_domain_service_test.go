@@ -28,7 +28,7 @@ func TestAIAuthorizationAndOwnership(t *testing.T) {
 		allow  bool
 	}{{"owner", 1, 1, true}, {"not allowed", 2, 1, false}, {"disabled", 1, 0, false}, {"anonymous", 0, 1, false}} {
 		t.Run(sample.name, func(t *testing.T) {
-			s := NewAIDomainService(NewAdminDomainService(aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Status: sample.status}}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 3)
+			s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Status: sample.status}}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 3)
 			err := s.Authorize(context.Background(), sample.id)
 			if (err == nil) != sample.allow {
 				t.Fatalf("authorization: %v", err)

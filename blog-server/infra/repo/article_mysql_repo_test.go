@@ -8,6 +8,7 @@ import (
 
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"blog-server/infra/model"
 
 	"gorm.io/gorm"
@@ -38,6 +39,46 @@ func TestArticleUpdateSQLProtectsOwnedFields(t *testing.T) {
 	// 零值必须参与更新；使用 struct 更新会把关闭评论、取消置顶等操作忽略。
 	if len(result.args) != 13 || result.args[1] != 0 || result.args[4] != 0 || result.args[6] != 0 || result.args[7] != 0 {
 		t.Fatalf("zero-valued editable fields missing: %v", result.args)
+	}
+}
+
+func TestAdminArticleScopedSQLPreservesBothAuthorNamespaces(t *testing.T) {
+	for _, action := range []string{"update", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			db := newSQLTestDB(t)
+			captured := &sqlCapture{rows: 1}
+			captureSQL(t, db, action, captured)
+			r := NewArticleMysqlRepo(db)
+			var err error
+			if action == "update" {
+				err = r.UpdateAdminArticle(context.Background(), 9, &do.ArticleDO{ID: 7, Title: "updated", Content: "body", AdminID: 8, UserID: 9})
+			} else {
+				err = r.DeleteAdminArticle(context.Background(), 9, 7)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			set, where, ok := strings.Cut(captured.sql, " WHERE ")
+			if !ok || !strings.Contains(where, "id = ? AND admin_id = ? AND user_id = ?") || !strings.Contains(where, "deleted_at") {
+				t.Fatalf("own SQL lost authors/deletion: %s", captured.sql)
+			}
+			if action == "update" && (strings.Contains(set, "admin_id") || strings.Contains(set, "user_id")) {
+				t.Fatalf("client author reached SET: %s", captured.sql)
+			}
+			args := captured.args[len(captured.args)-3:]
+			if args[0] != uint64(7) || args[1] != uint64(9) || args[2] != 0 {
+				t.Fatalf("own SQL identity changed: %v", captured.args)
+			}
+			captured.rows = 0
+			if action == "update" {
+				err = r.UpdateAdminArticle(context.Background(), 9, &do.ArticleDO{ID: 7})
+			} else {
+				err = r.DeleteAdminArticle(context.Background(), 9, 7)
+			}
+			if !errors.Is(err, domainrepo.ErrNoRowsAffected) {
+				t.Fatalf("lost own row reported success: %v", err)
+			}
+		})
 	}
 }
 

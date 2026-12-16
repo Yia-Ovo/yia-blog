@@ -13,6 +13,7 @@ package repo
 import (
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"blog-server/infra/model"
 	"context"
 	"errors"
@@ -95,7 +96,48 @@ func articleQueryScope(db *gorm.DB, query *do.ArticleQuery) *gorm.DB {
 	if query.UserID != nil {
 		db = db.Where("user_id = ? AND admin_id = ?", *query.UserID, 0)
 	}
+	if query.AdminID != nil {
+		db = db.Where("admin_id = ? AND user_id = ?", *query.AdminID, 0)
+	}
 	return db
+}
+
+// UpdateAdminArticle 只允许编辑本人管理员文章；作者列始终排除在更新白名单外。
+func (a *articleMysqlRepo) UpdateAdminArticle(ctx context.Context, adminID uint64, article *do.ArticleDO) error {
+	if adminID == 0 || article == nil || article.ID == 0 {
+		return gorm.ErrInvalidData
+	}
+	result := a.db.WithContext(ctx).Model(&model.ArticleModel{}).
+		Where("id = ? AND admin_id = ? AND user_id = ?", article.ID, adminID, 0).
+		Updates(map[string]interface{}{
+			"title": article.Title, "cover": article.Cover, "summary": article.Summary,
+			"content": article.Content, "category_id": article.CategoryID, "tag_ids": article.TagIDs,
+			"status": article.Status, "sort": article.Sort, "is_top": article.IsTop,
+			"comment_status": article.CommentStatus, "publish_at": article.PublishAt, "update_at": time.Now(),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return domainrepo.ErrNoRowsAffected
+	}
+	return nil
+}
+
+// DeleteAdminArticle 删除时再次限制双作者字段，用户 ID 相同也不能冒充管理员作者。
+func (a *articleMysqlRepo) DeleteAdminArticle(ctx context.Context, adminID, articleID uint64) error {
+	if adminID == 0 || articleID == 0 {
+		return gorm.ErrInvalidData
+	}
+	result := a.db.WithContext(ctx).Where("id = ? AND admin_id = ? AND user_id = ?", articleID, adminID, 0).
+		Delete(&model.ArticleModel{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return domainrepo.ErrNoRowsAffected
+	}
+	return nil
 }
 
 // --------------------- 3. 根据ID查询文章 ---------------------

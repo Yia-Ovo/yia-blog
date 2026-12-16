@@ -25,20 +25,49 @@ import (
 	"go.uber.org/zap"
 )
 
-// CategoryDomainService 纯净领域服务：仅依赖MySQL仓储，仅处理业务规则
+// CategoryDomainService 处理分类校验和管理员分类权限，不接触缓存或 HTTP。
 type CategoryDomainService struct {
 	categoryMysqlRepo repo.CategoryMysqlRepo
+	admins            *AdminDomainService
 }
 
-// NewCategoryDomainService 构造函数：仅注入MySQL依赖
-func NewCategoryDomainService(categoryMysqlRepo repo.CategoryMysqlRepo) *CategoryDomainService {
-	return &CategoryDomainService{
+// NewCategoryDomainService 注入分类仓储和写操作需要的管理员领域服务。
+func NewCategoryDomainService(categoryMysqlRepo repo.CategoryMysqlRepo, admins ...*AdminDomainService) *CategoryDomainService {
+	s := &CategoryDomainService{
 		categoryMysqlRepo: categoryMysqlRepo,
 	}
+	if len(admins) > 0 {
+		s.admins = admins[0]
+	}
+	return s
 }
 
-// CreateCategory 创建分类：仅业务校验 + 数据库操作
-func (c *CategoryDomainService) CreateCategory(ctx context.Context, categoryDO *do.CategoryCreate) error {
+// CreateCategoryByAdmin 每个写入口核验当前管理员的分类管理权限。
+func (c *CategoryDomainService) CreateCategoryByAdmin(ctx context.Context, adminID uint64, category *do.CategoryCreate) error {
+	if _, err := contentAdminRole(ctx, c.admins, adminID, "category.manage"); err != nil {
+		return err
+	}
+	return c.createCategory(ctx, category)
+}
+
+// UpdateCategoryByAdmin 更新权限独立于 HTTP 中间件。
+func (c *CategoryDomainService) UpdateCategoryByAdmin(ctx context.Context, adminID uint64, category *do.CategoryUpdate) error {
+	if _, err := contentAdminRole(ctx, c.admins, adminID, "category.manage"); err != nil {
+		return err
+	}
+	return c.updateCategory(ctx, category)
+}
+
+// DeleteCategoryByAdmin 分类删除仅允许系统所有者和普通管理员。
+func (c *CategoryDomainService) DeleteCategoryByAdmin(ctx context.Context, adminID, categoryID uint64) error {
+	if _, err := contentAdminRole(ctx, c.admins, adminID, "category.manage"); err != nil {
+		return err
+	}
+	return c.deleteCategory(ctx, categoryID)
+}
+
+// createCategory 在授权入口之后执行字段校验和持久化。
+func (c *CategoryDomainService) createCategory(ctx context.Context, categoryDO *do.CategoryCreate) error {
 	// 业务规则校验
 	if categoryDO == nil {
 		logger.Warn("创建分类失败：领域对象为空")
@@ -127,11 +156,11 @@ func (c *CategoryDomainService) GetCategoryById(ctx context.Context, id uint64) 
 	return convert.CategoryModelToDO(model), nil
 }
 
-// UpdateCategory 更新分类：仅业务校验 + 数据库操作。
+// updateCategory 在授权入口之后更新分类。
 // upd.Sort/Status 为 nil 表示本次未提交该字段，领域层刻意不替它们填充原值：
 // 未提交的列由 Repo 排除在 UPDATE 白名单之外，UPDATE 只写本次真正修改的列，
 // 从而不会像「读全量再整体写回」那样把并发提交的改动覆盖成旧值。
-func (c *CategoryDomainService) UpdateCategory(ctx context.Context, upd *do.CategoryUpdate) error {
+func (c *CategoryDomainService) updateCategory(ctx context.Context, upd *do.CategoryUpdate) error {
 	// 业务规则校验
 	if upd == nil {
 		logger.Warn("更新分类失败：领域对象为空")
@@ -166,8 +195,8 @@ func (c *CategoryDomainService) UpdateCategory(ctx context.Context, upd *do.Cate
 	return nil
 }
 
-// DeleteCategory 删除分类(软删除)：仅参数校验 + 数据库操作
-func (c *CategoryDomainService) DeleteCategory(ctx context.Context, id uint64) error {
+// deleteCategory 在授权入口之后软删除分类。
+func (c *CategoryDomainService) deleteCategory(ctx context.Context, id uint64) error {
 	// 参数校验
 	if id <= 0 {
 		logger.Warn("删除分类失败：ID非法", zap.Uint64("id", id))

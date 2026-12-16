@@ -37,6 +37,19 @@ func insertedColumn(t *testing.T, captured *sqlCapture, column string) interface
 	return nil
 }
 
+type categoryCreateAdminSQLRepo struct{ domainrepo.AdminMysqlRepo }
+
+func (categoryCreateAdminSQLRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+	return &model.AdminModel{ID: 9, Role: 1, Status: 1}, nil
+}
+
+func categoryCreateSQLDomain(r domainrepo.CategoryMysqlRepo) *domainservice.CategoryDomainService {
+	admins := categoryCreateAdminSQLRepo{}
+	domain := domainservice.NewAdminDomainService(admins)
+	domain.ConfigureAuthorization(domainservice.NewAdminAuthorizationDomainService(admins, nil))
+	return domainservice.NewCategoryDomainService(r, domain)
+}
+
 func TestCreateArticleAndCategoryPreserveZeroAndDefaults(t *testing.T) {
 	for _, tt := range []struct {
 		name, field string
@@ -76,8 +89,8 @@ func TestCreateArticleAndCategoryPreserveZeroAndDefaults(t *testing.T) {
 			if err := json.Unmarshal([]byte(payload+"}"), &req); err != nil {
 				t.Fatal(err)
 			}
-			app := appservice.NewCategoryAppService(domainservice.NewCategoryDomainService(NewCategoryMysqlRepo(db)), nil)
-			if err := app.CreateCategory(context.Background(), &req); err != nil {
+			app := appservice.NewCategoryAppService(categoryCreateSQLDomain(NewCategoryMysqlRepo(db)), nil)
+			if err := app.CreateCategory(context.Background(), 9, &req); err != nil {
 				t.Fatal(err)
 			}
 			if got := insertedColumn(t, captured, "status"); got != tt.want {
@@ -98,9 +111,8 @@ func TestCreateAdminPreservesExplicitRole(t *testing.T) {
 		db := newSQLTestDB(t)
 		captured := &sqlCapture{rows: 1}
 		captureSQL(t, db, "create", captured)
-		r := &adminCreateSQLRepo{AdminMysqlRepo: NewAdminMysqlRepo(db)}
-		admin, err := domainservice.NewAdminDomainService(r).CreateAdmin(context.Background(), "admin", "Example123", role)
-		if err != nil {
+		admin := &model.AdminModel{AdminName: "admin", Password: "hash", Role: role, Status: 1}
+		if err := NewAdminMysqlRepo(db).CreateAdmin(context.Background(), admin); err != nil {
 			t.Fatal(err)
 		}
 		if got := insertedColumn(t, captured, "role"); got != role || admin.Role != role {
@@ -114,10 +126,10 @@ func TestCreateRejectsInvalidStates(t *testing.T) {
 	if err := domainservice.NewArticleDomainService(nil).CreateArticle(context.Background(), &do.ArticleCreate{Title: "article", Content: "body", CommentStatus: &bad}); !errors.Is(err, common.ParamErr.WithMsg("评论开关不合法")) {
 		t.Fatalf("invalid comment status: %v", err)
 	}
-	if err := domainservice.NewCategoryDomainService(nil).CreateCategory(context.Background(), &do.CategoryCreate{Name: "tech", Status: &bad}); err == nil {
+	if err := categoryCreateSQLDomain(nil).CreateCategoryByAdmin(context.Background(), 9, &do.CategoryCreate{Name: "tech", Status: &bad}); err == nil {
 		t.Fatal("invalid category status accepted")
 	}
-	if _, err := domainservice.NewAdminDomainService(nil).CreateAdmin(context.Background(), "admin", "Example123", bad); !errors.Is(err, common.AdminRoleInvalidErr) {
+	if _, err := domainservice.NewAdminDomainService(nil).CreateAdmin(context.Background(), "admin", "Example123", 4); !errors.Is(err, common.AdminRoleInvalidErr) {
 		t.Fatalf("invalid role: %v", err)
 	}
 	gin.SetMode(gin.TestMode)

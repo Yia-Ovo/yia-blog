@@ -73,4 +73,5 @@ type ArticleQuery struct {
 	Status     *int    // 文章状态
 	IsTop      *int    // 是否置顶
 	UserID     *uint64 // 本人管理列表的作者范围，由领域根据当前身份设置，不接受 HTTP 参数绑定。
+	AdminID    *uint64 // 管理员作者筛选；与用户作者属于不同命名空间。
 }

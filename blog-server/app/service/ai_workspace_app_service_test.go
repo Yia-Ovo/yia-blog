@@ -12,7 +12,7 @@ import (
 func TestCodeJobWorkerAuthenticatesAndDoesNotReadPrivateSourcesInGeneralMode(t *testing.T) {
 	dir := t.TempDir()
 	knowledge := &aiNoKnowledge{}
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiGeneralAdmins{}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(dir+"/state"), knowledge, nil, true, "gpt-6.1-sol", 50)
 	key := strings.Repeat("k", 48)
 	app.ConfigureWorkspace(infrarepo.NewAIWorkspaceFileRepo(dir+"/workspace"), true, key)

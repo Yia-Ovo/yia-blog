@@ -70,6 +70,9 @@ func AdminDOToAdminBaseDTO(do *do.AdminDO) dto.AdminBaseDTO {
 		TokenVersion: do.TokenVersion,
 		Email:        do.Email,
 		Remark:       do.Remark,
+		Permissions:  append([]string{}, do.Permissions...),
+		ArticleScope: do.ArticleScope,
+		IsOwner:      do.IsOwner,
 	}
 }
 

@@ -51,7 +51,7 @@ func (r *moderationTestRepo) ReviewComment(_ context.Context, review *do.Comment
 }
 
 func moderationTestService(r *moderationTestRepo, admin *model.AdminModel) *CommentModerationDomainService {
-	return NewCommentModerationDomainService(NewCommentDomainService(r, nil), NewAdminDomainService(&contentTestAdmins{admin: admin}), r)
+	return NewCommentModerationDomainService(NewCommentDomainService(r, nil), contentTestAdminDomain(&contentTestAdmins{admin: admin}), r)
 }
 
 func TestCommentModerationTransitionsAndRetry(t *testing.T) {
@@ -80,8 +80,8 @@ func TestCommentModerationRejectsStaleOrUnauthorizedDecisions(t *testing.T) {
 		want     error
 	}{
 		{"anonymous", 0, nil, "old", 0, 1, common.LoginNotLoginErr},
-		{"missing admin", 9, nil, "old", 0, 1, common.AdminNotFoundErr},
-		{"disabled", 9, &model.AdminModel{ID: 9, Status: 0, Role: 1}, "old", 0, 1, common.AdminAccountDisabledErr},
+		{"missing admin", 9, nil, "old", 0, 1, common.PermissionDeniedErr},
+		{"disabled", 9, &model.AdminModel{ID: 9, Status: 0, Role: 1}, "old", 0, 1, common.PermissionDeniedErr},
 		{"invalid role", 9, &model.AdminModel{ID: 9, Status: 1, Role: 8}, "old", 0, 1, common.PermissionDeniedErr},
 		{"changed body", 9, &model.AdminModel{ID: 9, Status: 1, Role: 1}, "NEW", 0, 1, common.ParamErr},
 		{"changed state", 9, &model.AdminModel{ID: 9, Status: 1, Role: 1}, "old", 2, 1, common.ParamErr},

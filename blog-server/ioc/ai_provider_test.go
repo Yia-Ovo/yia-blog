@@ -147,6 +147,7 @@ func aiProviderTestApp(t *testing.T, cfg config.AIConfig) *appSrv.AIAppService {
 	container := NewContainer(nil, nil, &config.GlobalConfig{AI: cfg})
 	// AI领域服务持有同一管理员领域服务指针，用测试仓储替换其数据库依赖。
 	*container.AdminDomain = *domainSrv.NewAdminDomainService(aiProviderTestAdmins{})
+	container.AdminDomain.ConfigureAuthorization(domainSrv.NewAdminAuthorizationDomainService(aiProviderTestAdmins{}, nil))
 	return container.AIApp
 }
 

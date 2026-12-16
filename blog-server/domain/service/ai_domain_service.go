@@ -43,17 +43,15 @@ func (s *AIDomainService) Access(ctx context.Context, adminID uint64) (do.AIAcce
 	if !s.policy.AllowAllAdmins && !slices.Contains(s.policy.AllowedAdminIDs, adminID) {
 		return access, common.PermissionErr.WithMsg("此管理员未开通 AI 助手。")
 	}
-	admin, err := s.admins.FindAdminByID(ctx, adminID)
+	admin, err := s.admins.GetAdminProfile(ctx, adminID)
 	if err != nil {
 		return access, err
 	}
 	if admin == nil || admin.ID != adminID || admin.Status != consts.AdminStatusEnabled {
 		return access, common.PermissionErr
 	}
-	if admin.Role != consts.AdminRoleSuper && admin.Role != consts.AdminRoleNormal {
-		return access, common.PermissionErr
-	}
-	access.PrivateKnowledge = admin.Role == consts.AdminRoleSuper && slices.Contains(s.policy.PrivateKnowledgeAdminIDs, adminID)
+	// 通用聊天继续受独立白名单控制；已知角色和系统所有者已由领域资料入口核验。
+	access.PrivateKnowledge = admin.IsOwner && slices.Contains(s.policy.PrivateKnowledgeAdminIDs, adminID)
 	return access, nil
 }
 

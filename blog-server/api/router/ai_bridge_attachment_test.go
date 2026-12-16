@@ -34,6 +34,7 @@ func TestBridgeAttachmentHTTPMultipartBinaryAndLegacyClaim(t *testing.T) {
 	c, _ := managementHTTPContainer(t)
 	c.AdminRepo = &attachmentHTTPAdmins{}
 	c.AdminDomain = domainservice.NewAdminDomainService(c.AdminRepo)
+	configureHTTPAdminAuthorization(c, 1)
 	domain := domainservice.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	c.AIApp = appservice.NewAIAppService(domain, nil, nil, nil, true, "", 50, infrarepo.NewAIImportFileRepo(t.TempDir()))
 	c.AIApp.ConfigureBridge(infrarepo.NewAIBridgeFileRepo(t.TempDir()))

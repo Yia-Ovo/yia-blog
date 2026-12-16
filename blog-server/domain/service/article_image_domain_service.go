@@ -37,18 +37,8 @@ func ValidArticleImageName(name string) bool { return articleImageNamePattern.Ma
 
 // PrepareAdmin 的 id 由可信入口提供，图片没有目标账号或文章字段。
 func (s *ArticleImageDomainService) PrepareAdmin(ctx context.Context, id uint64, data []byte) (*do.ArticleImage, error) {
-	if id == 0 {
-		return nil, common.LoginNotLoginErr
-	}
-	admin, err := s.admin.FindAdminByID(ctx, id)
-	if err != nil {
+	if _, err := contentAdminRole(ctx, s.admin, id, "article.write"); err != nil {
 		return nil, err
-	}
-	if admin == nil {
-		return nil, common.AdminNotFoundErr
-	}
-	if admin.Status != consts.AdminStatusEnabled {
-		return nil, common.PermissionErr
 	}
 	return NormalizeArticleImage(ctx, data)
 }

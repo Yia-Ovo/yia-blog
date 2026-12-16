@@ -14,7 +14,7 @@ import (
 
 func TestAIImportedMetadataCorruptionKeepsIndependentChatAndDeniesOrigin(t *testing.T) {
 	ctx := context.Background()
-	domain := domainservice.NewAIDomainService(domainservice.NewAdminDomainService(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(&aiImportAdmins{role: 0, status: 1}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	directory := t.TempDir()
 	imports := infrarepo.NewAIImportFileRepo(directory)
 	states := infrarepo.NewAIStateFileRepo(t.TempDir())

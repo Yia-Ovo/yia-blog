@@ -44,7 +44,7 @@ func TestAvatarUploadPersistsAndOnlyClearsOwnProfile(t *testing.T) {
 	adminCache := &adminFlowCache{}
 	userRepo := &avatarUserRepo{}
 	userCache := &avatarUserCache{}
-	domain := domainservice.NewAvatarDomainService(domainservice.NewAdminDomainService(adminRepo), domainservice.NewUserDomainService(userRepo))
+	domain := domainservice.NewAvatarDomainService(appAITestAdminDomain(adminRepo), domainservice.NewUserDomainService(userRepo))
 	files := infrarepo.NewAvatarFileRepo(t.TempDir())
 	s := NewAvatarAppService(domain, files, adminCache, userCache)
 	var input bytes.Buffer
