@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Yia Blog daily at 04:15 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 Asia/Shanghai
+AccuracySec=1min
+Persistent=true
+Unit=yia-blog-backup.service
+
+[Install]
+WantedBy=timers.target

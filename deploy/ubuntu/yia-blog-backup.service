@@ -1,0 +1,22 @@
+[Unit]
+Description=Yia Blog daily coherent backup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/libexec/yia-blog-backup.py
+ExecStopPost=/usr/bin/python3 /usr/local/libexec/yia-blog-backup.py --recover
+TimeoutStartSec=10min
+TimeoutStopSec=90s
+KillMode=control-group
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/yia-blog /run

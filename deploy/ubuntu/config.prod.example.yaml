@@ -1,0 +1,72 @@
+# 完整配置模板；填好密码后的副本只保存在服务器 /etc/yia-blog/config.prod.yaml。
+# 所有时长必须写单位；本地 YAML 读取不依赖 Viper 默认值补齐。
+server:
+  http_host: 127.0.0.1
+  http_port: 8081
+  env: prod
+  enable_pprof: false
+  log_level: info
+  shutdown_timeout: 10s
+gin:
+  mode: release
+  disable_console_color: true
+  max_multipart_memory: 2
+  cors:
+    enabled: true
+    allow_origins:
+      - http://127.0.0.1:14173
+      - http://localhost:14173
+      - http://127.0.0.1:18080
+    allow_methods: [GET, POST, OPTIONS]
+    allow_headers: [Content-Type, Authorization, Admin-Authorization]
+    allow_credentials: false
+    max_age: 600
+  gzip:
+    enable_gzip: true
+    min_size: 1024
+    gzip_exclude_types: [image/*, video/*, audio/*, application/zip]
+jwt:
+  custom_secret: REPLACE_WITH_RANDOM_USER_SECRET
+  admin_secret: REPLACE_WITH_DIFFERENT_RANDOM_ADMIN_SECRET
+  expire_hour: 2h
+  issuer: yia-blog
+mysql:
+  dialect: mysql
+  host: 127.0.0.1
+  port: 13306
+  database: yia_blog
+  user: yia_blog
+  password: REPLACE_WITH_DATABASE_PASSWORD
+  charset: utf8mb4
+  show_sql: false
+  max_open: 5
+  max_idle: 1
+  conn_max_lifetime: 5m
+redis:
+  addr: 127.0.0.1:16379
+  password: REPLACE_WITH_REDIS_PASSWORD
+  db_index: 0
+  dial_timeout: 3s
+  read_timeout: 2s
+  write_timeout: 2s
+  pool_size: 5
+  min_idle_conns: 0
+  max_idle_conns: 2
+  pool_timeout: 3s
+  conn_max_idle_time: 5m
+  user_cache_expire: 10m
+  admin_cache_expire: 10m
+  user_empty_cache_expire: 1m
+  like_cache_expire: 5m
+  like_record_expire: 24h
+logger:
+  path: /var/log/yia-blog
+  file_name: server.log
+  max_size: 10
+  max_backups: 3
+  max_age: 7
+  compress: true
+
+storage:
+  avatar_dir: /var/lib/yia-blog/uploads/avatars
+  article_image_dir: /var/lib/yia-blog/uploads/articles

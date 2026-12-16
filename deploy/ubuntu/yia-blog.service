@@ -1,0 +1,30 @@
+[Unit]
+Description=Yia Blog Go backend
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=yia-blog
+Group=yia-blog
+WorkingDirectory=/var/lib/yia-blog
+Environment=APP_ENV=prod
+Environment=ETCD_ADDR=
+Environment=GOMEMLIMIT=96MiB
+Environment=TZ=Asia/Shanghai
+ExecStart=/srv/yia-blog/current/blog-server -c /etc/yia-blog/config.prod.yaml
+Restart=on-failure
+RestartSec=5
+MemoryHigh=144M
+MemoryMax=176M
+MemorySwapMax=128M
+TimeoutStopSec=15
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/yia-blog /var/lib/yia-blog
+
+[Install]
+WantedBy=multi-user.target

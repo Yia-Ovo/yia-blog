@@ -10,11 +10,12 @@ blog-server/logs/
 .gocache/
 __pycache__/
 
-# Claude Code local guidance
-CLAUDE.md
+# Shared Agent guidance is versioned; personal runtime config stays local.
 
 # Claude Code local hook config + auto-compact transcript snapshots
 .claude/settings.local.json
+/.claude/settings.json
+/.codex/hooks.json
 docs/interview/handoff-auto/
 
 # Local study notes (not part of the project deliverables)
@@ -34,10 +35,40 @@ blog-server/uploads/
 /content/
 /.private/
 /.vscode/
-/AGENTS.md
 /LOCAL-MATERIALS.md
 /scripts/
-/deploy/
+/deploy/*
+# Version only the shared release checks; local deployment material stays ignored.
+!/deploy/release_gate.py
+!/deploy/test_release_gate.py
+!/deploy/agent_release_hook.py
+!/deploy/test_agent_release_hook.py
+!/deploy/build-release.ps1
+!/deploy/archive-release.py
+!/deploy/test_build_release.py
+!/deploy/RELEASE_GUIDE.md
+!/deploy/build_frontend_candidate.mjs
+!/deploy/check_release_live.mjs
+!/deploy/test_release_live.mjs
+!/deploy/ubuntu/
+/deploy/ubuntu/*
+!/deploy/ubuntu/README.md
+!/deploy/ubuntu/README-quote.md
+!/deploy/ubuntu/bootstrap-admin.sh
+!/deploy/ubuntu/check.sh
+!/deploy/ubuntu/config.prod.example.yaml
+!/deploy/ubuntu/install.sh
+!/deploy/ubuntu/mysql-low-memory.cnf
+!/deploy/ubuntu/nginx.conf
+!/deploy/ubuntu/nginx-preflight.py
+!/deploy/ubuntu/preflight.sh
+!/deploy/ubuntu/prepare-secrets.py
+!/deploy/ubuntu/redis-low-memory.conf
+!/deploy/ubuntu/yia-blog.service
+!/deploy/ubuntu/yia-blog-quote.service
+!/deploy/ubuntu/backup.py
+!/deploy/ubuntu/yia-blog-backup.service
+!/deploy/ubuntu/yia-blog-backup.timer
 /*.docx
 
 # Build/runtime files and private backups.

@@ -1,0 +1,83 @@
+name: Release safeguards
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-contract:
+    name: Release contract (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Verify release gate, hooks and packager
+        run: >-
+          python -B -c "import shutil,sys,unittest;
+          assert shutil.which('pwsh') or shutil.which('powershell'), 'PowerShell contract runtime is required';
+          result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('deploy',pattern='test_*.py'));
+          sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)"
+
+  frontend-build:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: blog-web/package-lock.json
+      - name: Install locked dependencies
+        working-directory: blog-web
+        run: npm ci --ignore-scripts
+      - name: Verify live release checker without network or browser
+        run: node --test deploy/test_release_live.mjs
+      - name: Run frontend tests
+        working-directory: blog-web
+        run: npm test
+      - name: Check types and build
+        working-directory: blog-web
+        run: npm run build
+
+  backend-build:
+    name: Backend test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: blog-server/go.mod
+          cache-dependency-path: blog-server/go.sum
+      - name: Run backend tests
+        working-directory: blog-server
+        run: go test -timeout 120s ./...
+      - name: Check backend code
+        working-directory: blog-server
+        run: go vet ./...
+      - name: Build backend
+        working-directory: blog-server
+        run: go build -trimpath -o "${{ runner.temp }}/blog-server" .
+
+# These jobs validate source changes only. They do not upload CDN resources,
+# receive production credentials, deploy, or enable remote branch protection.

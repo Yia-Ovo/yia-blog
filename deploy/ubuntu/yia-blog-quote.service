@@ -1,0 +1,48 @@
+[Unit]
+Description=Yia Blog internal quote service
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=yia-blog
+Group=yia-blog
+WorkingDirectory=/srv/yia-blog/current/quote-service
+EnvironmentFile=/etc/yia-blog/quote-service.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONNOUSERSITE=1
+Environment=TZ=Asia/Shanghai
+Environment=QUOTE_HOST=127.0.0.1
+Environment=QUOTE_PORT=8090
+Environment=QUOTE_DATA_FILE=/var/lib/yia-blog/quotes/quotes.json
+Environment=QUOTE_ENABLE_LIVE_FETCH=true
+Environment=QUOTE_REFRESH_INTERVAL_SECONDS=43200
+UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+ExecStartPre=/var/lib/yia-blog/quote-runtime/venv/bin/python -c 'import os; raise SystemExit(0 if os.environ.get("QUOTE_INTERNAL_TOKEN", "").strip() else 1)'
+ExecStart=/var/lib/yia-blog/quote-runtime/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8090 --workers 1
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+MemoryHigh=96M
+MemoryMax=128M
+MemorySwapMax=64M
+CPUQuota=35%
+TasksMax=32
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/yia-blog/quotes
+
+[Install]
+WantedBy=multi-user.target
