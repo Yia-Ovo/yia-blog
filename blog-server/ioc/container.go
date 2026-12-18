@@ -31,6 +31,10 @@ var AppContainer *Container
 type Container struct {
 	NewsApp                 *appSrv.NewsAppService
 	AIApp                   *appSrv.AIAppService
+	AIProjectLinkRepo       domainRepo.AIProjectLinkRepo
+	AIProjectLinkDomain     *domainSrv.AIProjectLinkDomainService
+	AIProjectLinkApp        *appSrv.AIProjectLinkAppService
+	AIProjectLinkRealtime   domainRepo.AIProjectLinkRealtimeHub
 	WeatherApp              *appSrv.WeatherAppService
 	QuoteApp                *appSrv.QuoteAppService
 	ArticleImageRepo        domainRepo.ArticleImageRepo
@@ -189,6 +193,17 @@ func NewContainer(
 	if ai.BridgeDir != "" {
 		c.AIApp.ConfigureBridgeAttachments(infraRepo.NewAIBridgeAttachmentFileRepo(filepath.Join(ai.BridgeDir, "attachments")))
 	}
+	projectLinkDir := ""
+	if ai.BridgeDir != "" {
+		projectLinkDir = filepath.Join(filepath.Dir(ai.BridgeDir), "project-link")
+	} else if ai.DataDir != "" {
+		projectLinkDir = filepath.Join(filepath.Dir(ai.DataDir), "project-link")
+	}
+	c.AIProjectLinkRepo = infraRepo.NewAIProjectLinkFileRepo(projectLinkDir)
+	c.AIProjectLinkDomain = domainSrv.NewAIProjectLinkDomainService(aiDomain)
+	c.AIProjectLinkApp = appSrv.NewAIProjectLinkAppService(c.AIProjectLinkDomain, aiDomain, c.AIProjectLinkRepo, bridgeRepo, ai.Enabled && projectLinkDir != "")
+	c.AIProjectLinkRealtime = infraRepo.NewAIProjectLinkRealtimeHub()
+	c.AIProjectLinkApp.ConfigureRealtimeHub(c.AIProjectLinkRealtime)
 	return c
 }
 
