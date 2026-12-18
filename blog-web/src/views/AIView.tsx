@@ -7,6 +7,7 @@ import type { AIAttachment, AIBridge, AIContextMode, AIConversation, AIImportedT
 import { errorMessage } from '../api/http'
 import UiIcon from '../components/UiIcon'
 import AIModelPicker from '../components/AIModelPicker'
+import AIProjectLinkPanel from '../components/AIProjectLinkPanel'
 import AIAttachmentMenu from '../components/AIAttachmentMenu'
 import AIHistoryList from '../components/AIHistoryList'
 import StatePanel from '../components/StatePanel'
@@ -798,6 +799,7 @@ function AIWorkspace() {
             </div>
             {!originalMode && <button type="button" onClick={() => { closeTools(); startInterview() }} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy || Boolean(input.trim()) || attachments.length > 0 || bridgeAttachments.length > 0}><UiIcon name="book" size={16} />{t('模拟面试')}</button>}
             <button type="button" onClick={() => { closeTools(); setCodeOpen(true); codeDialog.current?.showModal() }}><UiIcon name="code" size={16} />{t('代码任务')}</button>
+            <AIProjectLinkPanel privateEnabled={overview?.private_knowledge_enabled === true} onOpen={closeTools} onDismiss={() => toolsMenu.current?.querySelector('summary')?.focus({ preventScroll: true })} />
           </div>
         </details>}
       </div>

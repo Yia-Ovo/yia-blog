@@ -1,0 +1,34 @@
+.ai-project-link-dialog { position: fixed; width: min(1000px, calc(100vw - 32px)); max-height: calc(var(--ai-viewport-height, 100dvh) - 32px); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.ai-project-link-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.ai-project-link-dialog[open] { display: flex; flex-direction: column; }
+.ai-project-link-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.ai-project-link-dialog h2 { margin: 0; font-family: var(--serif); font-size: 24px; }
+.ai-project-link-dialog button, .ai-project-link-dialog select { min-height: 44px; }
+.ai-project-link-dialog button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface-soft); cursor: pointer; }
+.ai-project-link-dialog button:disabled { opacity: .55; cursor: default; }
+.ai-project-link-dialog .icon-button { min-width: 44px; }
+.ai-project-link-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ai-project-link-layout > nav { padding: 16px; border-right: 1px solid var(--border); }
+.ai-project-link-layout > nav button { width: 100%; margin-bottom: 10px; text-align: start; }
+.ai-project-link-layout > nav button[aria-pressed="true"] { background: var(--surface-soft); outline: 1px solid var(--accent); outline-offset: -2px; }
+.ai-project-link-dialog small, .ai-project-link-dialog code { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ai-project-link-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-project-link-session { min-width: 0; padding: 20px; }
+.ai-project-link-session h3 { margin-block: 20px 10px; font-family: var(--serif); }
+.ai-project-link-summary { display: grid; gap: 8px; }
+.ai-project-link-summary > button { justify-self: start; }
+.ai-project-link-warning, .ai-project-link-card, .ai-project-link-timeline > li { padding: 14px; border: 1px solid var(--border); border-radius: 10px; margin-block: 12px; }
+.ai-project-link-warning { border-inline-start: 4px solid var(--accent); }
+.ai-project-link-timeline { list-style: none; padding: 0; }
+.ai-project-link-session pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ai-project-link-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ai-project-link-dialog label { display: grid; gap: 8px; margin-block: 12px; }
+.ai-project-link-dialog input, .ai-project-link-dialog textarea, .ai-project-link-dialog select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg); font: inherit; }
+.ai-project-link-dialog textarea { resize: vertical; }
+@media (max-width: 760px) {
+  .ai-project-link-dialog { inset-block: var(--ai-viewport-top, 0px) calc(100% - var(--ai-viewport-top, 0px) - var(--ai-viewport-height, 100dvh)); margin-block: auto; }
+  .ai-project-link-layout { grid-template-columns: minmax(0, 1fr); }
+  .ai-project-link-layout > nav { border-right: 0; border-bottom: 1px solid var(--border); }
+  .ai-project-link-session { padding: 16px; }
+  .ai-project-link-dialog input, .ai-project-link-dialog textarea, .ai-project-link-dialog select { font-size: 16px; }
+}

@@ -1,4 +1,5 @@
 import { registerMessages } from './index'
+import { projectLinkMessages } from './aiProjectLink'
 export const aiMessages: Record<string, { en: string; ja: string; vi: string }> = {
   '固定快照 · 已纳入 {shown} / {total} 条文字': { en: 'Frozen snapshot · {shown} / {total} text messages included', ja: '固定スナップショット · {shown} / {total} 件のテキストを使用', vi: 'Bản chụp cố định · Đã đưa vào {shown} / {total} tin nhắn văn bản' },
   '正在准备历史快照…': { en: 'Preparing a history snapshot…', ja: '履歴スナップショットを準備しています…', vi: 'Đang chuẩn bị bản chụp lịch sử…' },
@@ -244,4 +245,4 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '问题最多 4000 字。': { en: 'Questions are limited to 4,000 characters.', ja: '質問は 4000 文字以内で入力してください。', vi: 'Câu hỏi tối đa 4000 ký tự.' },
 }
 
-registerMessages('ai', aiMessages)
+registerMessages('ai', { ...projectLinkMessages, ...aiMessages })
