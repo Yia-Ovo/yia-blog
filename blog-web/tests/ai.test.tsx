@@ -65,6 +65,77 @@ function existingModelChat(failFirst = false, shared = false) {
   return { saved, bodies }
 }
 
+const fixedFailureTexts = [
+  '回答暂时未完成，请稍后重新发送。本次尝试已计入额度。',
+  '回答等待超时，请稍后重新发送。本次尝试已计入额度。',
+  '暂时连接不上模型服务，请稍后重新发送。本次尝试已计入额度。',
+  '模型服务请求较多，请稍后重试，避免连续发送。本次尝试已计入额度。',
+  '模型服务暂时不可用，请稍后重新发送。本次尝试已计入额度。',
+  '本次回答已中断，请稍后重新发送。本次尝试已计入额度。',
+  '模型回答未完整返回，请稍后重新发送。本次尝试已计入额度。',
+  '回答中断，请重新发送问题。本次尝试已计入额度。',
+]
+const failureMeaning = {
+  'zh-CN': fixedFailureTexts,
+  en: ['could not be completed', 'timed out', 'Could not connect', 'too many requests', 'temporarily unavailable', 'This answer was interrupted', 'did not return a complete answer', 'The answer was interrupted'],
+  ja: ['回答を完了できませんでした', '回答の待機時間を超過しました', 'モデルサービスに接続できません', 'リクエストが集中しています', '一時的に利用できません', '今回の回答は中断されました', '完全な回答が返されませんでした', '回答が中断されました'],
+  vi: ['Chưa thể hoàn tất câu trả lời', 'Đã hết thời gian chờ câu trả lời', 'không thể kết nối', 'quá nhiều yêu cầu', 'tạm thời không khả dụng', 'Câu trả lời này đã bị gián đoạn', 'chưa trả về câu trả lời đầy đủ', 'Câu trả lời đã bị gián đoạn'],
+}
+const failureQuotaMeaning = {
+  'zh-CN': '本次尝试已计入额度。',
+  en: 'This attempt counts toward your quota.',
+  ja: '今回の試行は利用回数に含まれます。',
+  vi: 'Lần thử này đã được tính vào hạn mức.',
+}
+async function openSavedFailureChat(messages: typeof completed.messages) {
+  const state = existingModelChat()
+  state.saved.messages = messages
+  await open()
+  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(state.saved.title))!.click() })
+  return state
+}
+
+it.each(['zh-CN', 'en', 'ja', 'vi'] as const)('renders all fixed server failure categories and quota notice in %s without sending', async locale => {
+  setLocale(locale)
+  await openSavedFailureChat(fixedFailureTexts.map((content, index) => ({ id: `failed-${index}`, role: 'assistant', status: 'failed', content, create_at: '', sources: [] })))
+  const failures = Array.from(container.querySelectorAll('.ai-message-assistant .form-error'))
+  expect(failures).toHaveLength(8)
+  failures.forEach((node, index) => {
+    expect(node.textContent).toContain(failureMeaning[locale][index])
+    expect(node.textContent).toContain(failureQuotaMeaning[locale])
+    if (locale !== 'zh-CN') expect(node.textContent).not.toContain(fixedFailureTexts[index])
+  })
+  expect(vi.mocked(fetch).mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
+})
+
+it('preserves user text, completed answers and unknown failure history even when they contain a fixed hint', async () => {
+  setLocale('en')
+  const source = fixedFailureTexts[1]!
+  const unknown = source + ' 这是原聊天保存的额外说明。'
+  await openSavedFailureChat([
+    { id: 'original-user', role: 'user', status: 'completed', content: source, create_at: '', sources: [] },
+    { id: 'original-answer', role: 'assistant', status: 'completed', content: source, create_at: '', sources: [] },
+    { id: 'unknown-failure', role: 'assistant', status: 'failed', content: unknown, create_at: '', sources: [] },
+  ])
+  expect(container.querySelector('.ai-message-user p')?.textContent).toBe(source)
+  expect(container.querySelector('.ai-message-assistant .ai-answer p')?.textContent).toBe(source)
+  expect(container.querySelector('.ai-message-assistant .form-error')?.textContent).toBe(unknown)
+  expect(vi.mocked(fetch).mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
+})
+
+it('updates a fixed failed hint on language change while keeping the question draft and conversation', async () => {
+  setLocale('en')
+  const state = await openSavedFailureChat([{ id: 'timeout-failure', role: 'assistant', status: 'failed', content: fixedFailureTexts[1]!, create_at: '', sources: [] }])
+  await change('#ai-question', '保持当前问题草稿')
+  const field = container.querySelector<HTMLTextAreaElement>('#ai-question')!
+  await act(async () => setLocale('ja'))
+  expect(container.querySelector('#ai-question')).toBe(field)
+  expect(field.value).toBe('保持当前问题草稿')
+  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe(state.saved.title)
+  expect(container.querySelector('.ai-message-assistant .form-error')?.textContent).toContain(failureMeaning.ja[1])
+  expect(vi.mocked(fetch).mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
+})
+
 it.each(['gemini', 'cc'] as const)('changes the next model to %s in the same chat without clearing history, input or attachments', async model => {
   const { saved, bodies } = existingModelChat()
   const attachment = { name: 'notes.txt', media_type: 'text/plain' as const, data: '保留附件' }
@@ -356,7 +427,7 @@ it('shows general chat for a regular admin without owner study context', async (
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/import'))).toBe(false)
 })
 
-it.each([false, true])('keeps manual history upload only in the mobile history dialog: %s', async mobile => {
+it.each([false, true])('removes manual history upload on desktop and mobile while preserving drafts: %s', async mobile => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
   const originalFetch = vi.mocked(fetch).getMockImplementation()!
   const uploads: unknown[] = []
@@ -369,22 +440,92 @@ it.each([false, true])('keeps manual history upload only in the mobile history d
   await act(async () => container.querySelector<HTMLButtonElement>('.ai-mobile-history')!.click())
   const dialog = container.querySelector<HTMLDialogElement>('.ai-history-dialog')!
   const sync = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '同步本地历史')
-  expect(Boolean(sync)).toBe(mobile)
+  expect(sync).toBeUndefined()
+  expect(container.querySelector('input[aria-label="同步本地历史"]')).toBeNull()
   expect(uploads).toHaveLength(0)
-  if (mobile) {
-    const picker = container.querySelector<HTMLInputElement>('input[aria-label="同步本地历史"]')!
-    const chooseFile = vi.spyOn(picker, 'click').mockImplementation(() => {})
-    await act(async () => sync!.click())
-    expect(chooseFile).toHaveBeenCalledOnce(); expect(uploads).toHaveLength(0)
-    const thread = { id: 'manual-import-0001', title: '手动导入记录', workspace: 'yia-blog', updated_at: '2026-12-07T00:00:00Z',
-      messages: [{ id: 'manual-message', role: 'user', content: '保留的原消息', create_at: '2026-12-07T00:00:00Z' }] }
-    const file = new File(['fixture'], 'history.json', { type: 'application/json' })
-    Object.defineProperty(file, 'text', { value: async () => JSON.stringify({ version: 1, threads: [thread] }) })
-    Object.defineProperty(picker, 'files', { configurable: true, value: [file] })
-    await act(async () => picker.dispatchEvent(new Event('change', { bubbles: true })))
-    expect(uploads).toEqual([thread])
-  }
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('保留手动上传前的草稿')
+})
+
+it('merges web and Codex history by update time and opens the selected source', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/overview')) return reply({ model: 'Sol', daily_limit: 50, used: 0, private_knowledge_enabled: true, knowledge_documents: 12, memory: '', conversations: [{ ...completed, messages: undefined }] })
+    if (String(url).includes('/imports')) return reply([{ id: 'local-history-0001', title: '最近的本地聊天', updated_at: '2026-12-17T01:00:00Z' }])
+    if (String(url).includes('/import?')) return reply({ id: 'local-history-0001', title: '最近的本地聊天', total_messages: 2, next_before: 0, messages: completed.messages })
+    return original(url, options)
+  })
+  await open()
+  expect(container.querySelectorAll('.ai-sidebar nav')).toHaveLength(1)
+  const buttons = container.querySelectorAll<HTMLButtonElement>('.ai-sidebar nav button')
+  expect([...buttons].map(button => button.dataset.historySource)).toEqual(['codex', 'web'])
+  expect(buttons[0]!.textContent).toContain('Codex'); expect(buttons[1]!.textContent).toContain('网页')
+  await act(async () => buttons[0]!.click())
+  expect(container.textContent).toContain('Codex 原聊天'); expect(sent).toBeNull()
+  await act(async () => buttons[1]!.click())
+  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe(completed.title)
+  expect(sent).toBeNull()
+})
+
+it.each(['default', 'gemini'] as const)('selects %s from Codex and creates a new inherited chat on first send with stable retry IDs', async model => {
+  const bodies: Record<string, string>[] = []
+  const original = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/overview')) return reply({ model: 'Sol', models: [{ id: 'default', name: 'Sol', model: 'sol-test' }, { id: 'gemini', name: 'Neon', model: 'neon-test' }], daily_limit: 50, used: 0, private_knowledge_enabled: true, knowledge_documents: 12, memory: '', conversations: [] })
+    if (String(url).includes('/imports')) return reply([{ id: 'local-history-0001', title: '模型切换原聊天', updated_at: '2026-12-17T01:00:00Z' }])
+    if (String(url).includes('/import?')) return reply({ id: 'local-history-0001', title: '模型切换原聊天', total_messages: 2, next_before: 0, messages: completed.messages })
+    if (String(url).endsWith('/send')) {
+      bodies.push(JSON.parse(options?.body as string))
+      if (bodies.length === 1) throw new TypeError('lost receipt')
+      return reply({ ...completed, id: bodies[0]!.conversation_id, origin_import_id: 'local-history-0001', model_key: model, context_mode: 'project' })
+    }
+    return original(url, options)
+  })
+  await open()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
+  await change('#ai-question', '继续解释这段记录')
+  const picker = container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!
+  expect(picker.textContent).toContain('Codex')
+  await act(async () => picker.click())
+  await act(async () => document.querySelector<HTMLButtonElement>(`.ai-model-picker-options [data-model-key="${model}"]`)!.click())
+  expect(bodies).toHaveLength(0)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('继续解释这段记录')
+  expect(container.textContent).toContain('最近 20 条文字记录')
+  expect(container.querySelectorAll('.ai-message')).toHaveLength(2)
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>(`.ai-model-picker-options [data-model-key="${model === 'default' ? 'gemini' : 'default'}"]`)!.click())
+  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toContain('上次发送结果尚未确认')
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(bodies).toHaveLength(2); expect(bodies[1]).toEqual(bodies[0])
+  expect(bodies[0]).toMatchObject({ import_id: 'local-history-0001', context_mode: 'project' })
+  expect(bodies[0]!.model_key).toBe(model === 'default' ? undefined : model)
+  expect(bodies[0]!.conversation_id).not.toBe('local-history-0001')
+  expect(vi.mocked(fetch).mock.calls.some(([url, options]) => String(url).endsWith('/bridge/send') && options?.method === 'POST')).toBe(false)
+})
+
+it('previews only the inherited text budget and can return to the complete original without saving', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!
+  const messages = Array.from({ length: 25 }, (_, index) => ({ id: `message-${index}`, role: 'user', status: 'completed', content: index === 24 ? '😀'.repeat(4001) : `原始消息 ${index}`, create_at: '', sources: [] }))
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (String(url).includes('/imports')) return reply([{ id: 'local-history-budget', title: '继承范围', updated_at: '2026-12-17T01:00:00Z' }])
+    if (String(url).includes('/import?')) return reply({ id: 'local-history-budget', title: '继承范围', total_messages: 50, next_before: 25, messages })
+    return original(url, options)
+  })
+  await open()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
+  await change('#ai-question', '保留草稿')
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="default"]')!.click())
+  expect(container.querySelectorAll('.ai-message')).toHaveLength(20)
+  expect(container.querySelector('.ai-message-user p')?.textContent).toBe('原始消息 5')
+  expect(Array.from(container.querySelectorAll('.ai-message-user p')).at(-1)?.textContent).toBe('😀'.repeat(4000))
+  expect(container.querySelector('.ai-import-banner')?.textContent).toContain('已显示 20 / 50 条消息')
+  expect(Array.from(container.querySelectorAll('.ai-import-banner button')).some(button => button.textContent === '加载更早消息')).toBe(false)
+  await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-import-banner button')).find(button => button.textContent === '在 Codex 原聊天继续')!.click())
+  expect(container.querySelectorAll('.ai-message')).toHaveLength(25)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('保留草稿')
+  expect(container.querySelector('[aria-label="选择模型"]')?.textContent).toContain('Codex')
+  expect(vi.mocked(fetch).mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
 })
 
 it('sends Enter, preserves Shift+Enter and input-method confirmation, and defaults to general context', async () => {
@@ -413,7 +554,7 @@ it('reads original history without sending and uses a web copy only when explici
     return original(url, options)
   })
   await open()
-  await act(async () => { container.querySelector('.ai-import-rail nav button')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await act(async () => { container.querySelector('button[data-history-source="codex"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   expect(container.textContent).toContain('Codex 原聊天'); expect(sent).toBeNull()
   expect(container.querySelector('#ai-question')).not.toBeNull()
   expect(container.textContent).toContain('请先连接电脑')
@@ -444,10 +585,10 @@ it('lets regular admins attach code, remove it, and send without a typed questio
   const readsBeforeMenu = vi.mocked(fetch).mock.calls.length
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
   expect(menu.open).toBe(true)
-  await act(async () => Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!.click())
+  await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '照片或文件')!.click())
   expect(fileClick).toHaveBeenCalledOnce(); expect(cameraClick).not.toHaveBeenCalled(); expect(menu.open).toBe(false)
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
-  await act(async () => Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!.click())
+  await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '拍照提问')!.click())
   expect(cameraClick).toHaveBeenCalledOnce(); expect(fileClick).toHaveBeenCalledOnce(); expect(menu.open).toBe(false)
   expect(sent).toBeNull(); expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeMenu)
   const attach = async () => { Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['package main'], 'main.go')] }); await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) }) }
@@ -499,8 +640,8 @@ it('blocks stale file-picker actions while an attachment is being prepared', asy
   const cameraClick = vi.spyOn(camera, 'click').mockImplementation(() => {})
   const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
-  const photoAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!
-  const cameraAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!
+  const photoAction = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '照片或文件')!
+  const cameraAction = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '拍照提问')!
   Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['still preparing'], 'busy.txt')] })
   await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
   expect(prepare).toHaveBeenCalledOnce()
@@ -526,8 +667,8 @@ it('blocks file pickers from an open menu while a question is being sent', async
   const cameraClick = vi.spyOn(camera, 'click').mockImplementation(() => {})
   const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
-  const photoAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '照片或文件')!
-  const cameraAction = Array.from(menu.querySelectorAll('button')).find(button => button.textContent === '拍照提问')!
+  const photoAction = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '照片或文件')!
+  const cameraAction = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-attach-options button')).find(button => button.textContent === '拍照提问')!
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(container.querySelector<HTMLButtonElement>('.ai-send')!.disabled).toBe(true)
   await act(async () => { photoAction.click(); cameraAction.click(); menu.querySelector<HTMLElement>('summary')!.click() })

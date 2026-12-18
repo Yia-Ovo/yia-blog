@@ -22,7 +22,7 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.append(container); root = createRoot(container)
 })
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); clearSession('admin'); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
-const click = async (text: string) => { await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === text)!.click()) }
+const click = async (text: string) => { await act(async () => Array.from(document.querySelectorAll('button')).find(button => button.textContent === text)!.click()) }
 
 it('keeps original-chat requests on the bridge route and retains their ID after a lost response', async () => {
   const requests: Record<string, string>[] = []
@@ -41,7 +41,7 @@ it('keeps original-chat requests on the bridge route and retains their ID after 
     throw new Error('unexpected request: ' + url)
   }))
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   expect(container.textContent).toContain('Codex 原聊天')
   expect(container.querySelector('.ai-quota')).toBeNull()
   expect(container.textContent).toContain('电脑离线，将由服务器回复')
@@ -52,9 +52,15 @@ it('keeps original-chat requests on the bridge route and retains their ID after 
   const readsBeforeMenu = vi.mocked(fetch).mock.calls.length
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
   expect(menu.open).toBe(true)
-  expect(menu.textContent).toContain('电脑接续暂时只支持文字')
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain('电脑接续暂时只支持文字')
   expect(input.value).toBe('接着修改项目')
   expect(requests).toHaveLength(1); expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeMenu)
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="default"]')!.click())
+  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toContain('上次发送结果尚未确认')
+  expect(container.querySelector('[aria-label="选择模型"]')?.getAttribute('data-model-key')).toBe('codex')
+  expect(requests).toHaveLength(1)
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
   await click('切换到网页副本')
   expect(menu.open).toBe(false)
   expect(container.textContent).toContain('网页副本 · 不会同步到 Codex 原聊天')
@@ -84,7 +90,7 @@ it('shows server replies in the original timeline and preserves them after PC re
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('我手机上的离线问题'); await submitQuestion()
   expect(requests).toHaveLength(1)
   expect(container.textContent).toContain('服务器回复')
@@ -117,7 +123,7 @@ it('uses the persisted executor when the online indicator changes and keeps API 
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   expect(container.textContent).toContain('电脑在线')
   expect(container.textContent).toContain('服务器回复')
   expect(container.textContent).toContain('这是本会话保留的 API 回答')
@@ -165,7 +171,7 @@ const submitQuestion = async () => {
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
 }
 
-it('defaults a saved web copy to its original Codex chat and preserves explicit web continuation', async () => {
+it('opens each history source directly and preserves explicit continuation between web and Codex', async () => {
   const pcRequests: Record<string, string>[] = [], webRequests: Record<string, string>[] = [], jobs: Record<string, string>[] = []
   let webReads = 0
   const original = { ...local, title: '算法训练', messages: [{ ...local.messages[0], content: '原聊天已有回答' }] }
@@ -183,7 +189,7 @@ it('defaults a saved web copy to its original Codex chat and preserves explicit 
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar nav[aria-label="历史对话"] button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
   expect(container.textContent).toContain('原聊天已有回答')
   expect(container.textContent).not.toContain('网页旧失败记录')
   expect(webReads).toBe(0); expect(container.querySelector('.ai-quota')).toBeNull()
@@ -191,7 +197,7 @@ it('defaults a saved web copy to its original Codex chat and preserves explicit 
   expect(pcRequests).toHaveLength(1)
   expect(pcRequests[0]).toMatchObject({ thread_id: local.id, content: '连接测试' })
   expect(webRequests).toHaveLength(0)
-  await click('查看网页副本')
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
   expect(container.textContent).toContain('网页旧失败记录')
   expect(container.textContent).not.toContain('原聊天已有回答')
   expect(container.querySelector('.ai-quota')).not.toBeNull()
@@ -218,12 +224,12 @@ it('waits for a confirmed original directory and keeps polling it after refresh 
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  expect(container.querySelector('.ai-sidebar nav[aria-label="历史对话"] button')).toBeNull()
+  expect(container.querySelector('.ai-sidebar button[data-history-source="web"]')).toBeNull()
   expect(container.textContent).toContain('本地会话目录同步中')
   expect(originalReads).toBe(0)
   verified = true
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar nav[aria-label="历史对话"] button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
   verified = false
   expect(originalReads).toBeGreaterThan(0); expect(container.textContent).toContain('原聊天第一条回答')
   await changeQuestion('继续原聊天'); await submitQuestion()
@@ -249,7 +255,7 @@ it('retains an accepted queued message when the subsequent status refresh fails'
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('已排队的原聊天消息'); await submitQuestion()
   expect(requests).toHaveLength(1)
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('')
@@ -284,7 +290,7 @@ it.each(['success', 'failure'])('keeps an accepted task when an older bridge pol
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
   expect(bridgeReads).toBe(2)
   await changeQuestion('已经确认接收的新任务'); await submitQuestion()
@@ -340,7 +346,7 @@ it('allows reading unpaired original history but blocks sending without falling 
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   expect(container.textContent).toContain('项目问题'); await changeQuestion('不能发送的消息')
   expect(container.querySelector<HTMLButtonElement>('.ai-send')!.disabled).toBe(true)
   expect(container.textContent).toContain('请先连接电脑'); await submitQuestion(); expect(posts).toBe(0)
@@ -356,14 +362,14 @@ it('blocks original-chat attachments and preserves drafts in the explicitly chos
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   const menu = container.querySelector<HTMLDetailsElement>('.ai-attach-menu')!
   const readsBeforeMenu = vi.mocked(fetch).mock.calls.length
   await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
   expect(menu.open).toBe(true)
-  expect(menu.textContent).toContain('电脑接续暂时只支持文字')
-  expect(menu.textContent).toContain('网页副本由网站模型回答，不会同步到 Codex 原聊天。')
-  expect(Array.from(menu.querySelectorAll('button')).some(button => button.textContent === '照片或文件')).toBe(false)
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain('电脑接续暂时只支持文字')
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain('网页副本由网站模型回答，不会同步到 Codex 原聊天。')
+  expect(Array.from(document.querySelectorAll('.ai-attach-options button')).some(button => button.textContent === '照片或文件')).toBe(false)
   expect(vi.mocked(fetch).mock.calls).toHaveLength(readsBeforeMenu)
   const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
   const attach = async () => {
@@ -394,9 +400,9 @@ it('changes the request ID when the same text is sent to a different original ch
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('相同的提问'); await submitQuestion()
-  await act(async () => container.querySelectorAll<HTMLButtonElement>('.ai-import-rail nav button')[1]!.click())
+  await act(async () => container.querySelectorAll<HTMLButtonElement>('button[data-history-source="codex"]')[1]!.click())
   await submitQuestion()
   expect(attempts).toHaveLength(2); expect(attempts[0]?.thread_id).toBe(local.id)
   expect(attempts[1]?.thread_id).toBe(other.id); expect(attempts[1]?.id).not.toBe(attempts[0]?.id)
@@ -420,7 +426,7 @@ it('keeps synchronized messages in the chat and folds completed receipts into th
   }))
   await openView()
   expect(container.querySelector('.ai-bridge-history')).toBeNull()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
   expect(pane.querySelectorAll('.ai-message')).toHaveLength(2)
   expect(pane.querySelector('.ai-message-user > p')?.textContent).toBe(question)
@@ -463,7 +469,7 @@ it('groups pending tasks and scopes review and completed receipts to the selecte
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
   const tasks = Array.from(pane.querySelectorAll('.ai-bridge-job'))
   expect(tasks).toHaveLength(0)
@@ -536,7 +542,7 @@ it('keeps sixteen historical desktop receipts out of the chat while all failed q
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
   expect(pane.querySelector('.ai-bridge-job')).toBeNull()
   expect(pane.querySelector('.ai-bridge-pending')).toBeNull()
@@ -578,7 +584,7 @@ it('moves a failed pending question into review without clearing a file draft or
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('还未发送的草稿')
   const picker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
   Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['draft bytes'], '新草稿.pdf', { type: 'application/pdf' })] })
@@ -622,15 +628,16 @@ it('keeps successful bridge file capability when directory polling fails and pre
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('轮询后保留的原问题'); await submitQuestion()
   expect(requests).toHaveLength(1)
-  expect(container.querySelector('.ai-attach-options')?.textContent).toContain('电脑同步需要更新')
+  await act(async () => container.querySelector<HTMLElement>('.ai-attach-menu summary')!.click())
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain('电脑同步需要更新')
   failDirectory = true; filesEnabled = true
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('轮询后保留的原问题')
-  expect(container.querySelector('.ai-attach-options')?.textContent).toContain('照片或文件')
-  expect(container.querySelector('.ai-attach-options')?.textContent).not.toContain('切换到网页副本')
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain('照片或文件')
+  expect(document.querySelector('.ai-attach-options')?.textContent).not.toContain('切换到网页副本')
   expect(requests).toHaveLength(1)
   await submitQuestion()
   expect(requests).toHaveLength(2)
@@ -649,11 +656,11 @@ it('keeps a successful updated directory when bridge polling fails without clear
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('目录刷新仍保留的草稿')
   failBridge = true
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-  expect(container.querySelector('.ai-import-rail nav')?.textContent).toContain(updated.title)
+  expect(container.querySelector('.ai-sidebar nav[aria-label="历史对话"]')?.textContent).toContain(updated.title)
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('目录刷新仍保留的草稿')
   expect(container.querySelector('.ai-import-banner')?.textContent).toContain('暂时无法读取电脑连接')
   expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
@@ -671,7 +678,7 @@ it('preserves the draft and original request receipt when entering and leaving r
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   await changeQuestion('正在编辑、尚未拿到回执的问题'); await submitQuestion()
   await click('专注阅读')
   expect(container.querySelector('.ai-page')?.getAttribute('data-reading')).toBe('true')
@@ -700,7 +707,7 @@ it('loads older messages once near the top and preserves the message position wh
     throw new Error('unexpected request: ' + url)
   }))
   await openView()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
   Object.defineProperties(pane, {
     clientHeight: { configurable: true, value: 300 },

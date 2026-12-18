@@ -44,7 +44,7 @@ function commonReply(url: string, histories: AIImportedThread[] = [thread], jobs
 }
 const openOriginal = async (index = 0) => {
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  await act(async () => container.querySelectorAll<HTMLButtonElement>('.ai-import-rail nav button')[index]!.click())
+  await act(async () => container.querySelectorAll<HTMLButtonElement>('button[data-history-source="codex"]')[index]!.click())
 }
 const clickPreview = async () => { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-thumbnail')!.click()) }
 const closePreview = async () => { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-image-dialog [aria-label="关闭图片"]')!.click()) }
@@ -233,12 +233,12 @@ it('discards thumbnail responses after switching threads and revokes loaded thum
   }))
   await openOriginal()
   expect(createURL).not.toHaveBeenCalled()
-  await act(async () => container.querySelectorAll<HTMLButtonElement>('.ai-import-rail nav button')[1]!.click())
+  await act(async () => container.querySelectorAll<HTMLButtonElement>('button[data-history-source="codex"]')[1]!.click())
   expect(pendingSignal.aborted).toBe(true)
   await act(async () => resolvePreview(raster()))
   expect(createURL).not.toHaveBeenCalled()
   defer = false
-  await act(async () => container.querySelectorAll<HTMLButtonElement>('.ai-import-rail nav button')[0]!.click())
+  await act(async () => container.querySelectorAll<HTMLButtonElement>('button[data-history-source="codex"]')[0]!.click())
   const loaded = container.querySelector<HTMLImageElement>('.ai-bridge-thumbnail img')!.src
   await act(async () => saveSession('admin', login('new-preview-owner-fixture')))
   expect(revokeURL).toHaveBeenCalledWith(loaded)

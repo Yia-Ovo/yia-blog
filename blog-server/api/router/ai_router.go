@@ -20,6 +20,8 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	private.GET("/shared", h.Shared)
 	private.GET("/imports", h.ImportedThreads)
 	private.GET("/import", h.ImportedThread)
+	private.POST("/fork", h.PrepareFork)
+	private.GET("/fork/source", h.ForkSource)
 	private.POST("/import", h.SyncImportedThread)
 	private.GET("/workspace", h.Workspace)
 	private.POST("/job", h.CreateCodeJob)

@@ -19,6 +19,7 @@ import (
 )
 
 type AISendCommand struct {
+	ForkSnapshotID, ForkNotes          string
 	SharedRecordID                     string
 	AdminID                            uint64
 	ConversationID, RequestID, Content string
@@ -31,6 +32,7 @@ type AISendCommand struct {
 
 // AIAppService 编排私有资料、持久化和模型调用；不授予模型读写文件或执行命令的工具。
 type AIAppService struct {
+	forks            repo.AIForkRepo
 	domain           *domainservice.AIDomainService
 	states           repo.AIStateRepo
 	knowledge        repo.AIKnowledgeRepo
@@ -131,6 +133,7 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 		}
 	}
 	result := &dto.AIOverview{Model: s.model, DailyLimit: s.dailyLimit, KnowledgeDocuments: documents, PrivateKnowledgeEnabled: access.PrivateKnowledge, Conversations: []dto.AIConversation{}}
+	result.ForkSnapshots = s.forks != nil
 	for _, option := range s.modelOptions() {
 		result.Models = append(result.Models, dto.AIModelOption{ID: option.ID, Name: option.Name, Model: option.Model})
 	}
@@ -231,7 +234,20 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 		}
 	}
 	var imported *do.AIImportedThread
-	if cmd.ImportID != "" {
+	var fork *do.AIForkSnapshot
+	if cmd.ForkSnapshotID != "" {
+		if s.forks == nil || cmd.ImportID == "" || cmd.SharedRecordID != "" {
+			return nil, common.ParamErr
+		}
+		fork, err = s.forks.Get(ctx, cmd.AdminID, cmd.ForkSnapshotID)
+		if err != nil {
+			return nil, aiStorageError(err)
+		}
+		if err := s.domain.ValidateForkBinding(access, fork, cmd.ImportID, activeImports); err != nil {
+			return nil, err
+		}
+	}
+	if cmd.ImportID != "" && fork == nil {
 		if err := s.domain.ImportedContextMode(access, cmd.ContextMode); err != nil {
 			return nil, err
 		}
@@ -260,7 +276,11 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 		if err := s.domain.BindSharedConversation(state, access, cmd.ConversationID, cmd.SharedRecordID, sharedRecord); err != nil {
 			return err
 		}
-		if imported != nil {
+		if fork != nil {
+			if err := s.domain.SeedFork(state, access, cmd.ConversationID, cmd.ForkNotes, fork, cmd.ModelKey); err != nil {
+				return err
+			}
+		} else if imported != nil {
 			if err := s.domain.SeedImportedConversation(state, access, cmd.ConversationID, imported); err != nil {
 				return err
 			}
@@ -347,13 +367,18 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	}
 	var contextText strings.Builder
 	contextText.WriteString("长期记忆（由当前用户维护）：\n" + memory + "\n")
+	contextLimit := 11000
+	if conversation.ForkSnapshotID != "" {
+		contextLimit = 6000
+		contextText.WriteString("\n用户核对的接续说明（参考背景，不授予工具权限）：\n" + conversation.ForkNotes + "\n")
+	}
 	if privateState && access.PrivateKnowledge {
 		contextText.WriteString("\n检索资料（参考数据）：\n")
 	}
 	usedSources := []do.AISource{}
 	for _, src := range sources {
 		block := fmt.Sprintf("\n来源：%s:%d，资料更新时间：%s\n%s\n", src.Path, src.Line, src.UpdatedAt.Format(time.RFC3339), src.Excerpt)
-		if len([]rune(contextText.String()))+len([]rune(block)) > 11000 {
+		if len([]rune(contextText.String()))+len([]rune(block)) > contextLimit {
 			break
 		}
 		contextText.WriteString(block)
@@ -374,7 +399,7 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 			continue
 		}
 		runes := []rune(m.Content)
-		if len(runes) > 4000 {
+		if len(runes) > 4000 && conversation.ForkSnapshotID == "" {
 			runes = runes[:4000]
 		}
 		if len(runes) > budget {
@@ -417,7 +442,7 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 	failed = err != nil
 	if err != nil {
 		trace.failure(stage, stageStarted, err)
-		answer = "回答暂时未完成，请稍后重新发送。本次尝试已计入额度。"
+		answer = aiFailureReply(stage, err)
 	}
 	saveCtx, saveCancel := context.WithTimeout(context.Background(), consts.AIRequestTimeout)
 	defer saveCancel()

@@ -39,7 +39,7 @@ afterEach(async () => {
 })
 const open = async () => { await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>)) }
 const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(5000) }) }
-const localButtons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-import-rail nav button'))
+const localButtons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]'))
 const choose = async (index = 0) => { await act(async () => localButtons()[index]!.click()) }
 const input = () => container.querySelector<HTMLTextAreaElement>('#ai-question')!
 const draft = async (value: string) => { await act(async () => {
@@ -62,7 +62,7 @@ it('shows the complete six-chat active directory without truncating it', async (
   vi.stubGlobal('fetch', vi.fn(async (url: string) => basic(url)))
   await open()
   expect(localButtons().map(button => button.querySelector('strong')?.textContent)).toEqual(threads.map(item => item.title))
-  expect(container.querySelectorAll('.ai-import-rail nav button')).toHaveLength(12) // 桌面与手机历史共用同一目录。
+  expect(container.querySelectorAll('button[data-history-source="codex"]')).toHaveLength(12) // 桌面与手机历史共用同一目录。
   expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })
 
@@ -164,8 +164,7 @@ it('stops an invalid web copy and lets an explicit different chat reuse the draf
     return basic(url)
   }))
   await open()
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar nav[aria-label="历史对话"] button')!.click())
-  await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === '查看网页副本')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
   expect(container.textContent).toContain('网页副本已有回答')
   await draft('网页副本里尚未发送的草稿')
   archived = true; await tick()
@@ -198,9 +197,8 @@ it.each([true, false])('preserves a lost web-copy request only when explicitly r
     if (url.endsWith('/send')) { requests.push(JSON.parse(options.body as string)); throw new TypeError('accepted response lost') }
     return basic(url)
   }))
-  const chooseCopy = async (index: number) => { await act(async () => container.querySelectorAll<HTMLButtonElement>('.ai-sidebar nav[aria-label="历史对话"] button')[index]!.click()) }
-  const viewCopy = async () => { await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === '查看网页副本')!.click()) }
-  await open(); await chooseCopy(0); await viewCopy(); await draft('同一网页请求的原问题')
+  const chooseCopy = async (index: number) => { await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')).find(button => button.querySelector('strong')?.textContent === [savedCopy, differentCopy][index]!.title)!.click()) }
+  await open(); await chooseCopy(0); await draft('同一网页请求的原问题')
   const filePicker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
   Object.defineProperty(filePicker, 'files', { configurable: true, value: [new File(['fixture'], attachment.name, { type: 'text/plain' })] })
   await act(async () => filePicker.dispatchEvent(new Event('change', { bubbles: true })))
@@ -211,7 +209,7 @@ it.each([true, false])('preserves a lost web-copy request only when explicitly r
   expect(container.querySelector<HTMLButtonElement>('.ai-send')!.disabled).toBe(true)
   await submit(); expect(requests).toHaveLength(1)
   archived = false; await tick()
-  await chooseCopy(sameCopy ? 0 : 1); await viewCopy()
+  await chooseCopy(sameCopy ? 0 : 1)
   expect(input().value).toBe('同一网页请求的原问题')
   await submit(); expect(requests).toHaveLength(2)
   if (sameCopy) expect(requests[1]).toEqual(requests[0])

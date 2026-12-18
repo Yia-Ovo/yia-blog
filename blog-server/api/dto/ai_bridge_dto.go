@@ -66,7 +66,16 @@ type AIBridgeReviewReq struct {
 
 // AIBridgeClientReq 的缺失字段兼容旧设备；只有本次请求明确支持时才可领取附件任务。
 type AIBridgeClientReq struct {
-	SupportsAttachments bool `json:"supports_attachments"`
+	SupportsAttachments bool              `json:"supports_attachments"`
+	ConcurrentJobs      bool              `json:"concurrent_jobs"`
+	ActiveJobs          []AIBridgeHeldJob `json:"active_jobs" binding:"max=2,dive"`
+	SkipThreadIDs       []string          `json:"skip_thread_ids" binding:"max=20,dive,min=16,max=64"`
+}
+
+// AIBridgeHeldJob 只能跳过当前设备已持有且租约仍有效的任务。
+type AIBridgeHeldJob struct {
+	ID    string `json:"id" binding:"required,min=16,max=64"`
+	Lease string `json:"lease" binding:"required,max=64"`
 }
 
 // AIBridgeAttachmentReq 必须使用当前设备令牌及任务租约，文件不能通过公开 URL 读取。
@@ -100,6 +109,7 @@ type AIBridgeClaim struct {
 type AIBridgeCapabilities struct {
 	ArchiveCatalog bool `json:"archive_catalog"`
 	OfflineHistory bool `json:"offline_history"`
+	ConcurrentJobs bool `json:"concurrent_jobs"`
 }
 
 type AIBridgeCatalogReq struct {

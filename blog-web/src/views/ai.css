@@ -1,4 +1,13 @@
 /* 固定窗口与加载外壳见共用 style.css，此处只维护 AI 内容和内部列表。 */
+.ai-fork-plan { width: 100%; min-width: 0; }
+.ai-fork-plan details { font-size: 12px; }
+.ai-fork-plan summary { cursor: pointer; padding: 8px 0; }
+.ai-fork-plan label { display: block; color: var(--muted); font-size: 11px; margin: 6px 0; }
+.ai-fork-plan textarea { width: 100%; min-height: 72px; padding: 8px; resize: vertical; font-size: 16px; }
+.ai-fork-source { max-height: calc(var(--ai-viewport-height, 100dvh) - 32px); overflow-y: auto; }
+.ai-fork-source > button:first-child { position: sticky; top: 0; float: right; width: 44px; height: 44px; background: var(--surface); }
+.ai-fork-source article { border-top: 1px solid var(--border); padding-top: 12px; }
+.ai-fork-source article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 18px; padding: 0; flex-shrink: 0; }
 .ai-heading-title { min-width: 0; }
 .ai-heading-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -32,7 +41,11 @@
 .ai-sidebar > .ai-conversation-list:has(.ai-rail-empty) { flex: 0 0 auto; }
 .ai-conversation-list > button { display: flex; align-items: flex-start; gap: 10px; flex-shrink: 0; text-align: left; padding: 13px 11px; border: 1px solid transparent; border-radius: 9px; color: var(--muted-strong); background: transparent; min-width: 0; }
 .ai-conversation-list > button > svg { color: var(--muted); margin-top: 1px; }
-.ai-conversation-list > button > span { min-width: 0; }
+.ai-conversation-list > button > span { min-width: 0; flex: 1; }
+.ai-history-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.ai-history-source { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; font-size: 9px; line-height: 1.5; color: var(--muted-strong); }
+.ai-history-model { min-width: 0; max-width: 100%; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-history-meta small { margin-top: 0; }
 .ai-conversation-list > button:hover { background: var(--surface); }
 .ai-conversation-list > button[aria-current="true"] { border-color: var(--border); background: color-mix(in srgb, var(--surface-soft) 45%, var(--surface)); color: var(--text); }
 .ai-conversation-list > button[aria-current="true"] > svg { color: var(--accent-strong); }
@@ -144,6 +157,8 @@
 .ai-attach-options button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; background: transparent; color: var(--text); border: 0; border-radius: 7px; text-align: left; font-size: 12px; }
 .ai-attach-options button:hover { background: var(--surface-soft); }
 .ai-attach-options small { display: block; padding: 8px 12px; color: var(--muted); font-size: 10px; }
+.ai-attach-options.ai-attach-options-floating { position: fixed; bottom: auto; z-index: 100; overflow-y: auto; overscroll-behavior: contain; margin: 0; }
+.ai-attach-options-floating[data-above="true"] { transform: translateY(-100%); }
 .ai-attachment-drafts { display: flex; gap: 8px; overflow-x: auto; padding: 10px 10px 4px; }
 .ai-attachment-draft { display: flex; flex-shrink: 0; align-items: center; gap: 9px; min-width: 0; max-width: 90%; border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: var(--surface-soft); }
 .ai-attachment-preview img { display: block; width: 42px; height: 42px; border-radius: 6px; object-fit: cover; }
@@ -198,8 +213,7 @@
 .ai-history-dialog { position: fixed; inset: var(--ai-viewport-top, 0px) auto auto 0; width: min(300px, calc(100% - 40px)); max-width: none; height: var(--ai-viewport-height, 100dvh); max-height: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; border-radius: 0 16px 16px 0; padding: 16px 18px 24px; }
 .ai-history-dialog[open] { display: flex; flex-direction: column; }
 .ai-history-dialog > .ai-dialog-close { position: sticky; top: 0; align-self: flex-end; flex-shrink: 0; z-index: 1; width: 44px; height: 44px; margin: 0 -2px 13px 0; background: var(--surface); }
-.ai-history-dialog .ai-conversation-list, .ai-history-dialog .ai-import-rail .ai-conversation-list { min-height: 44px; }
-.ai-history-dialog .ai-import-rail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ai-history-dialog .ai-conversation-list { min-height: 44px; }
 .ai-history-dialog .form-error { overflow-wrap: anywhere; }
 @media (max-width: 1100px) {
   .ai-layout { grid-template-columns: 200px minmax(0, 1fr); }
@@ -250,9 +264,6 @@
   .ai-input-box { border-radius: 12px; padding: 3px 4px; }
   .ai-composer textarea { min-height: 38px; max-height: 112px; padding: 5px 8px; font-size: 16px; line-height: 1.65; }
   .ai-input-actions { gap: 8px; padding: 0 4px 0 5px; flex-wrap: wrap; }
-  /* 手机输入区可滚动时，附件菜单同步在内部展开，保留选择入口。 */
-  .ai-attach-menu[open] { order: 3; flex-basis: 100%; width: 100%; }
-  .ai-attach-options { position: static; width: 100%; max-height: 160px; overflow-y: auto; margin-top: 6px; box-shadow: none; }
   .ai-input-actions .ai-attach-menu > summary { width: 44px; height: 44px; }
   .ai-send { width: 44px; height: 44px; }
   .ai-composer-shortcut { display: none; }
@@ -307,22 +318,24 @@
   .ai-prompts button { transition: none; }
 }
 
-.ai-import-rail { display: flex; flex-direction: column; flex: 2; min-height: 0; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 4px; }
-.ai-import-rail > .ai-tool-button, .ai-import-rail > .small-help, .ai-import-rail > .form-error { flex-shrink: 0; }
-.ai-import-rail .small-help { font-size: 10px; line-height: 1.7; }
-.ai-import-rail .ai-conversation-list { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
 @container ai-layout (max-height: 640px) {
   .ai-sidebar { padding: 18px 12px 12px; }
   .ai-sidebar .ai-project-card { padding-bottom: 12px; }
   .ai-sidebar .ai-rail-label { margin: 16px 8px 8px; }
-  .ai-sidebar .ai-import-rail { margin-top: 10px; padding-top: 0; }
   .ai-sidebar .ai-rail-footer { margin-top: 10px; padding: 10px 8px 0; }
   .ai-sidebar .ai-rail-footer small { font-size: 9px; line-height: 1.4; margin-top: 5px; }
   .ai-sidebar .ai-conversation-list > button { padding: 10px 8px; }
 }
 @container ai-layout (max-height: 440px) {
+  .ai-jump-latest { left: auto; right: 14px; transform: none; }
+  /* 短窗口保留消息区的操作空间，输入和说明在自身区域内滚动。 */
+  .ai-composer { flex-shrink: 1; min-height: 0; max-height: 55%; overflow-y: auto; padding: 6px 18px 8px; }
+  .ai-composer textarea { min-height: 38px; max-height: 96px; padding: 5px 8px; }
+  .ai-composer-shortcut { display: none; }
+  .ai-composer-hint { margin-top: 4px; }
+  .ai-chat-toolbar { min-height: 44px; padding: 6px 18px; }
   .ai-sidebar { padding: 12px; }
-  .ai-sidebar .ai-project-card, .ai-sidebar .ai-import-rail > .small-help, .ai-sidebar .ai-rail-footer small { display: none; }
+  .ai-sidebar .ai-project-card, .ai-sidebar .ai-rail-footer small { display: none; }
   .ai-sidebar .ai-rail-label { margin-block: 10px 6px; }
   .ai-sidebar .ai-rail-footer { margin-top: 8px; padding-top: 8px; }
 }
@@ -336,11 +349,10 @@
 @container ai-viewport (max-height: 640px) {
   .ai-history-dialog { padding: 16px 14px 12px; }
   .ai-history-dialog > .ai-dialog-close { margin-right: 2px; margin-bottom: 4px; }
-  .ai-history-dialog .ai-project-card, .ai-history-dialog .ai-import-rail > .small-help, .ai-history-dialog .ai-rail-footer small { display: none; }
+  .ai-history-dialog .ai-project-card, .ai-history-dialog .ai-rail-footer small { display: none; }
   .ai-history-dialog .ai-rail-label { margin-block: 10px 6px; }
   /* 短屏保留列表可操作高度，超出空间的说明与操作由弹窗内部滚动承接。 */
-  .ai-history-dialog .ai-conversation-list, .ai-history-dialog .ai-import-rail .ai-conversation-list { flex: 0 0 auto; height: auto; max-height: min(160px, calc(var(--ai-viewport-height, 100dvh) / 4)); }
-  .ai-history-dialog .ai-import-rail { flex: 0 0 auto; overflow: visible; margin-top: 10px; padding-top: 0; }
+  .ai-history-dialog .ai-conversation-list { flex: 1; min-height: 44px; max-height: none; }
   .ai-history-dialog .ai-rail-footer { margin-top: 8px; padding-top: 8px; }
 }
 .ai-import-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }

@@ -77,7 +77,7 @@ func (h *AIHandler) BridgeHeartbeat(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true, ArchiveCatalog: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
+	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true, ArchiveCatalog: true, ConcurrentJobs: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
 }
 
 func (h *AIHandler) BridgeOfflineHistory(c *gin.Context) {
@@ -99,7 +99,11 @@ func (h *AIHandler) ClaimBridge(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	v, e := h.app.ClaimBridge(ctx, bridgeToken(c), request.SupportsAttachments)
+	cmd := service.AIBridgeClaimCommand{SupportsAttachments: request.SupportsAttachments, ConcurrentJobs: request.ConcurrentJobs, SkipThreadIDs: request.SkipThreadIDs}
+	for _, item := range request.ActiveJobs {
+		cmd.ActiveJobs = append(cmd.ActiveJobs, do.AIBridgeHeldJob{ID: item.ID, Lease: item.Lease})
+	}
+	v, e := h.app.ClaimBridgeScheduled(ctx, bridgeToken(c), cmd)
 	aiWrite(c, v, e)
 }
 func (h *AIHandler) ReportBridge(c *gin.Context) {

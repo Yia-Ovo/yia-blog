@@ -1,7 +1,7 @@
 import type { AIAttachment } from '../api/ai'
 
 export const AI_TEXT_EXTENSIONS = '.txt,.md,.log,.go,.js,.jsx,.ts,.tsx,.json,.css,.html,.sql,.py,.java,.c,.cpp,.h,.rs,.sh,.yaml,.yml,.toml,.csv,.xml'
-export const AI_FILE_ACCEPT = `image/jpeg,image/png,image/webp,image/heic,image/heif,${AI_TEXT_EXTENSIONS}`
+export const AI_FILE_ACCEPT = `image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.pdf,${AI_TEXT_EXTENSIONS}`
 const imageLimit = 512 * 1024
 
 function readFile(file: Blob, method: 'readAsDataURL' | 'readAsArrayBuffer'): Promise<string | ArrayBuffer> {
@@ -19,6 +19,12 @@ export function attachmentImage(a: AIAttachment): string | undefined {
 
 export async function prepareAttachment(file: File): Promise<AIAttachment> {
   if (!file.name || [...file.name].length > 120 || /[/\\\u0000-\u001f\u007f]/.test(file.name)) throw new Error('附件文件名无效。')
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('PDF 文件最多 5 MB，请压缩后重试。')
+    const data = await readFile(file, 'readAsArrayBuffer') as ArrayBuffer
+    const { readPDFAttachment } = await import('./aiPdfAttachments')
+    return readPDFAttachment(data, file.name)
+  }
   if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
     if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('原图最多 10 MB，请先缩小图片。')
     const source = await readFile(file, 'readAsDataURL') as string

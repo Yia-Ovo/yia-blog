@@ -242,6 +242,14 @@ func (s *AIDomainService) StartBridgeAPI(st *do.AIBridgeState, a do.AIAccess, id
 	for i := range st.Jobs {
 		j := &st.Jobs[i]
 		if j.ID == id && j.Executor == consts.AIBridgeExecutorAPI && j.Status == consts.AIBridgeQueued {
+			for k, previous := range st.Jobs {
+				if previous.ID == id || previous.ThreadID != j.ThreadID {
+					continue
+				}
+				if previous.Status == consts.AIBridgeRunning || previous.Status == consts.AIBridgeClaimed || (previous.Status == consts.AIBridgeQueued && k < i) || (previous.Status == consts.AIBridgeUncertain && previous.ReviewedAt == nil) {
+					return common.Errno{Code: 429, Msg: "这段聊天的前一条任务尚未完成或待核对，请稍后继续。"}
+				}
+			}
 			j.Status = consts.AIBridgeRunning
 			j.LeaseUntil = now.Add(consts.AILeaseDuration)
 			j.Message = "电脑离线，由服务器回答。"

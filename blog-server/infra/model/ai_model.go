@@ -16,6 +16,8 @@ type AIStateModel struct {
 }
 
 type AIConversationModel struct {
+	ForkSnapshotID string           `json:"fork_snapshot_id,omitempty"`
+	ForkNotes      string           `json:"fork_notes,omitempty"`
 	SharedRecordID string           `json:"shared_record_id,omitempty"`
 	ModelKey       string           `json:"model_key,omitempty"`
 	OriginImportID string           `json:"origin_import_id,omitempty"`

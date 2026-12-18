@@ -164,14 +164,18 @@ func NewContainer(
 	c.NewsApp = appSrv.NewNewsAppService(domainSrv.NewNewsDomainService(), infraRepo.NewNewsHTTPRepo(), infraRepo.NewNewsFileRepo(conf.Storage.NewsDir))
 	ai := conf.AI.Effective()
 	providers := newAIProviders(ai)
+	aiDomain := domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit)
 	c.AIApp = appSrv.NewAIAppService(
-		domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit),
+		aiDomain,
 		infraRepo.NewAIStateFileRepo(ai.DataDir), infraRepo.NewAIKnowledgeFileRepo(ai.KnowledgeDir),
 		providers.defaultProvider,
 		ai.Enabled && providers.defaultProvider != nil && ai.DataDir != "" && ai.KnowledgeDir != "", providers.defaultModel, ai.DailyLimit,
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureDefaultModelName(providers.defaultName)
+	if ai.ImportsDir != "" {
+		c.AIApp.ConfigureForks(infraRepo.NewAIForkFileRepo(filepath.Join(ai.ImportsDir, ".forks")))
+	}
 	c.AIApp.ConfigureWorkspace(infraRepo.NewAIWorkspaceFileRepo(ai.WorkspaceDir), ai.WorkerEnabled, ai.WorkerKey)
 	c.AIApp.ConfigureShared(infraRepo.NewAISharedFileRepo(ai.SharedDir))
 	if providers.geminiProvider != nil {
@@ -180,7 +184,8 @@ func NewContainer(
 	if providers.ccProvider != nil {
 		c.AIApp.ConfigureCC(providers.ccProvider, providers.ccModel)
 	}
-	c.AIApp.ConfigureBridge(infraRepo.NewAIBridgeFileRepo(ai.BridgeDir))
+	bridgeRepo := infraRepo.NewAIBridgeFileRepo(ai.BridgeDir)
+	c.AIApp.ConfigureBridge(bridgeRepo)
 	if ai.BridgeDir != "" {
 		c.AIApp.ConfigureBridgeAttachments(infraRepo.NewAIBridgeAttachmentFileRepo(filepath.Join(ai.BridgeDir, "attachments")))
 	}

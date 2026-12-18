@@ -28,6 +28,8 @@ type AIState struct {
 }
 
 type AIConversation struct {
+	ForkSnapshotID string
+	ForkNotes      string // 用户核对的接续说明，不作为系统权限或自动执行指令。
 	SharedRecordID string // 已保存共享会话的绑定，升级时不得丢失。
 	ModelKey       string // 后续新请求默认使用的模型键；空值兼容旧记录的默认模型。
 	OriginImportID string

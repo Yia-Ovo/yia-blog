@@ -65,7 +65,7 @@ const chooseFiles = async (files: File[]) => {
 }
 const openOriginal = async () => {
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
 }
 const normalFetch = (url: string, files_enabled: boolean | undefined = true, jobs: unknown[] = []) => {
   if (url.endsWith('/bridge')) return reply(bridge(files_enabled, jobs))
@@ -405,8 +405,8 @@ it.each([{ role: 1 as const, capability: true, message: '只有超管可以发�
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/bridge') ? reply({ ...bridge(), files_enabled: capability }) : normalFetch(url)))
   await openOriginal()
   await act(async () => container.querySelector<HTMLElement>('[aria-label="添加附件"]')!.click())
-  expect(container.querySelector('.ai-attach-options')?.textContent).toContain(message)
-  expect(Array.from(container.querySelectorAll('.ai-attach-options button')).some(value => value.textContent === '照片或文件')).toBe(false)
+  expect(document.querySelector('.ai-attach-options')?.textContent).toContain(message)
+  expect(Array.from(document.querySelectorAll('.ai-attach-options button')).some(value => value.textContent === '照片或文件')).toBe(false)
   await chooseFiles([new File(['private'], 'private.pdf')])
   expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toBe(message)
   expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(0)
@@ -458,7 +458,12 @@ it('preserves file drafts in reading mode and requires sending or removing them 
   expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toBe('发送或移除附件后再切换聊天模式。')
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('图片问题')
   expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(1)
-  expect(container.querySelector('.ai-input-actions')?.textContent).toContain('Codex 原聊天')
+  expect(container.querySelector('[aria-label="选择模型"]')?.getAttribute('data-model-key')).toBe('codex')
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
+  await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="default"]')!.click())
+  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toBe('发送或移除附件后再切换聊天模式。')
+  expect(container.querySelector('[aria-label="选择模型"]')?.getAttribute('data-model-key')).toBe('codex')
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(1)
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="移除附件 photo.png"]')!.click())
   expect(revokeURL).toHaveBeenCalledWith('blob:local-image-preview')
   await click('新建网页副本')

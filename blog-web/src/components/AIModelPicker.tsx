@@ -6,7 +6,7 @@ import UiIcon from './UiIcon'
 import './ai-model-picker.css'
 
 interface Props {
-  value: AIModelKey
+  value: AIModelKey | 'codex'
   options: AIModelOption[]
   label: string
   title: string

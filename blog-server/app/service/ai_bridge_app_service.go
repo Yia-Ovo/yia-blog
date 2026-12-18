@@ -384,6 +384,20 @@ func (s *AIAppService) BridgeOfflineHistory(ctx context.Context, token, threadID
 }
 
 func (s *AIAppService) ClaimBridge(ctx context.Context, token string, supportsAttachments ...bool) (*dto.AIBridgeClaim, error) {
+	return s.ClaimBridgeScheduled(ctx, token, AIBridgeClaimCommand{SupportsAttachments: len(supportsAttachments) > 0 && supportsAttachments[0]})
+}
+
+// AIBridgeClaimCommand 不依赖HTTP DTO，旧设备沿用原合同。
+type AIBridgeClaimCommand struct {
+	SupportsAttachments, ConcurrentJobs bool
+	ActiveJobs                          []do.AIBridgeHeldJob
+	SkipThreadIDs                       []string
+}
+
+func (s *AIAppService) ClaimBridgeScheduled(ctx context.Context, token string, cmd AIBridgeClaimCommand) (*dto.AIBridgeClaim, error) {
+	if !cmd.ConcurrentJobs && (len(cmd.ActiveJobs) > 0 || len(cmd.SkipThreadIDs) > 0) {
+		return nil, common.ParamErr
+	}
 	lease, err := bridgeRandom()
 	if err != nil {
 		return nil, common.ServerErr
@@ -393,7 +407,13 @@ func (s *AIAppService) ClaimBridge(ctx context.Context, token string, supportsAt
 		if err := s.reconcileBridgeAPIResults(ctx, a, st); err != nil {
 			return err
 		}
-		j, e := s.domain.ClaimBridgeJob(st, a, lease, time.Now(), supportsAttachments...)
+		var j *do.AIBridgeJob
+		var e error
+		if cmd.ConcurrentJobs {
+			j, e = s.domain.ClaimBridgeConcurrent(st, a, lease, time.Now(), cmd.SupportsAttachments, cmd.ActiveJobs, cmd.SkipThreadIDs)
+		} else {
+			j, e = s.domain.ClaimBridgeJob(st, a, lease, time.Now(), cmd.SupportsAttachments)
+		}
 		if j != nil {
 			result = &dto.AIBridgeClaim{Job: convert.AIBridgeJobToDTO(*j), Lease: j.Lease}
 		}

@@ -4,6 +4,8 @@ import "time"
 
 // AISendReq 仅接受服务端公布的模型键，不接受任意型号、URL、密钥、账号或磁盘路径。
 type AISendReq struct {
+	ForkSnapshotID string         `json:"fork_snapshot_id" binding:"omitempty,min=16,max=64"`
+	ForkNotes      string         `json:"fork_notes" binding:"max=2000"`
 	SharedRecordID string         `json:"shared_record_id" binding:"omitempty,max=64"`
 	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini cc"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
@@ -48,6 +50,8 @@ type AIMessage struct {
 	BridgeAttachments []AIBridgeAttachment `json:"bridge_attachments,omitempty"`
 }
 type AIConversation struct {
+	ForkSnapshotID string      `json:"fork_snapshot_id,omitempty"`
+	ForkNotes      string      `json:"fork_notes,omitempty"`
 	SharedRecordID string      `json:"shared_record_id,omitempty"`
 	ModelKey       string      `json:"model_key,omitempty"`
 	OriginImportID string      `json:"origin_import_id,omitempty"`
@@ -94,6 +98,7 @@ type AISyncImportMessage struct {
 	ClientRequestID string `json:"client_request_id" binding:"omitempty,min=16,max=64"`
 }
 type AIOverview struct {
+	ForkSnapshots           bool             `json:"fork_snapshots"`
 	Models                  []AIModelOption  `json:"models"`
 	Model                   string           `json:"model"`
 	Memory                  string           `json:"memory"`

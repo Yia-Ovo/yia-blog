@@ -22,7 +22,7 @@ function basic(url: string) {
 }
 async function openOriginal() {
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar .ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
 }
 async function openPanel() { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-open')!.click()) }
 async function markReviewed() { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-review:not(.ai-bridge-reviewed) .ai-bridge-review-actions button:last-child')!.click()) }
@@ -118,7 +118,7 @@ it('does not apply an old account review receipt to the replacement account', as
   await openOriginal(); await openPanel(); await markReviewed()
   await act(async () => saveSession('admin', { token: 'replacement-owner', expire: '', data: { id: 2, role: 0, status: 1, avatar: '' } }))
   await act(async () => resolveReview(reply(reviewed)))
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar .ai-import-rail nav button')!.click())
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
   expect(container.querySelector('.ai-bridge-review-count')?.textContent).toContain('1')
   expect(container.querySelector('.ai-bridge-reviewed')).toBeNull()
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/bridge/review'))).toHaveLength(1)

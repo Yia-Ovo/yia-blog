@@ -595,6 +595,9 @@ class Bridge:
         self.archive_catalog_supported = False
         self.offline_history_supported = False
         self.offline_history_ready = True
+        self.concurrent_jobs = False
+        self.active_jobs = {}
+        self.deferred_threads = {}
 
     def save(self):
         atomic_json(self.state_path, self.state)
@@ -845,6 +848,17 @@ class Bridge:
     def watch_turn(self, claim, turn_id, deadline, monotonic_deadline=None):
         # 持久化使用绝对时间，本轮等待用单调时钟，读回后仍使用同一截止时间。
         expires = monotonic_deadline if monotonic_deadline is not None else time.monotonic() + deadline - time.time()
+        if getattr(self, 'concurrent_jobs', False):
+            active = getattr(self, 'active_jobs', {})
+            identity = claim['job']['id']
+            if identity in active and (active[identity]['turn'] != turn_id or active[identity]['claim']['lease'] != claim['lease']):
+                raise BridgeError('Active task identity changed')
+            if identity not in active and len(active) >= 2:
+                raise BridgeError('Local task capacity reached')
+            active[identity] = {'claim': claim, 'turn': turn_id, 'expires': expires, 'next_poll': 0}
+            self.active_jobs = active
+            self.report(claim, 'running', turn_id, deadline=min(expires, time.monotonic() + 8))
+            return
         try:
             self.observe_turn(claim, turn_id, expires)
             return
@@ -1063,8 +1077,97 @@ class Bridge:
             ending = time.monotonic() + self.state['jobs'][identity]['deadline'] - time.time() + RUN_ENDING_SECONDS
             self.report(claim, 'uncertain', turn['id'], '无法读取本地任务状态，请在电脑核对；不会重复执行。', deadline=ending)
 
+    def observe_active_jobs(self):
+        """按thread/turn分发通知，每个任务只观察一步，不等待整个回答结束。"""
+        active = getattr(self, 'active_jobs', {})
+        for _ in range(256):
+            try:
+                event = self.rpc.events.get_nowait()
+            except queue.Empty:
+                break
+            params = event.get('params', {})
+            for item in active.values():
+                if params.get('threadId') == item['claim']['job']['thread_id'] and event.get('method') in ('item/completed', 'turn/completed'):
+                    item['next_poll'] = 0
+        for identity, item in list(active.items()):
+            claim, turn_id, expires = item['claim'], item['turn'], item['expires']
+            if time.monotonic() < item['next_poll']:
+                continue
+            deadline = min(expires, time.monotonic() + 8)
+            try:
+                if time.monotonic() >= expires:
+                    self.stop_expired(claim, turn_id, expires)
+                    active.pop(identity, None)
+                    continue
+                thread = hydrate(self.rpc, claim['job']['thread_id'], deadline=deadline)
+                allowed_thread(thread, self.roots)
+                self.check_history(claim['job']['thread_id'], thread)
+                turn = next((turn for turn in thread['turns'] if turn.get('id') == turn_id), None)
+                if not turn:
+                    self.report(claim, 'uncertain', turn_id, '无法核对原任务，请在电脑检查；不会重复执行。', deadline=deadline)
+                    active.pop(identity, None)
+                elif turn['status'] in ('completed', 'failed', 'interrupted'):
+                    self.finish_turn(claim, turn, deadline=deadline)
+                    active.pop(identity, None)
+                    self.rpc.call('thread/unsubscribe', {'threadId': claim['job']['thread_id']}, deadline=deadline)
+                else:
+                    self.sync((claim['job']['thread_id'],), deadline=deadline)
+            except DeviceAuthError:
+                # 撤权影响整台设备，分别只停止本机已记录的原turn。
+                for known in active.values():
+                    self.interrupt_current(known['claim'], known['turn'], deadline=time.monotonic() + 8)
+                raise
+            except RPCDisconnected:
+                raise
+            except HistoryChanged:
+                self.changed_history(claim, turn_id, deadline=time.monotonic() + 8)
+                active.pop(identity, None)
+            except (BridgeError, OSError, ValueError, KeyError):
+                # 单次观察失败保留原任务，下轮核对；不能把8秒片段预算当作任务总超时。
+                pass
+            item['next_poll'] = time.monotonic() + OBSERVE_INTERVAL_SECONDS
+
+    def claim_scheduled(self):
+        if not hasattr(self, 'active_jobs'):
+            self.active_jobs = {}
+        self.observe_active_jobs()
+        active = getattr(self, 'active_jobs', {})
+        deferred = getattr(self, 'deferred_threads', {})
+        now = time.monotonic()
+        self.deferred_threads = {thread: until for thread, until in deferred.items() if until > now}
+        if len(active) >= 2:
+            return
+        claim = self.http.post('claim', {'supports_attachments': True, 'concurrent_jobs': True,
+            'active_jobs': [{'id': identity, 'lease': item['claim']['lease']} for identity, item in active.items()],
+            'skip_thread_ids': list(self.deferred_threads)[:20]})
+        if not claim:
+            return
+        identity, thread = claim['job']['id'], claim['job']['thread_id']
+        try:
+            self.execute(claim)
+        finally:
+            if identity not in active:
+                # 手工活跃聊天或附件未就绪只延后该聊天，允许下轮领取其他聊天。
+                if self.state['jobs'].get(identity, {}).get('phase') not in ('completed', 'failed'):
+                    self.deferred_threads[thread] = time.monotonic() + 30
+                try:
+                    self.rpc.call('thread/unsubscribe', {'threadId': thread})
+                except RPCError:
+                    pass
+
     def once(self):
-        heartbeat = self.http.post('heartbeat', {'supports_attachments': True})
+        try:
+            heartbeat = self.http.post('heartbeat', {'supports_attachments': True})
+        except DeviceAuthError:
+            ending = time.monotonic() + 8
+            for item in getattr(self, 'active_jobs', {}).values():
+                self.interrupt_current(item['claim'], item['turn'], deadline=ending)
+            raise
+        self.concurrent_jobs = isinstance(heartbeat, dict) and heartbeat.get('concurrent_jobs') is True
+        if not self.concurrent_jobs and getattr(self, 'active_jobs', {}):
+            # 服务端能力回退时继续观察已有原任务，暂不领取新任务。
+            self.observe_active_jobs()
+            return
         archive_catalog_supported = isinstance(heartbeat, dict) and heartbeat.get('archive_catalog') is True
         catalog_backfill = archive_catalog_supported and not getattr(self, 'archive_catalog_supported', False)
         if catalog_backfill:
@@ -1083,6 +1186,17 @@ class Bridge:
             except (BridgeError, OSError, ValueError, KeyError):
                 # 下载失败不能开始缺上下文的新任务；已接受任务仍沿用原恢复流程。
                 pass
+        if self.concurrent_jobs:
+            self.claim_scheduled()
+            if catalog_backfill or time.monotonic() - self.last_sync >= 15:
+                try:
+                    self.sync(deadline=time.monotonic() + 8)
+                    self.last_sync = time.monotonic()
+                except (DeviceAuthError, RPCDisconnected):
+                    raise
+                except (BridgeError, OSError, ValueError):
+                    pass
+            return
         if catalog_backfill or time.monotonic() - self.last_sync >= 15:
             self.sync()
             self.last_sync = time.monotonic()
