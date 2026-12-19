@@ -150,6 +150,38 @@ it('caches only exported hash assets for seven days without merging conflicting 
   expect(result.platform404Verified).toBe(false)
 })
 
+it('exports hashed .mjs workers with their exact bytes and immutable cache policy', async () => {
+  const value = await fixture()
+  const name = 'pdf.worker.min-CIqJB0yW.mjs'
+  const bytes = Buffer.from('export const workerVersion = "public-module-worker"')
+  await addAsset(value, name, bytes)
+  const result = await exportStaticCdn(value)
+  expect(await readFile(path.join(value.outDir, 'assets', name))).toEqual(bytes)
+  expect(result.files[`assets/${name}`]).toEqual({ bytes: bytes.length, sha256: digest(bytes), kind: 'asset' })
+  const policy = await readFile(path.join(value.outDir, '_headers'), 'utf8')
+  expect(headersFor(policy, `/assets/${name}`).get('cache-control')).toBe('public, max-age=604800, immutable')
+  expect(headersFor(policy, '/assets/missing-module-ABCDEFGH.mjs').get('cache-control')).toBe('public, max-age=0, must-revalidate')
+  expect(result.platformHeadersVerified).toBe(false)
+  expect(result.platform404Verified).toBe(false)
+})
+
+it('applies the existing public asset size budget to .mjs workers', async () => {
+  const value = await fixture()
+  const name = 'pdf.worker.min-ABCDEFGH.mjs'
+  await addAsset(value, name)
+  await truncate(path.join(value.distDir, 'assets', name), 25 * 1024 * 1024 + 1)
+  await expect(exportStaticCdn(value)).rejects.toThrow('size limit')
+  await expect(lstat(value.outDir)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it.each(['_worker.js', '_routes.json'])('still rejects reserved asset %s alongside a public .mjs module', async name => {
+  const value = await fixture()
+  await addAsset(value, 'pdf.worker.min-CIqJB0yW.mjs')
+  await addAsset(value, name)
+  await expect(exportStaticCdn(value)).rejects.toThrow('Unsafe asset entry')
+  await expect(lstat(value.outDir)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
 it.each([99, 100])('enforces the 100-rule budget before creating output with %s hash assets', async count => {
   const value = await fixture()
   for (let index = 0; index < count; index++) await addAsset(value, `chunk${index}-ABCDEFGH.js`)

@@ -14,8 +14,9 @@ from urllib.parse import urlsplit
 HASH = re.compile(r"[a-f0-9]{64}\Z")
 PINNED = re.compile(r"https://[a-f0-9]{8}\.yia-static-pilot\.pages\.dev\Z")
 IDENTIFIER = re.compile(r'[A-Za-z_$][A-Za-z0-9_$]*')
-ASSET_TYPES = {'.js', '.css', '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif',
+ASSET_TYPES = {'.js', '.mjs', '.css', '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif',
                '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.wasm'}
+JAVASCRIPT_TYPES = {'.js', '.mjs'}
 MIME = {'.js': {'text/javascript', 'application/javascript', 'application/ecmascript',
                  'text/ecmascript', 'application/x-javascript'}, '.css': {'text/css'},
         '.jpg': {'image/jpeg'}, '.jpeg': {'image/jpeg'}, '.png': {'image/png'},
@@ -24,6 +25,7 @@ MIME = {'.js': {'text/javascript', 'application/javascript', 'application/ecmasc
         '.woff': {'font/woff', 'application/font-woff'}, '.woff2': {'font/woff2'},
         '.ttf': {'font/ttf', 'application/x-font-ttf'}, '.otf': {'font/otf', 'application/x-font-opentype'},
         '.wasm': {'application/wasm'}}
+MIME['.mjs'] = MIME['.js']
 RESERVED = {'.git', '.private', '.env', '.vite', 'node_modules', 'functions', '_worker.js', '_routes.json'}
 MAX_TOTAL, MAX_FILE, MAX_REPORT = 256 << 20, 25 << 20, 32 << 20
 
@@ -250,8 +252,8 @@ def manifest_files(manifest):
         if kind == 'asset':
             need(path.startswith('assets/') and PurePosixPath(path).suffix.lower() in ASSET_TYPES
                  and item['bytes'] <= MAX_FILE, 'INVALID_ASSET_PATH_OR_SIZE')
-            need(PurePosixPath(path).suffix.lower() not in ('.js', '.css')
-                 or re.search(r'-[A-Za-z0-9_-]{8}\.(js|css)$', path) is not None,
+            need(PurePosixPath(path).suffix.lower() not in JAVASCRIPT_TYPES | {'.css'}
+                 or re.search(r'-[A-Za-z0-9_-]{8}\.(js|mjs|css)$', path) is not None,
                  'VERSIONED_JS_CSS_REQUIRED')
         elif kind == 'appearance':
             need(re.fullmatch(r'appearance/[a-f0-9]{20}\.jpg', path) is not None
@@ -301,7 +303,7 @@ def accepted_resources(accepted, manifest_sha, files, origin):
     need(isinstance(missing, dict) and isinstance(missing.get('path'), str), 'MISSING_404_ACCEPTANCE')
     safe_path(missing['path'])
     control = files['404.html']
-    need(missing['path'].startswith('assets/') and missing['path'].endswith('.js') and missing['path'] not in files
+    need(missing['path'].startswith('assets/') and PurePosixPath(missing['path']).suffix in JAVASCRIPT_TYPES and missing['path'] not in files
          and all(missing.get(key) is True for key in ('passed', 'missing_js_returns_real_404',
              'body_matches_local_404_control', 'cache_policy_valid', 'cors_valid', 'timing_allow_origin_valid'))
          and missing.get('http_status') == 404 and missing.get('origin') == origin
@@ -443,11 +445,11 @@ def dependency_graph(assets):
     edges = set()
     for owner, body in assets.items():
         suffix = PurePosixPath(owner).suffix
-        if suffix not in ('.js', '.css'):
+        if suffix not in JAVASCRIPT_TYPES | {'.css'}:
             continue
         text = body.decode('utf-8')
         references = []
-        if suffix == '.js':
+        if suffix in JAVASCRIPT_TYPES:
             references = javascript_dependencies(text)
         else:
             references.extend(match.group(2).strip() for match in re.finditer(r'url\(\s*(["\x27]?)([^)"\x27]+)\1\s*\)', text))
@@ -492,7 +494,7 @@ class Entry(HTMLParser):
                 need(value.startswith(('./assets/', '/assets/', 'assets/')), 'ENTRY_OUTSIDE_BUILD_ASSETS')
                 relative = value[2:] if value.startswith('./') else value.lstrip('/')
             safe_path(relative)
-            need(relative in self.assets and PurePosixPath(relative).suffix in ('.js', '.css'), 'ENTRY_ASSET_MISSING')
+            need(relative in self.assets and PurePosixPath(relative).suffix in JAVASCRIPT_TYPES | {'.css'}, 'ENTRY_ASSET_MISSING')
             replacement = self.origin + '/' + relative
             self.refs.append({'tag': tag, 'attribute': field, 'path': relative, 'url': replacement,
                               'bytes': len(self.assets[relative]), 'sha256': sha(self.assets[relative])})

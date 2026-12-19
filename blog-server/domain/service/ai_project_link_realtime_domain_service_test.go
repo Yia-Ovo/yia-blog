@@ -352,6 +352,63 @@ func TestAIProjectLinkRealtimeDomainTextBoundaries(t *testing.T) {
 	}
 }
 
+func TestAIProjectLinkRealtimeDomainCredentialValueBoundaries(t *testing.T) {
+	s, _, _, realtime, event, now := realtimeDomainFixture(t)
+	for _, text := range []string{
+		`token := jwt.NewWithClaims(...)`,
+		`token := config.Token`,
+		`password = ""`,
+		`password = os.Getenv("PASSWORD")`,
+		`{"password":"","token":""}`,
+		`token=[REDACTED]`,
+		`api_key="[凭据已隐藏]"`,
+		`Bearer [REDACTED]`,
+		`Authorization: Bearer [凭据已隐藏]`,
+		`{"Authorization":"Bearer [REDACTED]"}`,
+		`if password == ""`,
+		`if token == nil`,
+		`if token === expected`,
+	} {
+		for _, field := range []string{"delta", "summary", "reason"} {
+			t.Run("normal/"+field+"/"+text, func(t *testing.T) {
+				candidate := event
+				if field == "delta" {
+					candidate = do.ProjectLinkRealtimeEvent{Type: "stream_delta", LinkID: event.LinkID, SwitchEpoch: event.SwitchEpoch, TS: now, Delta: text}
+				} else if field == "summary" {
+					candidate.ToolSummary = text
+				} else {
+					candidate.Reason = text
+				}
+				if err := s.ValidateRealtimeEvent(realtime.Binding, candidate, now); err != nil {
+					t.Fatalf("normal code or redacted value rejected: %q: %v", text, err)
+				}
+			})
+		}
+	}
+	for _, text := range []string{
+		`Bearer real_token_value`, `{"Authorization":"Bearer real_token_value"}`, `sk-realprivatekey123456`, `eyJabcdefghijk.abcdefghijk.abcdefghijk`,
+		`password="actual-password"`, `api_key = "actual-api-value"`, `secret='actual-secret'`,
+		`password=unsafe-value`, `password=p@ss(123)`, `secret={raw-secret}`,
+		`if password == "actual-password"`, `token := "actual-token-value"`, `{"password":"actual-password"}`,
+	} {
+		for _, field := range []string{"delta", "summary", "reason"} {
+			t.Run("credential/"+field+"/"+text, func(t *testing.T) {
+				candidate := event
+				if field == "delta" {
+					candidate = do.ProjectLinkRealtimeEvent{Type: "stream_delta", LinkID: event.LinkID, SwitchEpoch: event.SwitchEpoch, TS: now, Delta: text}
+				} else if field == "summary" {
+					candidate.ToolSummary = text
+				} else {
+					candidate.Reason = text
+				}
+				if err := s.ValidateRealtimeEvent(realtime.Binding, candidate, now); err == nil {
+					t.Fatalf("credential value accepted: %q", text)
+				}
+			})
+		}
+	}
+}
+
 func TestAIProjectLinkRealtimeDomainAllDecisionsRequireCurrentBinding(t *testing.T) {
 	for _, resolved := range []bool{false, true} {
 		for _, change := range []string{"epoch", "instance", "disabled", "device", "link"} {

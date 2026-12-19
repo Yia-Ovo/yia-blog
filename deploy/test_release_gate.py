@@ -65,6 +65,8 @@ class ReleaseGateTest(unittest.TestCase):
         rows = []
         for name, body in self.assets.items():
             suffix = Path(name).suffix
+            if suffix == '.mjs':
+                suffix = '.js'  # 模块 worker 与普通 JS 使用同一合法 MIME 集合。
             rows.append({'path': name, 'origin': ORIGIN, 'final_url': ORIGIN + '/' + name,
                          'passed': True, 'http_status': 200, 'decoded_bytes': len(body), 'decoded_sha256': GATE.sha(body),
                          'source_bytes_match': True, 'mime_type_valid': True, 'cors_valid': True,
@@ -238,6 +240,73 @@ class ReleaseGateTest(unittest.TestCase):
         self.refresh_evidence()
         with self.assertRaises(GATE.GateError):
             GATE.run(self.args())
+
+    def add_module_worker(self):
+        worker = 'assets/pdf.worker-ABCDEFGH.mjs'
+        leaf = 'assets/worker-helper-IJKLMNOP.mjs'
+        self.assets[worker] = b'import "./worker-helper-IJKLMNOP.mjs"; export const worker = 1;'
+        self.assets[leaf] = b'export const helper = 1;'
+        self.assets['assets/index-abcd1234.js'] = (
+            b'new Worker(new URL("./pdf.worker-ABCDEFGH.mjs", import.meta.url), {type:"module"});')
+        for name, body in self.assets.items():
+            (self.build / name).write_bytes(body)
+        self.refresh_evidence()
+        return worker, leaf
+
+    def test_module_worker_and_transitive_module_dependencies_are_verified(self):
+        worker, leaf = self.add_module_worker()
+        result = GATE.run(self.args('prepare'))
+        self.assertTrue(result['passed'])
+        graph = json.loads((self.root / 'pinned/entry-receipt.json').read_bytes())['dependency_graph']
+        self.assertIn({'from': 'assets/index-abcd1234.js', 'to': worker}, graph)
+        self.assertIn({'from': worker, 'to': leaf}, graph)
+        self.assertTrue(GATE.run(self.args('verify'))['passed'])
+
+    def test_module_worker_html_mime_is_rejected(self):
+        worker, _ = self.add_module_worker()
+        row = next(row for row in self.accepted['public'] if row['path'] == worker)
+        row['headers']['Content-Type'] = 'text/html'
+        self.write_acceptance()
+        with self.assertRaisesRegex(GATE.GateError, 'CDN_RESPONSE_HEADERS_INVALID'):
+            GATE.run(self.args())
+
+    def test_module_worker_requires_versioned_hash_name(self):
+        worker, _ = self.add_module_worker()
+        body = self.assets.pop(worker)
+        self.assets['assets/pdf.worker.mjs'] = body
+        (self.build / worker).rename(self.build / 'assets/pdf.worker.mjs')
+        self.refresh_evidence()
+        with self.assertRaisesRegex(GATE.GateError, 'VERSIONED_JS_CSS_REQUIRED'):
+            GATE.run(self.args())
+
+    def test_module_worker_missing_external_and_private_dependencies_are_rejected(self):
+        for reference, reason in (('./missing-ABCDEFGH.mjs', 'ASSET_DEPENDENCY_MISSING'),
+                                  ('https://example.com/worker.mjs', 'ASSET_DEPENDENCY_MUST_BE_RELATIVE'),
+                                  ('../.private/secret.mjs', 'UNSAFE_PUBLIC_PATH'),
+                                  ('/assets/worker.mjs', 'ASSET_DEPENDENCY_MUST_BE_RELATIVE')):
+            with self.subTest(reference=reference), self.assertRaisesRegex(GATE.GateError, reason):
+                GATE.dependency_graph({'assets/worker-ABCDEFGH.mjs': ('import "' + reference + '";').encode()})
+
+    def test_module_worker_missing_404_acceptance_is_verified(self):
+        missing = self.accepted['missing_js']
+        missing['path'] = 'assets/missing-fixture.mjs'
+        missing['final_url'] = ORIGIN + '/' + missing['path']
+        self.write_acceptance()
+        self.assertTrue(GATE.run(self.args())['passed'])
+        missing['http_status'] = 200
+        self.write_acceptance()
+        with self.assertRaisesRegex(GATE.GateError, 'CDN_404_CONTENT_OR_STATUS_MISMATCH'):
+            GATE.run(self.args())
+
+    def test_module_script_entry_is_pinned(self):
+        original = self.assets.pop('assets/index-abcd1234.js')
+        self.assets['assets/index-abcd1234.mjs'] = original
+        (self.build / 'assets/index-abcd1234.js').rename(self.build / 'assets/index-abcd1234.mjs')
+        self.html = self.html.replace('index-abcd1234.js', 'index-abcd1234.mjs')
+        (self.build / 'index.html').write_text(self.html, encoding='utf-8')
+        self.refresh_evidence()
+        self.assertTrue(GATE.run(self.args('prepare'))['passed'])
+        self.assertIn(ORIGIN + '/assets/index-abcd1234.mjs', (self.root / 'pinned/index.html').read_text(encoding='utf-8'))
 
     def test_disabled_cdn_configuration_rejected(self):
         self.proof['configuration']['VITE_PUBLIC_CDN_ORIGIN'] = ''

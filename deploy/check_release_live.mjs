@@ -9,7 +9,8 @@ export const SITE = 'https://sryia.cn'
 const VIEWPORTS = [{ width: 390, height: 844 }, { width: 1366, height: 900 }]
 const HASH = /^[a-f0-9]{64}$/
 const PINNED = /^https:\/\/[a-f0-9]{8}\.yia-static-pilot\.pages\.dev$/
-const MIME = { '.js': new Set(['application/javascript', 'text/javascript', 'application/ecmascript', 'text/ecmascript', 'application/x-javascript']), '.css': new Set(['text/css']) }
+const JS_MIME = new Set(['application/javascript', 'text/javascript', 'application/ecmascript', 'text/ecmascript', 'application/x-javascript'])
+const MIME = { '.js': JS_MIME, '.mjs': JS_MIME, '.css': new Set(['text/css']) }
 const API_PUBLIC = /^\/api\/blog\/v1\/(?:weather\/current|quote\/daily|article\/listArticle|category\/listCategory|appearance\/today|appearance\/images\/[a-f0-9]{20}\.jpg)$/
 const need = (condition, code) => { if (!condition) { const error = new Error(code); error.code = code; throw error } }
 export const sha256 = body => createHash('sha256').update(body).digest('hex')
@@ -75,7 +76,7 @@ export function validateEntry(receipt, html) {
     assets[name] = { sha256: item.sha256, bytes: item.bytes }
   }
   const refs = receipt.asset_refs.map(item => {
-    need(item && safeAssetPath(item.path) && ['.js', '.css'].includes(path.posix.extname(item.path))
+    need(item && safeAssetPath(item.path) && ['.js', '.mjs', '.css'].includes(path.posix.extname(item.path))
       && assets[item.path] && item.url === receipt.cdn_origin + '/' + item.path
       && item.sha256 === assets[item.path].sha256 && item.bytes === assets[item.path].bytes
       && (item.tag === 'script' && item.attribute === 'src' || item.tag === 'link' && item.attribute === 'href'), 'ENTRY_MIXED_OR_UNBOUND_ASSET')
@@ -99,7 +100,7 @@ export function isAllowedRequest(raw, method, headers, cdnOrigin, resourceType) 
     if (value.protocol === 'blob:') return value.origin === SITE && resourceType === 'Image'
     if (value.protocol === 'data:') return ['Image', 'Font'].includes(resourceType)
     if (value.protocol !== 'https:' || value.port && value.port !== '443') return false
-    if (['Script', 'Stylesheet'].includes(resourceType) || /\.(?:js|css)$/.test(value.pathname)) return value.origin === cdnOrigin && safeAssetPath(value.pathname.slice(1)) && !value.search && !value.hash
+    if (['Script', 'Stylesheet'].includes(resourceType) || /\.(?:m?js|css)$/.test(value.pathname)) return value.origin === cdnOrigin && safeAssetPath(value.pathname.slice(1)) && !value.search && !value.hash
     if (![SITE, cdnOrigin].includes(value.origin)) return false
     return !value.pathname.startsWith('/api/') || value.origin === SITE && API_PUBLIC.test(value.pathname)
   } catch { return false }
@@ -226,7 +227,7 @@ export async function runLive(options) {
         cdp.on('Network.loadingFailed', event => facts.network_errors.push({ width: viewport.width, pair, phase: item(event.requestId).phase, url: item(event.requestId).url, kind: event.errorText, cancelled: Boolean(event.canceled) }))
         cdp.on('Network.loadingFinished', event => {
           const value = item(event.requestId); value.encoded_data_length = event.encodedDataLength
-          if (!/\.(?:js|css)$/.test(value.url ?? '')) return
+          if (!/\.(?:m?js|css)$/.test(value.url ?? '')) return
           track((async () => { const result = await cdp.send('Network.getResponseBody', { requestId: event.requestId })
             const body = Buffer.from(result.body, result.base64Encoded ? 'base64' : 'utf8'); need(body.length <= (25 << 20), 'RESOURCE_BODY_TOO_LARGE')
             value.body_sha256 = sha256(body); value.decoded_bytes = body.length
@@ -265,7 +266,7 @@ export async function runLive(options) {
             const network = [...requests.values()].filter(value => value.phase === phase).map(value => ({ ...value,
               memory_cache_inferred: Boolean(value.request_served_from_cache && !value.from_disk_cache && !value.from_prefetch_cache && !value.from_service_worker) }))
             rows.push({ ...identity, status: 'measured', html_sha256, html_http_status, html_headers, entry_refs_match: html_sha256 === expected.html_sha256,
-              resource_checks: network.filter(value => /\.(?:js|css)$/.test(value.url ?? '') || ['Script', 'Stylesheet'].includes(value.resource_type)), network, ...observed })
+              resource_checks: network.filter(value => /\.(?:m?js|css)$/.test(value.url ?? '') || ['Script', 'Stylesheet'].includes(value.resource_type)), network, ...observed })
             if (pair === 1) try { await page.screenshot({ path: path.join(options.outputDir, `${viewport.width}-${phase}.png`), fullPage: false, timeout: 5000 }) }
             catch { facts.collection_errors.push({ ...identity, kind: 'SCREENSHOT_UNCONFIRMED' }) }
             console.log(JSON.stringify({ status: 'LIVE_PHASE_MEASURED', ...identity, fcp_ms: observed.fcp_ms, lcp_ms: observed.lcp?.start_time }))

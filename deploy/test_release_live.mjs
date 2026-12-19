@@ -136,3 +136,18 @@ test('blob URL normalization does not fabricate a duplicated HTTP host', () => {
   assert.equal(safeUrl('blob:https://sryia.cn/fixture'), 'blob:https://sryia.cn')
   assert.equal(safeUrl('https://sryia.cn/api/blog/v1/weather/current?city=example'), SITE + '/api/blog/v1/weather/current')
 })
+test('.mjs module assets are allowed on the verified CDN and validated with JavaScript MIME', () => {
+  const value = fixture(), receipt = clone(value.receipt)
+  const workerBody = Buffer.from('export const pdfWorker = "verified-module-worker";')
+  receipt.asset_files['assets/pdf.worker-12345678.mjs'] = { bytes: workerBody.length, sha256: sha256(workerBody) }
+  const expected = validateEntry(receipt, value.html)
+  assert.equal(isAllowedRequest(CDN + '/assets/pdf.worker-12345678.mjs', 'GET', {}, CDN, 'Script'), true)
+  assert.equal(isAllowedRequest(SITE + '/assets/pdf.worker-12345678.mjs', 'GET', {}, CDN, 'Other'), false)
+  const rows = value.rows()
+  rows[0].resource_checks.push({ url: CDN + '/assets/pdf.worker-12345678.mjs', http_status: 200,
+    body_sha256: sha256(workerBody), decoded_bytes: workerBody.length, headers: { content_type: 'text/javascript; charset=utf-8' },
+    request_served_from_cache: false, from_disk_cache: false, actual_http_status: 200, transfer_size: workerBody.length })
+  assert.equal(assessMeasurements(rows, expected, { pairs: 3 }, facts()).passed, true)
+  rows[0].resource_checks.at(-1).headers.content_type = 'text/html'
+  assert.equal(assessMeasurements(rows, expected, { pairs: 3 }, facts()).measurements_valid, false)
+})

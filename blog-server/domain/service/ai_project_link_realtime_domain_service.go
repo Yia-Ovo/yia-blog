@@ -12,10 +12,13 @@ import (
 )
 
 var (
-	projectLinkRealtimeToolName  = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
-	projectLinkRealtimeDrivePath = regexp.MustCompile(`[a-zA-Z]:[\\/]`)
-	projectLinkRealtimeUnixPath  = regexp.MustCompile(`/(Users|home|root|etc|var|tmp|opt|mnt|proc|sys|dev|Library|Applications|System|private)/`)
-	projectLinkRealtimeSecret    = regexp.MustCompile(`(?i)\b(?:bearer\s+\S+|sk-[a-zA-Z0-9_-]{8,}|eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+|(?:api[_-]?key|password|passwd|secret|authorization|(?:access|refresh)[_-]?token|token)\s*[:=]\s*\S+)`)
+	projectLinkRealtimeToolName   = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
+	projectLinkRealtimeDrivePath  = regexp.MustCompile(`[a-zA-Z]:[\\/]`)
+	projectLinkRealtimeUnixPath   = regexp.MustCompile(`/(Users|home|root|etc|var|tmp|opt|mnt|proc|sys|dev|Library|Applications|System|private)/`)
+	projectLinkRealtimeSecret     = regexp.MustCompile(`(?i)\b(?:sk-[a-zA-Z0-9_-]{8,}|eyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+)`)
+	projectLinkRealtimeBearer     = regexp.MustCompile(`(?i)\bbearer\s+(\S+)`)
+	projectLinkRealtimeAssignment = regexp.MustCompile(`(?i)\b(?:api[_-]?key|password|passwd|secret|authorization|(?:access|refresh)[_-]?token|token)["']?\s*(:=|===|==|[:=])\s*`)
+	projectLinkRealtimeCodeCall   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*(?:\(|\{)`)
 )
 
 func realtimeConflict(message string) error {
@@ -25,8 +28,70 @@ func realtimeConflict(message string) error {
 func validRealtimeDelta(text string) bool {
 	return validRealtimeContent(text, do.ProjectLinkRealtimeMaxDelta)
 }
+
+func isRealtimeRedactedValue(value string) bool {
+	value = strings.TrimSpace(value)
+	if len(value) > 7 && strings.EqualFold(value[:6], "bearer") && unicode.IsSpace(rune(value[6])) {
+		value = strings.TrimSpace(value[7:])
+	}
+	return strings.EqualFold(value, "[REDACTED]") || value == "[凭据已隐藏]"
+}
+
+// containsRealtimeCredential 区分已打印的凭据值与代码变量、空字符串和脱敏占位。
+// Go 的 := 或环境读取表达式本身没有泄露凭据，不能因变量名切断实时会话。
+func containsRealtimeCredential(text string) bool {
+	if projectLinkRealtimeSecret.MatchString(text) {
+		return true
+	}
+	for _, sub := range projectLinkRealtimeBearer.FindAllStringSubmatch(text, -1) {
+		token := strings.TrimRight(sub[1], "\"'`,;})")
+		if !isRealtimeRedactedValue(token) {
+			return true
+		}
+	}
+	for _, match := range projectLinkRealtimeAssignment.FindAllStringSubmatchIndex(text, -1) {
+		value := strings.TrimSpace(text[match[1]:])
+		if value == "" {
+			continue
+		}
+		if value[0] == '"' || value[0] == '\'' || value[0] == '`' {
+			quote := value[0]
+			end := 1
+			for end < len(value) {
+				if value[end] == quote {
+					break
+				}
+				if value[end] == '\\' && quote != '`' && end+1 < len(value) {
+					end++
+				}
+				end++
+			}
+			literal := value[1:end]
+			if literal == "" || isRealtimeRedactedValue(literal) {
+				continue
+			}
+			return true
+		}
+		end := strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' || r == '}' })
+		if end < 0 {
+			end = len(value)
+		}
+		literal := value[:end]
+		if literal == "" || isRealtimeRedactedValue(literal) || strings.EqualFold(literal, "bearer") {
+			continue
+		}
+		operator := text[match[2]:match[3]]
+		if operator == ":=" || operator == "==" || operator == "===" || projectLinkRealtimeCodeCall.MatchString(literal) || literal == "nil" || literal == "null" {
+			continue
+		}
+		// 普通 key=value 或 JSON/YAML 字段已给出非空值时，继续保守拒绝。
+		return true
+	}
+	return false
+}
+
 func validRealtimeContent(text string, limit int) bool {
-	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > limit || projectLinkRealtimeSecret.MatchString(text) {
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > limit || containsRealtimeCredential(text) {
 		return false
 	}
 	for _, r := range text {

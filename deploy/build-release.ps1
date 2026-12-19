@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$OutputRoot = '',
     [Parameter(Mandatory = $true)][string]$FrontendBuildDir,
     [Parameter(Mandatory = $true)][string]$FrontendBuildProof,

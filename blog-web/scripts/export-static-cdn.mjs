@@ -9,7 +9,7 @@ const maxJpegBytes = 4 * 1024 * 1024
 const maxTotalBytes = 256 * 1024 * 1024
 const maxFiles = 20_000
 const imageID = /^[a-f0-9]{20}\.jpg$/
-const assetTypes = new Set(['.js', '.css', '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.wasm'])
+const assetTypes = new Set(['.js', '.mjs', '.css', '.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.wasm'])
 const reservedNames = new Set(['.git', '.private', '.vite', 'node_modules', 'functions', '_worker.js', '_routes.json'])
 const baseHeaders = '/*\n  Access-Control-Allow-Origin: *\n  Timing-Allow-Origin: *\n  Cache-Control: public, max-age=0, must-revalidate\n  X-Robots-Tag: noindex\n'
 const hashedAssetName = /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/
