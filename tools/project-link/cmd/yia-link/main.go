@@ -15,6 +15,7 @@ import (
 
 	"yia-link/internal/approval"
 	"yia-link/internal/client"
+	"yia-link/internal/cloudsync"
 	"yia-link/internal/engine"
 	"yia-link/internal/hook"
 	"yia-link/internal/ledger"
@@ -49,6 +50,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runHook(ctx, args[1:], stdin, stdout, stderr)
 	case "ledger":
 		return runLedger(ctx, args[1:], stdout, stderr)
+	case "sync-cloud":
+		return runSyncCloud(ctx, args[1:], stdout, stderr)
 	case "daemon":
 		return runDaemon(ctx, args[1:], stderr)
 	case "-h", "--help", "help":
@@ -66,8 +69,9 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  mcp     Run stdio JSON-RPC 2.0 MCP Server (stdout strictly protocol-only)")
 	_, _ = fmt.Fprintln(w, "  cli     Offline/no-model control plane: enable | disable | status | handoff-sol")
 	_, _ = fmt.Fprintln(w, "  hook    Lifecycle Hook entrypoint: --engine <agy|claude|codex> [--event <name>]")
-	_, _ = fmt.Fprintln(w, "  ledger  Git-backed Session Ledger commands: snapshot | show")
-	_, _ = fmt.Fprintln(w, "  daemon  Serial worker daemon (--engine-mode <real|stub>, WS tunnel + local IPC approval)")
+	_, _ = fmt.Fprintln(w, "  ledger     Git-backed Session Ledger commands: snapshot | show")
+	_, _ = fmt.Fprintln(w, "  sync-cloud Pull offline mobile cloud Q&A delta into .private/08-云端续聊同步/")
+	_, _ = fmt.Fprintln(w, "  daemon     Serial worker daemon (--engine-mode <real|stub>, WS tunnel + local IPC approval)")
 }
 
 type commonFlags struct {
@@ -328,10 +332,61 @@ func runHook(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		InnerApprovalTimeout: innerTimeout,
 	}
 	res := handler.Handle(ctx, codec, rawStdin, eventName)
+	if res.ExitCode == 0 && res.Event.EventName == hook.EventSessionStart && strings.TrimSpace(res.Event.CWD) != "" {
+		if strings.TrimSpace(cf.server) != "" && strings.TrimSpace(cf.token) != "" {
+			pullCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			_, _ = cloudsync.Pull(pullCtx, cf.server, cf.token, res.Event.CWD, nil)
+			cancel()
+		}
+		if injected := cloudsync.BuildSessionStartContext(res.Event.CWD); injected != "" {
+			if out, err := encodeSessionStartInjection(codec.EngineName(), injected); err == nil && len(out) > 0 {
+				res.Stdout = out
+			}
+		}
+	}
 	if len(res.Stdout) > 0 {
 		_, _ = fmt.Fprintln(stdout, string(res.Stdout))
 	}
 	return res.ExitCode
+}
+
+func encodeSessionStartInjection(engineName, text string) ([]byte, error) {
+	if engineName == "agy" {
+		return json.Marshal(map[string]any{
+			"injectSteps": []map[string]any{
+				{"systemMessage": map[string]any{"systemMessage": text}},
+			},
+		})
+	}
+	return json.Marshal(map[string]any{
+		"hookSpecificOutput": map[string]any{
+			"hookEventName":     hook.EventSessionStart,
+			"additionalContext": text,
+		},
+	})
+}
+
+func runSyncCloud(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("sync-cloud", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var cf commonFlags
+	bindCommonFlags(fs, &cf)
+	var workspacePath string
+	fs.StringVar(&workspacePath, "workspace", "", "workspace root containing .private/")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(workspacePath) == "" {
+		if wd, err := os.Getwd(); err == nil {
+			workspacePath = wd
+		}
+	}
+	res, err := cloudsync.Pull(ctx, cf.server, cf.token, workspacePath, nil)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "sync-cloud failed: %v\n", err)
+		return 1
+	}
+	return writeJSON(stdout, stderr, res)
 }
 
 func runLedger(ctx context.Context, args []string, stdout, stderr io.Writer) int {

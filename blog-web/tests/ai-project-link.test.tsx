@@ -1,6 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import AIProjectLinkPanel from '../src/components/AIProjectLinkPanel'
+import AIProjectLinkChat from '../src/components/AIProjectLinkPanel'
+import AIView from '../src/views/AIView'
 import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from '../src/api/aiProjectLink'
 import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectLink } from '../src/api/aiProjectLink'
 import { clearSession, saveSession } from '../src/stores/session'
@@ -36,10 +38,9 @@ function event(type: ProjectEvent['type'], extra: Partial<ProjectEvent> = {}): P
 async function emit(type: ProjectEvent['type'], extra: Partial<ProjectEvent> = {}) {
   await act(async () => { streams.at(-1)!.controller.enqueue(new TextEncoder().encode(frame(type, event(type, extra)))) })
 }
-async function open() {
-  render(<AIProjectLinkPanel privateEnabled />)
-  fireEvent.click(screen.getByRole('button', { name: '项目双端互通' }))
-  await screen.findByRole('button', { name: '关闭互通' })
+async function openChat(linkId = link.link_id) {
+  render(<AIProjectLinkChat linkId={linkId} initialLink={state.link} />)
+  await screen.findByText('Question 1')
   await waitFor(() => expect(streams).toHaveLength(1))
 }
 beforeEach(() => {
@@ -101,19 +102,19 @@ it('parses split UTF-8, CRLF, multiline SSE data and comments with admin auth; a
   expect(streams[0]!.signal.aborted).toBe(true); expect(streams[0]!.cancelled).toBe(true)
 })
 
-it('renders sequence order, source labels, streamed text and tool cards; closes and restores focus', async () => {
-  await open()
-  const timeline = screen.getByRole('list')
-  expect(within(timeline).getAllByRole('listitem').map(item => item.textContent)).toEqual([expect.stringContaining('Question 1'), expect.stringContaining('Question 2')])
-  expect(timeline.textContent).toContain('手机'); expect(timeline.textContent).toContain('电脑终端'); expect(timeline.textContent).toContain('旧版本迟到归档')
-  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: 'first ' })
+it('renders sequence order, Markdown streamed replies, collapsible controls, and tool activity inline', async () => {
+  await openChat()
+  expect(screen.queryByRole('button', { name: '关闭互通' })).toBeNull()
+  const messages = screen.getByLabelText('聊天记录')
+  const order = Array.from(messages.querySelectorAll('.ai-message-user')).map(node => node.textContent)
+  expect(order).toEqual([expect.stringContaining('Question 1'), expect.stringContaining('Question 2')])
+  expect(messages.textContent).toContain('手机'); expect(messages.textContent).toContain('电脑终端'); expect(messages.textContent).toContain('旧版本迟到归档')
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: '**first** ' })
   await emit('stream_delta', { request_id: 'req_test_0000000001', delta: 'second' })
-  expect(screen.getByText('first second')).toBeTruthy()
+  expect(messages.querySelector('.ai-answer strong')?.textContent).toBe('first')
+  expect(messages.textContent).toContain('second')
   await emit('tool_event', { tool_name: 'read_source', tool_summary: './domain/service' })
   expect(screen.getByText('./domain/service')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '关闭项目互通' }))
-  await waitFor(() => expect(streams[0]!.signal.aborted).toBe(true))
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '项目双端互通' }))
 })
 
 it('dispatches a CR-only final frame and reports EOF instead of silently staying connected', async () => {
@@ -128,9 +129,9 @@ it('dispatches a CR-only final frame and reports EOF instead of silently staying
   expect(onEvent).toHaveBeenCalledWith(value)
 })
 
-it.each(['allow', 'deny'] as const)('submits remote %s and immediately updates resolved state', async decision => {
+it.each(['allow', 'deny'] as const)('submits remote %s inline and immediately updates resolved state', async decision => {
   pendingApprovals = [approval()]
-  await open()
+  await openChat()
   const button = screen.getByRole('button', { name: decision === 'allow' ? '允许（Allow）' : '拒绝（Deny）' })
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(button)
@@ -140,7 +141,7 @@ it.each(['allow', 'deny'] as const)('submits remote %s and immediately updates r
 })
 
 it('receives approvals, disables expired and old-epoch allows, and applies resolved events', async () => {
-  await open()
+  await openChat()
   await emit('approval_request', { ...approval('apr_expired_000001'), expires_at: new Date(Date.now() - 1).toISOString() })
   expect((screen.getByRole('button', { name: '允许（Allow）' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText('已过期，默认拒绝')).toBeTruthy()
@@ -154,7 +155,7 @@ it('receives approvals, disables expired and old-epoch allows, and applies resol
 
 it('counts down to fail-closed expiry and pauses approval on stream interruption', async () => {
   pendingApprovals = [{ ...approval(), expires_at: new Date(Date.now() + 60000).toISOString() }]
-  await open()
+  await openChat()
   const button = screen.getByRole('button', { name: '允许（Allow）' }) as HTMLButtonElement
   await waitFor(() => expect(button.disabled).toBe(false))
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000)
@@ -166,7 +167,7 @@ it('counts down to fail-closed expiry and pauses approval on stream interruption
 
 it('blocks uncertain input until reviewed, without replay; then sends a new stable request', async () => {
   state.inputs[0]!.status = 'uncertain'
-  await open()
+  await openChat()
   const input = screen.getByLabelText('向项目发送输入') as HTMLTextAreaElement
   expect(input.disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: '已核对（不重放）' }))
@@ -186,7 +187,7 @@ it('keeps the original request ID and content after a lost send response', async
     if (url.endsWith('/send') && sends++ === 0) { requests.push({ path: url, body: JSON.parse(options.body as string) }); throw new TypeError('response lost') }
     return original(url, options)
   }))
-  await open()
+  await openChat()
   fireEvent.change(screen.getByLabelText('向项目发送输入'), { target: { value: 'keep this input' } })
   fireEvent.click(screen.getByRole('button', { name: '发送项目输入' }))
   await screen.findByRole('button', { name: '重试原输入' })
@@ -195,8 +196,9 @@ it('keeps the original request ID and content after a lost send response', async
   expect(requests[1]!.body).toEqual(requests[0]!.body)
 })
 
-it('shows handoff stages and the latest logical ledger summary', async () => {
-  await open()
+it('shows handoff stages and the latest logical ledger summary inside collapsible session controls', async () => {
+  await openChat()
+  fireEvent.click(screen.getByRole('button', { name: '会话控制' }))
   expect(screen.getByText(/1234abcd/)).toBeTruthy(); expect(screen.getByText(/line:88/)).toBeTruthy()
   expect(screen.getByText('Keep original history')).toBeTruthy(); expect(screen.getByText('go test ./...')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('目标 Sol 会话（可选）'), { target: { value: 'sess_sol_00000001' } })
@@ -209,8 +211,9 @@ it('shows handoff stages and the latest logical ledger summary', async () => {
   expect(screen.getByText(/activated/)).toBeTruthy()
 })
 
-it('disables linking explicitly, retaining history and preventing send', async () => {
-  await open()
+it('disables linking explicitly from session controls, retaining history and preventing send', async () => {
+  await openChat()
+  fireEvent.click(screen.getByRole('button', { name: '会话控制' }))
   fireEvent.click(screen.getByRole('button', { name: '关闭互通' }))
   await screen.findByText('互通已关闭，历史保留，不能发送新输入。')
   expect(screen.getByText('Question 1')).toBeTruthy()
@@ -218,38 +221,49 @@ it('disables linking explicitly, retaining history and preventing send', async (
   expect(requests[0]!.path).toContain('/disable')
 })
 
-it('does not expose the entry to normal admins or accounts without private knowledge', () => {
+it('integrates project links into AIView history list for owner and hides them for normal admins', async () => {
+  const original = fetch
+  const overview = {
+    model: 'yia-blog', models: [{ id: 'default', name: 'yia-blog', model: 'default' }],
+    used: 0, daily_limit: 50, private_knowledge_enabled: true, knowledge_documents: 3, conversations: [],
+  }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url.includes('/admin/ai/overview')) return reply(overview)
+    if (url.includes('/admin/ai/imports')) return reply([])
+    if (url.includes('/admin/ai/bridge')) return reply({ device_id: '', online: false, thread_ids: [], jobs: [], files_enabled: false })
+    return original(url, options)
+  }))
+  const { unmount } = render(<MemoryRouter><AIView /></MemoryRouter>)
+  const linkButtons = await screen.findAllByRole('button', { name: /Main workspace/ })
+  fireEvent.click(linkButtons[0]!)
+  await screen.findByText('Question 1')
+  expect(screen.queryByRole('button', { name: '项目双端互通' })).toBeNull()
+  unmount()
+
   saveSession('admin', { token: 'normal', expire: '', data: { id: 2, role: 1, status: 1, avatar: '' } })
-  const view = render(<AIProjectLinkPanel privateEnabled />)
-  expect(screen.queryByRole('button', { name: '项目双端互通' })).toBeNull()
-  expect(fetch).not.toHaveBeenCalled()
-  act(() => saveSession('admin', { token: 'owner', expire: '', data: { id: 1, role: 0, status: 1, avatar: '' } }))
-  view.rerender(<AIProjectLinkPanel privateEnabled={false} />)
-  expect(screen.queryByRole('button', { name: '项目双端互通' })).toBeNull()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/admin/ai/overview')) return reply({ ...overview, private_knowledge_enabled: false })
+    if (url.includes('/admin/ai/link/')) throw new Error('normal admin must not query project link')
+    return reply([])
+  }))
+  render(<MemoryRouter><AIView /></MemoryRouter>)
+  await screen.findByText('今天想聊什么？')
+  expect(screen.queryByRole('button', { name: /Main workspace/ })).toBeNull()
 })
 
 it('aborts and cancels the reader when the component unmounts', async () => {
-  await open(); cleanup()
+  await openChat(); cleanup()
   await waitFor(() => expect(streams[0]!.cancelled).toBe(true))
   expect(streams[0]!.signal.aborted).toBe(true)
 })
 
-it('cancels the old binding on switch and supports Escape with focus restoration', async () => {
-  const second = { ...link, link_id: 'lnk_test_0000000002', workspace_label: 'Second workspace' }
-  const original = fetch
-  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
-    if (url.endsWith('/list')) return reply({ links: [link, second] })
-    if (url.includes('/detail?link_id=' + second.link_id)) return reply({ ...detail(), link: second, inputs: [] })
-    return original(url, options)
-  }))
-  await open()
-  fireEvent.click(within(screen.getByRole('navigation', { name: '项目绑定' })).getByRole('button', { name: /Second workspace/ }))
-  await waitFor(() => expect(streams).toHaveLength(2))
-  expect(streams[0]!.signal.aborted).toBe(true)
-  expect(streams[1]!.id).toBe(second.link_id)
-  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
-  await waitFor(() => expect(streams[1]!.signal.aborted).toBe(true))
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '项目双端互通' }))
+it('shows offline cloud continuation button when computer is offline and invokes callback', async () => {
+  state.link.online = false
+  const onCloud = vi.fn()
+  render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onContinueCloud={onCloud} />)
+  const btn = await screen.findByRole('button', { name: '切到云端模型继续' })
+  fireEvent.click(btn)
+  expect(onCloud).toHaveBeenCalledOnce()
 })
 
 it('uses admin identity for every HTTP route and supports caller-provided abort', async () => {

@@ -75,3 +75,26 @@ type AIModelMessage struct {
 	Role, Content string
 	Attachments   []AIAttachment
 }
+
+// AICloudSyncMessage 表示电脑开机回同步时，从云端 project 对话拉取的单条已完成问答。
+type AICloudSyncMessage struct {
+	ID       string
+	ModelKey string
+	Role     string
+	Content  string
+	CreateAt time.Time
+}
+
+type AICloudSyncConversation struct {
+	ID       string
+	Title    string
+	ModelKey string
+	UpdateAt time.Time
+	Messages []AICloudSyncMessage
+}
+
+type AICloudSyncView struct {
+	Conversations []AICloudSyncConversation
+	LatestAt      time.Time
+	HasMore       bool
+}

@@ -1,34 +1,39 @@
-.ai-project-link-dialog { position: fixed; width: min(1000px, calc(100vw - 32px)); max-height: calc(var(--ai-viewport-height, 100dvh) - 32px); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
-.ai-project-link-dialog::backdrop { background: rgb(0 0 0 / 45%); }
-.ai-project-link-dialog[open] { display: flex; flex-direction: column; }
-.ai-project-link-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.ai-project-link-dialog h2 { margin: 0; font-family: var(--serif); font-size: 24px; }
-.ai-project-link-dialog button, .ai-project-link-dialog select { min-height: 44px; }
-.ai-project-link-dialog button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface-soft); cursor: pointer; }
-.ai-project-link-dialog button:disabled { opacity: .55; cursor: default; }
-.ai-project-link-dialog .icon-button { min-width: 44px; }
-.ai-project-link-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.ai-project-link-layout > nav { padding: 16px; border-right: 1px solid var(--border); }
-.ai-project-link-layout > nav button { width: 100%; margin-bottom: 10px; text-align: start; }
-.ai-project-link-layout > nav button[aria-pressed="true"] { background: var(--surface-soft); outline: 1px solid var(--accent); outline-offset: -2px; }
-.ai-project-link-dialog small, .ai-project-link-dialog code { display: block; color: var(--muted); overflow-wrap: anywhere; }
-.ai-project-link-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ai-project-link-session { min-width: 0; padding: 20px; }
-.ai-project-link-session h3 { margin-block: 20px 10px; font-family: var(--serif); }
-.ai-project-link-summary { display: grid; gap: 8px; }
-.ai-project-link-summary > button { justify-self: start; }
-.ai-project-link-warning, .ai-project-link-card, .ai-project-link-timeline > li { padding: 14px; border: 1px solid var(--border); border-radius: 10px; margin-block: 12px; }
+.ai-project-link-drawer { padding: 14px 28px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface-soft) 55%, var(--surface)); max-height: min(44dvh, 360px); overflow-y: auto; overscroll-behavior: contain; flex-shrink: 0; }
+.ai-project-link-drawer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ai-project-link-drawer-row strong { display: block; font-size: 13px; color: var(--text); }
+.ai-project-link-drawer-row small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; overflow-wrap: anywhere; }
+.ai-project-link-drawer-row code { font-family: var(--mono); font-size: 10px; color: var(--muted-strong); }
+.ai-project-link-drawer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.ai-project-link-turn { width: 100%; display: flex; flex-direction: column; }
+.ai-project-link-warning, .ai-project-link-card, .ai-project-link-tools, .ai-project-link-stream-banner { width: min(740px, 100%); margin: 10px auto; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); overflow-wrap: anywhere; }
+.ai-project-link-drawer .ai-project-link-card { width: auto; margin: 0; padding: 12px 14px; background: var(--surface); }
 .ai-project-link-warning { border-inline-start: 4px solid var(--accent); }
-.ai-project-link-timeline { list-style: none; padding: 0; }
-.ai-project-link-session pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.ai-project-link-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.ai-project-link-dialog label { display: grid; gap: 8px; margin-block: 12px; }
-.ai-project-link-dialog input, .ai-project-link-dialog textarea, .ai-project-link-dialog select { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg); font: inherit; }
-.ai-project-link-dialog textarea { resize: vertical; }
+.ai-project-link-warning strong { display: block; margin-bottom: 4px; font-size: 13px; }
+.ai-project-link-warning p, .ai-project-link-card p { margin: 6px 0; font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
+.ai-project-link-warning-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.ai-project-link-card h3 { margin: 0 0 8px; font-family: var(--serif); font-size: 15px; }
+.ai-project-link-card h4 { margin: 10px 0 4px; font-size: 12px; color: var(--muted-strong); }
+.ai-project-link-card label { display: grid; gap: 6px; margin-block: 8px; font-size: 12px; color: var(--muted-strong); }
+.ai-project-link-card input, .ai-project-link-card select { width: 100%; min-width: 0; min-height: 38px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg); font: inherit; }
+.ai-project-link-card button, .ai-project-link-warning button, .ai-project-link-actions button, .ai-project-link-stream-banner button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text); background: var(--surface-soft); font-size: 12px; cursor: pointer; }
+.ai-project-link-card button:disabled, .ai-project-link-warning button:disabled, .ai-project-link-actions button:disabled { opacity: .5; cursor: default; }
+.ai-project-link-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ai-project-link-drawer-row .ai-project-link-actions { margin-top: 0; }
+.ai-project-link-approval { border-color: var(--accent); }
+.ai-project-link-approval > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ai-project-link-approval > header small { color: var(--accent-strong); font-size: 11px; }
+.ai-project-link-tools { padding: 10px 14px; font-size: 12px; color: var(--muted-strong); }
+.ai-project-link-tools > summary { cursor: pointer; font-weight: 500; }
+.ai-project-link-tools ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.ai-project-link-tools li { padding-top: 6px; border-top: 1px solid var(--border); display: grid; gap: 2px; }
+.ai-project-link-tools li span { color: var(--muted); font-size: 11px; white-space: pre-wrap; }
+.ai-project-link-stream-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted-strong); }
+.ai-project-link-offline-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 28px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); font-size: 12px; color: var(--text); flex-shrink: 0; }
+.ai-project-link-offline-bar button { min-height: 40px; padding: 6px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface-raised); color: var(--accent-strong); font-size: 12px; font-weight: 500; cursor: pointer; }
+@media (max-width: 760px) { .ai-project-link-offline-bar { padding: 10px 16px; } }
+.ai-project-link-composer-meta { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-history-link-online { color: var(--success); font-weight: 500; }
 @media (max-width: 760px) {
-  .ai-project-link-dialog { inset-block: var(--ai-viewport-top, 0px) calc(100% - var(--ai-viewport-top, 0px) - var(--ai-viewport-height, 100dvh)); margin-block: auto; }
-  .ai-project-link-layout { grid-template-columns: minmax(0, 1fr); }
-  .ai-project-link-layout > nav { border-right: 0; border-bottom: 1px solid var(--border); }
-  .ai-project-link-session { padding: 16px; }
-  .ai-project-link-dialog input, .ai-project-link-dialog textarea, .ai-project-link-dialog select { font-size: 16px; }
+  .ai-project-link-drawer { padding: 12px 16px; }
+  .ai-project-link-card input, .ai-project-link-card select { font-size: 16px; }
 }

@@ -40,6 +40,7 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 		// 电脑主动联网，使用一次性配对码换取独立设备凭据；每个调用仍核对当前所有者。
 		bridge := v1.Group("/device/ai")
 		bridge.POST("/shared", h.SyncShared)
+		bridge.POST("/cloud-sync", h.CloudSync)
 		bridge.POST("/register", h.RegisterBridge)
 		bridge.POST("/heartbeat", h.BridgeHeartbeat)
 		bridge.POST("/offline-history", h.BridgeOfflineHistory)
