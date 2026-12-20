@@ -103,6 +103,21 @@ func (h *AIProjectLinkHandler) AdminDisable(c *gin.Context) {
 	projectLinkWrite(c, &view, nil)
 }
 
+func (h *AIProjectLinkHandler) AdminDelete(c *gin.Context) {
+	ctx, cancel, adminID := projectLinkRequest(c, 4096)
+	defer cancel()
+	var req dto.AIProjectLinkAdminDeleteReq
+	if c.ShouldBindJSON(&req) != nil {
+		projectLinkWrite(c, nil, common.ParamErr)
+		return
+	}
+	if err := h.app.DeleteLinkByAdmin(ctx, service.AIProjectLinkAdminDeleteCommand{AdminID: adminID, LinkID: req.LinkID}); err != nil {
+		projectLinkWrite(c, nil, err)
+		return
+	}
+	projectLinkWrite(c, &dto.AIProjectLinkAdminDeleteResp{Deleted: true}, nil)
+}
+
 func (h *AIProjectLinkHandler) Send(c *gin.Context) {
 	ctx, cancel, adminID := projectLinkRequest(c, 32<<10)
 	defer cancel()

@@ -582,22 +582,6 @@ function AIWorkspace() {
     requestAnimationFrame(() => document.getElementById('ai-question')?.focus({ preventScroll: true }))
   }
 
-  function openShared() {
-    if (!sharedAvailable || sending || waiting || importBusy || attachmentLock.current) return
-    if (bridgeAttachments.length) { setError(t('发送或移除附件后再切换聊天模式。')); return }
-    if (sharedMode) { historyDialog.current?.close(); questionField.current?.focus({ preventScroll: true }); return }
-    const bound = overview?.conversations.filter(item => item.shared_record_id === SHARED_RECORD_ID && !item.origin_import_id)
-      .sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || Number(b.model_key === modelKey) - Number(a.model_key === modelKey) || Date.parse(b.update_at) - Date.parse(a.update_at))[0]
-    const preserveRequest = bound && request.current?.conversation === bound.id && request.current.sharedRecordID === SHARED_RECORD_ID
-    if (!preserveRequest) request.current = null
-    importRequest.current?.abort(); setUnavailableImportID(''); setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false); setProjectLinkID('')
-    setSelected(bound?.id || ''); setConversation(current => bound && current?.id === bound.id ? current : null)
-    clearModelChoice()
-    if (bound) setModelKey(preserveRequest ? request.current!.modelKey : bound.model_key || 'default')
-    setContextMode('project'); setSharedMode(true); setSharedError(''); setError(''); setImportError(''); bridgeRequest.current = null
-    followLatest.current = true; historyDialog.current?.close(); questionField.current?.focus({ preventScroll: true })
-  }
-
   function changeModel(key: AIModelKey) {
     if (importUnavailable || sending || waiting || importBusy || attachmentLock.current || (!originalMode && key === modelKey)) return
     if (request.current) { setError(t('上次发送结果尚未确认，请先重试或核对后再切换模型。')); return }
@@ -794,7 +778,7 @@ function AIWorkspace() {
     const source = aiReplyModelName(message.model_key, modelOptions)
     return source ? `${source} · ${t('服务器回复')}` : t(message.id.startsWith('api-answer-') ? '服务器回复' : 'AI 助手')
   }
-  const availableConversations = overview?.conversations.filter(item => (!item.origin_import_id || importsLoaded && imports.some(value => value.id === item.origin_import_id)) && !(sharedAvailable && item.shared_record_id === SHARED_RECORD_ID && !item.origin_import_id)) || []
+  const availableConversations = overview?.conversations.filter(item => !item.origin_import_id || importsLoaded && imports.some(value => value.id === item.origin_import_id)) || []
   const prompts = privateKnowledge ? [
     { icon: 'book', title: '练习面试', question: '按照资料里的学习进度，继续问我一道面试题。' },
     { icon: 'code', title: '理解项目', question: '结合我的项目，解释 JWT 为什么需要 token_version。' },
@@ -809,14 +793,18 @@ function AIWorkspace() {
     ...availableConversations.map(item => ({ id: item.id, title: item.title, updatedAt: item.update_at, source: 'web' as const, model: item.model_key, link: undefined as ProjectLink | undefined })),
     ...imports.map(item => ({ id: item.id, title: item.title, updatedAt: item.updated_at, source: 'codex' as const, model: undefined, link: undefined as ProjectLink | undefined })),
     ...(sharedAvailable ? projectLinks.map(item => ({ id: item.link_id, title: item.workspace_label || item.project_id, updatedAt: item.updated_at, source: 'link' as const, model: undefined, link: item })) : []),
-  ].sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || `${a.source}:${a.id}`.localeCompare(`${b.source}:${b.id}`))
+  ].sort((a, b) => {
+    const aActiveLink = a.source === 'link' && a.link?.enabled ? 1 : 0
+    const bActiveLink = b.source === 'link' && b.link?.enabled ? 1 : 0
+    if (aActiveLink !== bActiveLink) return bActiveLink - aActiveLink
+    return (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || `${a.source}:${a.id}`.localeCompare(`${b.source}:${b.id}`)
+  })
   const renderHistory = () => overview && <>
     <div className="ai-project-card"><span className="ai-project-mark">Y<span>.</span></span><div><strong>{privateKnowledge ? 'yia-blog' : t('通用聊天')}</strong><small>{t(privateKnowledge ? '项目与面试资料' : '独立对话')}</small></div></div>
     <button type="button" className="ai-new-thread" disabled={sending} onClick={() => choose('')}><UiIcon name="plus" size={17} />{t('新建对话')}</button>
-    {sharedAvailable && <button type="button" className="ai-tool-button" aria-pressed={sharedMode} disabled={sending || waiting || importBusy || attachmentBusy} onClick={openShared}><UiIcon name="book" size={17} />{t('模拟面试')}</button>}
     <p className="ai-rail-label">{t('历史对话')}</p>
     <AIHistoryList label={t('历史对话')}>
-      {historyEntries.map(item => <button type="button" key={`${item.source}:${item.id}`} data-history-source={item.source} disabled={sending || importBusy || attachmentBusy} aria-current={(item.source === 'link' ? projectLinkID === item.id : item.source === 'codex' ? !projectLinkID && originalMode && localThreadID === item.id : !projectLinkID && !originalMode && selected === item.id) ? 'true' : undefined} onClick={() => item.source === 'link' ? openProjectLink(item.id) : item.source === 'codex' ? void readImport(item.id) : choose(item.id)}><UiIcon name={item.source === 'link' ? 'folder' : 'comment'} size={15} /><span><strong>{item.title}</strong><span className="ai-history-meta"><span className="ai-history-source">{item.source === 'link' && item.link ? projectLinkEngineLabel(item.link.engine) : item.source === 'codex' ? 'Codex' : t('网页')}</span>{item.source === 'link' && item.link && <span className={`ai-history-model${item.link.enabled && item.link.online ? ' ai-history-link-online' : ''}`}>{t(projectLinkStateLabel(item.link))}</span>}{item.source === 'web' && item.model && <span className="ai-history-model">{aiReplyModelName(item.model, modelOptions)}</span>}<small>{new Date(item.updatedAt).toLocaleDateString()}</small></span></span></button>)}
+      {historyEntries.map(item => <button type="button" key={`${item.source}:${item.id}`} data-history-source={item.source} className={item.source === 'link' && item.link && !item.link.enabled ? 'ai-history-link-closed' : undefined} disabled={sending || importBusy || attachmentBusy} aria-current={(item.source === 'link' ? projectLinkID === item.id : item.source === 'codex' ? !projectLinkID && originalMode && localThreadID === item.id : !projectLinkID && !originalMode && selected === item.id) ? 'true' : undefined} onClick={() => item.source === 'link' ? openProjectLink(item.id) : item.source === 'codex' ? void readImport(item.id) : choose(item.id)}><UiIcon name={item.source === 'link' ? 'folder' : 'comment'} size={15} /><span><strong>{item.title}</strong><span className="ai-history-meta"><span className="ai-history-source">{item.source === 'link' && item.link ? projectLinkEngineLabel(item.link.engine) : item.source === 'codex' ? 'Codex' : t('网页')}</span>{item.source === 'link' && item.link && <span className={`ai-history-model${item.link.enabled && item.link.online ? ' ai-history-link-online' : ''}`}>{t(projectLinkStateLabel(item.link))}</span>}{item.source === 'web' && item.model && <span className="ai-history-model">{aiReplyModelName(item.model, modelOptions)}</span>}<small>{new Date(item.updatedAt).toLocaleDateString()}</small></span></span></button>)}
       {!historyEntries.length && <p className="ai-rail-empty">{t(!importsLoaded && overview.conversations.some(item => item.origin_import_id) ? '本地会话目录同步中…' : '你的对话会保存在这里。')}</p>}
     </AIHistoryList>
     {overviewRefreshError && <div className="ai-overview-error"><p className="form-error" role="alert">{t('对话列表暂时无法刷新，已发送的消息已保留。')}</p><button type="button" className="ai-tool-button" disabled={overviewRefreshBusy || sending} onClick={() => { void refreshOverview() }}>{t('重新加载')}</button></div>}
@@ -856,7 +844,7 @@ function AIWorkspace() {
       {loading ? <StatePanel kind="loading" title={t('正在读取对话…')} /> : loadError ? <StatePanel kind="error" message={loadError} onRetry={() => { void load() }} /> : overview && <>
         <div className="ai-layout">
           <aside className="ai-sidebar">{renderHistory()}</aside>
-          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat">
+          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} onDeleted={id => { setProjectLinks(current => current.filter(item => item.link_id !== id)); if (projectLinkID === id) setProjectLinkID('') }} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat">
             <div className="ai-chat-toolbar"><h2>{sharedMode ? t('模拟面试') : importUnavailable ? t('本地 Codex 历史') : activeHistoryID ? importHistory?.id === activeHistoryID ? importHistory.title : t('本地 Codex 历史') : conversation?.title || t(originImportID ? '继续本地对话' : '新建对话')}</h2>{!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}<button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}</button>{selected && !originalMode && !importUnavailable && <button type="button" className="icon-button" aria-label={t('删除对话')} title={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
             <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" /><div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content">
               {!sharedMode && !importUnavailable && !activeHistoryID && !conversation?.messages?.length && <div className="ai-empty"><div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div><p className="eyebrow">YIA-BLOG / YOUR WORKSPACE</p><h2>{t('今天想聊什么？')}</h2><p>{t('练一道面试题，或把项目里的一个问题讲清楚。')}</p><div className="ai-prompts">{prompts.map(prompt => <button type="button" key={prompt.title} onClick={() => { setInput(t(prompt.question)); document.getElementById('ai-question')?.focus({ preventScroll: true }) }}><UiIcon name={prompt.icon} size={19} /><strong>{t(prompt.title)}</strong><span>{t(prompt.question)}</span><UiIcon name="arrow" size={15} /></button>)}</div></div>}

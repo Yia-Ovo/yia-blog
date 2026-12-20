@@ -63,6 +63,7 @@ func (r *Router) aiProjectLinkRouter(v1 *gin.RouterGroup) {
 	adminLink.GET("/list", h.List)
 	adminLink.GET("/detail", h.Detail)
 	adminLink.POST("/disable", h.AdminDisable)
+	adminLink.POST("/delete", h.AdminDelete)
 	adminLink.POST("/send", h.Send)
 	adminLink.POST("/review", h.Review)
 	adminLink.POST("/handoff/sol", h.HandoffSol)

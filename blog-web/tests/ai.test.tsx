@@ -173,19 +173,6 @@ it.each(['gemini', 'cc'] as const)('keeps an unconfirmed send bound to its origi
   expect(bodies[1]).toEqual(bodies[0])
 })
 
-it.each(['gemini', 'cc'] as const)('preserves the shared conversation binding when selecting %s', async model => {
-  const { saved, bodies } = existingModelChat(false, true)
-  await open()
-  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.trim() === '模拟面试')!.click() })
-  await change('#ai-question', '用新模型继续三端面试')
-  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
-  await act(async () => document.querySelector<HTMLButtonElement>(`.ai-model-picker-options [data-model-key="${model}"]`)!.click())
-  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('模拟面试')
-  expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
-  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(bodies[0]).toMatchObject({ conversation_id: saved.id, model_key: model, context_mode: 'project', shared_record_id: 'shared-go-interview' })
-})
-
 it.each(['gemini', 'cc'] as const)('does not replace an unsent %s choice with a late conversation response', async model => {
   const { saved } = existingModelChat()
   const original = vi.mocked(fetch).getMockImplementation()!
@@ -380,32 +367,6 @@ it('keeps the same request and conversation IDs after the submit response is los
   await open(); await change('#ai-question', '解释 JWT')
   for (let i = 0; i < 2; i++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0])
-})
-
-it('continues an existing shared conversation and preserves its binding on retry', async () => {
-  const original = vi.mocked(fetch).getMockImplementation()!
-  const shared = { ...completed, title: '三端面试', context_mode: 'project', model_key: 'gemini', shared_record_id: 'shared-go-interview' }
-  const requests: Record<string, string>[] = []
-  vi.mocked(fetch).mockImplementation(async (url, options) => {
-    const path = String(url)
-    if (path.includes('/shared')) return reply({ revision: 1, context: '', context_hash: '', total: 0, next_before: 0, messages: [] })
-    if (path.includes('/overview')) return reply({ model: 'gpt-test', models: [{ id: 'default', name: 'GPT', model: 'gpt-test' }, { id: 'gemini', name: 'Gemini', model: 'gemini-test' }], daily_limit: 50, used: 0, private_knowledge_enabled: true, knowledge_documents: 12, memory: '', conversations: [{ ...shared, messages: undefined }] })
-    if (path.includes('/conversation')) return reply(shared)
-    if (path.includes('/send')) {
-      requests.push(JSON.parse(options!.body as string))
-      if (requests.length === 1) throw new TypeError('connection lost')
-      return reply(shared)
-    }
-    return original(url, options)
-  })
-  await open()
-  await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.trim() === '模拟面试')!.click() })
-  await change('#ai-question', '继续这一题')
-  for (let i = 0; i < 2; i++) await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
-  expect(requests).toHaveLength(2)
-  expect(requests[1]).toEqual(requests[0])
-  expect(requests[0]).toMatchObject({ conversation_id: shared.id, context_mode: 'project', model_key: 'gemini', shared_record_id: shared.shared_record_id })
-  expect(container.querySelector('[aria-label="长期记忆"]')).toBeNull()
 })
 
 it('does not request private data with only a regular user session', async () => {

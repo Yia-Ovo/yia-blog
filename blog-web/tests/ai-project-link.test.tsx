@@ -73,6 +73,7 @@ beforeEach(() => {
       input.reviewed_at = new Date().toISOString(); return reply(input)
     }
     if (url.endsWith('/disable')) { state.link.enabled = false; return reply(state.link) }
+    if (url.endsWith('/delete')) { return reply({ deleted: true }) }
     if (url.endsWith('/approval')) return reply({ ...approval(body.approval_id), decision: body.decision, status: 'resolved' })
     if (url.endsWith('/send')) return reply({ ...state.inputs[0], ...body, status: 'queued', sequence: 3, source: 'mobile' })
     if (url.endsWith('/handoff/sol')) return reply({ handoff_id: 'ho_test_0000000001', link_id: link.link_id, from_epoch: 1, to_epoch: 2, from_engine: 'cc', from_session_id: link.native_session_id, to_engine: 'sol', stage: 'awaiting_stop_ack', trigger_reason: body.trigger_reason, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -221,6 +222,20 @@ it('disables linking explicitly from session controls, retaining history and pre
   expect(requests[0]!.path).toContain('/disable')
 })
 
+it('allows deleting a closed project link from web/mobile after confirmation', async () => {
+  state.link.enabled = false
+  state.link.online = false
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const onDeleted = vi.fn()
+  render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onDeleted={onDeleted} />)
+  const buttons = await screen.findAllByRole('button', { name: '删除此记录' })
+  fireEvent.click(buttons[0]!)
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(link.link_id))
+  expect(confirmSpy).toHaveBeenCalledOnce()
+  expect(requests[0]!.path).toContain('/delete')
+  expect(requests[0]!.body).toEqual({ link_id: link.link_id })
+})
+
 it('integrates project links into AIView history list for owner and hides them for normal admins', async () => {
   const original = fetch
   const overview = {
@@ -235,6 +250,7 @@ it('integrates project links into AIView history list for owner and hides them f
   }))
   const { unmount } = render(<MemoryRouter><AIView /></MemoryRouter>)
   const linkButtons = await screen.findAllByRole('button', { name: /Main workspace/ })
+  expect(document.querySelector('.ai-sidebar')?.textContent).not.toContain('模拟面试')
   fireEvent.click(linkButtons[0]!)
   await screen.findByText('Question 1')
   expect(screen.queryByRole('button', { name: '项目双端互通' })).toBeNull()
@@ -264,6 +280,17 @@ it('shows offline cloud continuation button when computer is offline and invokes
   const btn = await screen.findByRole('button', { name: '切到云端模型继续' })
   fireEvent.click(btn)
   expect(onCloud).toHaveBeenCalledOnce()
+})
+
+it('suppresses trivial ok receipt on completed replies while keeping real error messages', async () => {
+  state.inputs = [
+    { ...state.inputs[1]!, sequence: 1, status: 'completed', answer: 'Real answer text', message: 'ok' },
+    { ...state.inputs[0]!, sequence: 2, status: 'failed', answer: '', message: 'execution timed out' },
+  ]
+  await openChat()
+  expect(screen.getByText('Real answer text')).toBeTruthy()
+  expect(screen.queryByText(/^ok$/i)).toBeNull()
+  expect(screen.getByText('execution timed out')).toBeTruthy()
 })
 
 it('uses admin identity for every HTTP route and supports caller-provided abort', async () => {

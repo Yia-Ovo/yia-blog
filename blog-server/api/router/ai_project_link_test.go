@@ -115,6 +115,7 @@ func TestAIProjectLinkRouterAuthIsolationAndFull14Routes(t *testing.T) {
 		{http.MethodGet, "/admin/ai/link/list"},
 		{http.MethodGet, "/admin/ai/link/detail?link_id=lnk_0000000000000001"},
 		{http.MethodPost, "/admin/ai/link/disable"},
+		{http.MethodPost, "/admin/ai/link/delete"},
 		{http.MethodPost, "/admin/ai/link/send"},
 		{http.MethodPost, "/admin/ai/link/review"},
 		{http.MethodPost, "/admin/ai/link/handoff/sol"},
@@ -226,12 +227,26 @@ func TestAIProjectLinkRouterAuthIsolationAndFull14Routes(t *testing.T) {
 		t.Fatalf("unexpected ack-stop response: %s (%v)", w.Body.String(), err)
 	}
 
+	// 活跃绑定禁止直接删除
+	if w, code := managementRequest(t, engine, http.MethodPost, "/admin/ai/link/delete", consts.AdminTokenKey, ownerToken, `{"link_id":"`+linkID+`"}`); code == common.OK.Code {
+		t.Fatalf("expected active link delete rejected, got %s", w.Body.String())
+	}
+
 	// 设备关闭 & 管理员幂等关闭
 	if w, code := deviceHTTPRequest(t, engine, "/device/ai/link/disable", deviceToken, `{"link_id":"`+linkID+`","instance_id":"inst_000000000000001"}`); code != common.OK.Code {
 		t.Fatalf("device disable failed: %s", w.Body.String())
 	}
 	if w, code := managementRequest(t, engine, http.MethodPost, "/admin/ai/link/disable", consts.AdminTokenKey, ownerToken, `{"link_id":"`+linkID+`"}`); code != common.OK.Code {
 		t.Fatalf("admin disable failed: %s", w.Body.String())
+	}
+
+	// 已关闭绑定允许管理员清理删除，并从列表中彻底消失
+	if w, code := managementRequest(t, engine, http.MethodPost, "/admin/ai/link/delete", consts.AdminTokenKey, ownerToken, `{"link_id":"`+linkID+`"}`); code != common.OK.Code {
+		t.Fatalf("admin delete closed link failed: %s", w.Body.String())
+	}
+	w, code = managementRequest(t, engine, http.MethodGet, "/admin/ai/link/list", consts.AdminTokenKey, ownerToken, "")
+	if code != common.OK.Code || strings.Contains(w.Body.String(), linkID) {
+		t.Fatalf("expected deleted link removed from list, got %s", w.Body.String())
 	}
 
 	// 4. 校验旧 AIBridgeState 文件零修改，且既有 /admin/ai/bridge 路由不受影响

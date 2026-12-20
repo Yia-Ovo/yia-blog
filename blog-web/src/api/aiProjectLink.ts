@@ -51,6 +51,7 @@ export const aiProjectLinkApi = {
   list: (signal?: AbortSignal) => request<{ links: ProjectLink[] }>('/admin/ai/link/list', { identity: 'admin', signal }),
   detail: (link_id: string, signal?: AbortSignal) => request<ProjectDetail>('/admin/ai/link/detail', { identity: 'admin', query: { link_id }, signal }),
   disable: (link_id: string, signal?: AbortSignal) => request<ProjectLink>('/admin/ai/link/disable', { identity: 'admin', method: 'POST', body: { link_id }, signal }),
+  delete: (link_id: string, signal?: AbortSignal) => request<{ deleted: boolean }>('/admin/ai/link/delete', { identity: 'admin', method: 'POST', body: { link_id }, signal }),
   send: (command: ReturnType<typeof createProjectInput>, signal?: AbortSignal) => request<ProjectInput>('/admin/ai/link/send', { identity: 'admin', method: 'POST', body: command, signal }),
   review: (link_id: string, request_id: string, signal?: AbortSignal) => request<ProjectInput>('/admin/ai/link/review', { identity: 'admin', method: 'POST', body: { link_id, request_id }, signal }),
   handoff: (link_id: string, trigger_reason: TriggerReason, target_sol_session_id?: string, signal?: AbortSignal) => request<ProjectHandoff>('/admin/ai/link/handoff/sol', { identity: 'admin', method: 'POST', body: { link_id, trigger_reason, target_sol_session_id: target_sol_session_id || undefined }, signal }),

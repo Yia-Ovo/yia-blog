@@ -126,6 +126,14 @@ type AIProjectLinkAdminDisableReq struct {
 	LinkID string `json:"link_id" binding:"required,min=16,max=64"`
 }
 
+type AIProjectLinkAdminDeleteReq struct {
+	LinkID string `json:"link_id" binding:"required,min=16,max=64"`
+}
+
+type AIProjectLinkAdminDeleteResp struct {
+	Deleted bool `json:"deleted"`
+}
+
 type AIProjectLinkSendReq struct {
 	LinkID        string   `json:"link_id" binding:"required,min=16,max=64"`
 	RequestID     string   `json:"request_id" binding:"required,min=16,max=64"`

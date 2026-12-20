@@ -437,6 +437,57 @@ func (s *AIProjectLinkDomainService) DisableLinkByAdmin(state *do.ProjectLinkSta
 	return disableLink(state, link, now), nil
 }
 
+// DeleteLinkByAdmin 网页/手机端清理已关闭的项目互通记录；活跃绑定与含未核对结果的绑定拒绝删除。
+func (s *AIProjectLinkDomainService) DeleteLinkByAdmin(state *do.ProjectLinkState, access do.AIAccess, linkID string, now time.Time) error {
+	if err := s.AuthorizeState(state, access); err != nil {
+		return err
+	}
+	if !isValidProjectLinkID(linkID) {
+		return common.ParamErr
+	}
+	s.Expire(state, now)
+	idx := findLinkIndex(state, linkID)
+	if idx < 0 {
+		return common.ParamErr.WithMsg("项目互通绑定不存在。")
+	}
+	link := &state.Links[idx]
+	if link.AdminID != access.AdminID {
+		return common.PermissionErr
+	}
+	if link.Enabled {
+		return common.ParamErr.WithMsg("请先关闭项目互通后再删除记录。")
+	}
+	if firstUnreviewedUncertainInputID(state, linkID) != "" {
+		return common.ParamErr.WithMsg("存在未核对的执行结果，请先核对后再删除。")
+	}
+	state.Links = append(state.Links[:idx], state.Links[idx+1:]...)
+
+	inputs := state.Inputs[:0]
+	for _, item := range state.Inputs {
+		if item.LinkID != linkID {
+			inputs = append(inputs, item)
+		}
+	}
+	state.Inputs = inputs
+
+	handoffs := state.Handoffs[:0]
+	for _, item := range state.Handoffs {
+		if item.LinkID != linkID {
+			handoffs = append(handoffs, item)
+		}
+	}
+	state.Handoffs = handoffs
+
+	ledgers := state.Ledgers[:0]
+	for _, item := range state.Ledgers {
+		if item.LinkID != linkID {
+			ledgers = append(ledgers, item)
+		}
+	}
+	state.Ledgers = ledgers
+	return nil
+}
+
 // DisableLinkByDevice 本机 CLI/MCP 显式关闭指定绑定，须校验设备与控制端实例归属。
 func (s *AIProjectLinkDomainService) DisableLinkByDevice(state *do.ProjectLinkState, access do.AIAccess, deviceID, linkID, instanceID string, now time.Time) (*do.ProjectLink, error) {
 	if err := s.AuthorizeState(state, access); err != nil {

@@ -36,6 +36,11 @@ type AIProjectLinkAdminDisableCommand struct {
 	LinkID  string
 }
 
+type AIProjectLinkAdminDeleteCommand struct {
+	AdminID uint64
+	LinkID  string
+}
+
 type AIProjectLinkSendCommand struct {
 	AdminID       uint64
 	LinkID        string
@@ -342,6 +347,18 @@ func (s *AIProjectLinkAppService) DisableLinkByAdmin(ctx context.Context, cmd AI
 	}
 	s.notifyRealtimeDisabled(result)
 	return &result, nil
+}
+
+func (s *AIProjectLinkAppService) DeleteLinkByAdmin(ctx context.Context, cmd AIProjectLinkAdminDeleteCommand) error {
+	access, _, err := s.authorizeOwner(ctx, cmd.AdminID)
+	if err != nil {
+		return err
+	}
+	now := s.currentTime()
+	err = s.repo.Update(ctx, access.AdminID, func(st *do.ProjectLinkState) error {
+		return s.domain.DeleteLinkByAdmin(st, access, cmd.LinkID, now)
+	})
+	return projectLinkStorageError(err)
 }
 
 func (s *AIProjectLinkAppService) SendMobileInput(ctx context.Context, cmd AIProjectLinkSendCommand) (*do.ProjectLinkInput, error) {

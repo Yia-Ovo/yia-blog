@@ -34,10 +34,11 @@ export interface AIProjectLinkChatProps {
   readingMode?: boolean
   onToggleReading?: () => void
   onContinueCloud?: () => void
+  onDeleted?: (linkId: string) => void
   onLink?: (link: ProjectLink) => void
 }
 
-export default function AIProjectLinkChat({ linkId, initialLink, readingMode = false, onToggleReading, onContinueCloud, onLink }: AIProjectLinkChatProps) {
+export default function AIProjectLinkChat({ linkId, initialLink, readingMode = false, onToggleReading, onContinueCloud, onDeleted, onLink }: AIProjectLinkChatProps) {
   const { t } = useI18n()
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
   const [approvals, setApprovals] = useState<Record<string, ProjectApproval>>({})
@@ -205,6 +206,15 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     })
   }
 
+  const removeClosedLink = () => {
+    if (!detail || detail.link.enabled || unresolved.length > 0 || busy) return
+    if (!window.confirm(t('删除此已关闭的项目互通记录？'))) return
+    void act(async signal => {
+      await aiProjectLinkApi.delete(linkId, signal)
+      if (!signal.aborted) onDeleted?.(linkId)
+    })
+  }
+
   const statusText = (status: ProjectInput['status']) => ({
     queued: '等待电脑领取',
     claimed: '电脑已领取',
@@ -219,12 +229,15 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
   return <div className="ai-chat ai-project-link-chat" aria-label={t('项目互通详情')}>
     <div className="ai-chat-toolbar">
       <h2>{activeLink ? activeLink.workspace_label : t('项目双端互通')}</h2>
-      {activeLink && <span className="ai-quota">
-        {engineLabel} · {t(activeLink.online ? '在线' : '离线')} · {t(activeLink.writer_state)} · {t(activeLink.enabled ? '互通已开启' : '互通已关闭')}
+      {activeLink && <span className={`ai-quota${activeLink.enabled && activeLink.online ? ' ai-history-link-online' : ''}`}>
+        {engineLabel} · {t(projectLinkStateLabel(activeLink))}
       </span>}
       <button type="button" className="ai-tool-button" aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
         <UiIcon name="code" size={15} />{t('会话控制')}
       </button>
+      {detail && !detail.link.enabled && <button type="button" className="icon-button" aria-label={t('删除此记录')} title={t('删除此记录')} disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>
+        <UiIcon name="trash" size={16} />
+      </button>}
       {onToggleReading && <button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="project-link-composer" onClick={onToggleReading}>
         <UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}
       </button>}
@@ -235,14 +248,14 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
         <div className="ai-project-link-drawer-row">
           <div>
             <strong>{detail.link.workspace_label}</strong>
-            <small>{detail.link.project_id} · {engineLabel} · {t('执行版本')} {detail.link.switch_epoch} · <code>{detail.link.workspace_id} · {linkId}</code></small>
+            <small>{detail.link.project_id} · {engineLabel} · {t(detail.link.writer_state)} · {t(detail.link.enabled ? '互通已开启' : '互通已关闭')} · {t('执行版本')} {detail.link.switch_epoch} · <code>{detail.link.workspace_id} · {linkId}</code></small>
           </div>
           <div className="ai-project-link-actions">
             <button type="button" disabled={busy} onClick={() => setRetry(value => value + 1)}>{t('重新连接实时流')}</button>
-            <button type="button" disabled={!detail.link.enabled || busy} onClick={() => { void act(async signal => {
+            {detail.link.enabled ? <button type="button" disabled={busy} onClick={() => { void act(async signal => {
               const link = await aiProjectLinkApi.disable(linkId, signal)
               if (!signal.aborted) { revision.current++; setDetail(current => current ? { ...current, link } : current) }
-            }) }}>{t('关闭互通')}</button>
+            }) }}>{t('关闭互通')}</button> : <button type="button" disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>{t('删除此记录')}</button>}
           </div>
         </div>
 
@@ -299,19 +312,20 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
           {sortedInputs.map(item => {
             const answerText = item.answer || streams[item.request_id] || ''
             const waitingReply = !answerText && ['queued', 'claimed', 'running'].includes(item.status)
+            const displayMessage = item.message && !(item.status === 'completed' && item.message.trim().toLowerCase() === 'ok') ? item.message : ''
             return <div key={item.request_id} className="ai-project-link-turn">
               <article className="ai-message ai-message-user">
                 <span className="ai-message-label">{t(item.source === 'mobile' ? '手机' : '电脑终端')} · #{item.sequence}</span>
                 <p>{item.content}</p>
               </article>
-              {(answerText || waitingReply || item.message || item.status === 'failed' || item.status === 'uncertain' || item.status === 'stale_archived') && <article className="ai-message ai-message-assistant">
+              {(answerText || waitingReply || displayMessage || item.status === 'failed' || item.status === 'uncertain' || item.status === 'stale_archived') && <article className="ai-message ai-message-assistant">
                 <span className="ai-message-label">
                   <span className="ai-author-mark" aria-hidden="true">Y.</span>
                   {engineLabel} · {t(statusText(item.status))} · {t('执行版本')} {item.switch_epoch}
                 </span>
                 {waitingReply && <p className="ai-waiting" role="status">{t(item.status === 'queued' ? '等待电脑领取…' : '正在实时回答…')}</p>}
                 {answerText && <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(answerText) }} />}
-                {item.message && <p className={item.status === 'failed' || item.status === 'uncertain' ? 'form-error' : 'small-help'}>{item.message}</p>}
+                {displayMessage && <p className={item.status === 'failed' || item.status === 'uncertain' ? 'form-error' : 'small-help'}>{displayMessage}</p>}
               </article>}
             </div>
           })}
@@ -348,9 +362,17 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
       {showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /><span>{t('最新消息')}</span></button>}
     </div>
 
-    {detail && (!detail.link.online || !detail.link.enabled) && onContinueCloud && <div className="ai-project-link-offline-bar" role="status">
-      <span>{t('电脑当前离线，可切到云端 CC / Neon 继续；开机后本机 CLI 自动回同步增量。')}</span>
+    {detail && detail.link.enabled && !detail.link.online && onContinueCloud && <div className="ai-project-link-offline-bar" role="status">
+      <span>{t('项目互通（yia-link）当前离线，可切到云端 CC / Neon 继续；本机恢复在线后 CLI 自动回同步增量。')}</span>
       <button type="button" onClick={onContinueCloud}>{t('切到云端模型继续')}</button>
+    </div>}
+
+    {detail && !detail.link.enabled && <div className="ai-project-link-offline-bar" role="status">
+      <span>{t('互通已关闭，可删除此记录或切到云端模型继续。')}</span>
+      <div className="ai-project-link-actions">
+        <button type="button" disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>{t('删除此记录')}</button>
+        {onContinueCloud && <button type="button" onClick={onContinueCloud}>{t('切到云端模型继续')}</button>}
+      </div>
     </div>}
 
     <form id="project-link-composer" className="ai-composer" onSubmit={send} aria-busy={busy}>
@@ -359,7 +381,7 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
         <textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
         <div className="ai-input-actions">
           <span className="ai-project-link-composer-meta">
-            {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '电脑在线' : '电脑离线') : '互通已关闭')}` : t('项目双端互通')}
+            {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '互通在线' : '互通离线') : '互通已关闭')}` : t('项目双端互通')}
             {connected && activeLink?.enabled ? ` · ${t('实时流已连接')}` : ''}
           </span>
           <button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} title={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim()}>
