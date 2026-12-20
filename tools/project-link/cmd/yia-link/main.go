@@ -24,6 +24,7 @@ import (
 	"yia-link/internal/protocol"
 	"yia-link/internal/realtime"
 	"yia-link/internal/state"
+	"yia-link/internal/terminal"
 	"yia-link/internal/worker"
 	"yia-link/internal/workspace"
 )
@@ -52,6 +53,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runLedger(ctx, args[1:], stdout, stderr)
 	case "sync-cloud":
 		return runSyncCloud(ctx, args[1:], stdout, stderr)
+	case "chat", "attach":
+		return runChat(ctx, args[1:], stdin, stdout, stderr)
 	case "daemon":
 		return runDaemon(ctx, args[1:], stderr)
 	case "-h", "--help", "help":
@@ -71,6 +74,7 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  hook    Lifecycle Hook entrypoint: --engine <agy|claude|codex> [--event <name>]")
 	_, _ = fmt.Fprintln(w, "  ledger     Git-backed Session Ledger commands: snapshot | show")
 	_, _ = fmt.Fprintln(w, "  sync-cloud Pull offline mobile cloud Q&A delta into .private/08-云端续聊同步/")
+	_, _ = fmt.Fprintln(w, "  chat       Attach local terminal to running shared yia-link daemon (alias: attach)")
 	_, _ = fmt.Fprintln(w, "  daemon     Serial worker daemon (--engine-mode <real|stub>, WS tunnel + local IPC approval)")
 }
 
@@ -648,6 +652,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 
 	var approvalBridge *approval.Bridge
+	var termHub *terminal.Hub
 	if !disableIPC {
 		var sender approval.Sender
 		if tunnel != nil {
@@ -673,6 +678,21 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			return 1
 		}
 		defer func() { _ = approvalBridge.Close() }()
+
+		termHub, err = terminal.NewHub(terminal.HubConfig{
+			StateDir: store.Dir(),
+			Binding:  binding,
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "daemon create terminal hub error: %v\n", err)
+			return 1
+		}
+		if err := termHub.Start(); err != nil {
+			_, _ = fmt.Fprintf(stderr, "daemon start terminal hub error: %v\n", err)
+			return 1
+		}
+		defer func() { _ = termHub.Close() }()
+		logf("shared terminal hub listening on %s for link_id=%s", termHub.Address(), binding.LinkID)
 	}
 
 	w, err := worker.New(worker.Config{
@@ -685,6 +705,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		SolProvisioner:     solProvisioner,
 		Realtime:           tunnel,
 		ApprovalBridge:     approvalBridge,
+		TerminalHub:        termHub,
 		PollInterval:       pollInterval,
 		HeartbeatInterval:  heartbeatInterval,
 		LeaseRenewInterval: leaseRenewInterval,
@@ -699,6 +720,55 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 
 	if err := w.Run(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "daemon run error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runChat(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var (
+		stateDir   string
+		linkID     string
+		sendText   string
+		statusOnly bool
+	)
+	fs.StringVar(&stateDir, "state-dir", os.Getenv("YIA_LINK_STATE_DIR"), "local state directory")
+	fs.StringVar(&linkID, "link-id", "", "optional active link_id (auto-discovers enabled binding when omitted)")
+	fs.StringVar(&sendText, "send", "", "send a single message, stream its reply, and exit")
+	fs.BoolVar(&statusOnly, "status", false, "print shared daemon status JSON and exit")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	desc, err := terminal.DiscoverDescriptor(stateDir, linkID)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "无法定位运行中的共享后台：%v\n提示：请确认本机 Yia Project Link 守护进程正在运行且已开启互通。\n", err)
+		return 1
+	}
+	cli, err := terminal.NewClient(*desc)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "初始化本机终端客户端失败: %v\n", err)
+		return 1
+	}
+	if statusOnly {
+		snap, err := cli.Status(ctx)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "查询共享后台状态失败: %v\n", err)
+			return 1
+		}
+		return writeJSON(stdout, stderr, snap)
+	}
+	if strings.TrimSpace(sendText) != "" {
+		if err := cli.SendAndWait(ctx, sendText, stdout, stderr); err != nil {
+			_, _ = fmt.Fprintf(stderr, "发送或接收回复失败: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if err := cli.RunInteractive(ctx, stdin, stdout, stderr); err != nil {
+		_, _ = fmt.Fprintf(stderr, "终端连接已断开: %v\n", err)
 		return 1
 	}
 	return 0

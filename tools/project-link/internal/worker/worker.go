@@ -2,11 +2,14 @@ package worker
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"yia-link/internal/approval"
 	"yia-link/internal/client"
@@ -15,6 +18,7 @@ import (
 	"yia-link/internal/protocol"
 	"yia-link/internal/realtime"
 	"yia-link/internal/state"
+	"yia-link/internal/terminal"
 )
 
 const (
@@ -23,6 +27,8 @@ const (
 	defaultLeaseRenewInterval = 5 * time.Minute
 	defaultExecTimeout        = 15 * time.Minute
 	defaultReportTimeout      = 5 * time.Second
+	maxLocalTerminalQueue     = 16
+	maxTerminalContentRunes   = 4000
 )
 
 // ExecRequest 传递给可插拔 EngineExecutor 的串行执行任务。
@@ -85,6 +91,7 @@ type Config struct {
 	SolProvisioner     SolFactory
 	Realtime           *realtime.Tunnel
 	ApprovalBridge     *approval.Bridge
+	TerminalHub        *terminal.Hub
 	OnHandoffRequested func(ctx context.Context, handoffID, toSessionID string)
 	PollInterval       time.Duration
 	HeartbeatInterval  time.Duration
@@ -95,9 +102,15 @@ type Config struct {
 }
 
 type claimedTask struct {
-	input protocol.InputView
-	lease string
-	epoch uint64
+	input      protocol.InputView
+	lease      string
+	epoch      uint64
+	isTerminal bool
+}
+
+type terminalTask struct {
+	requestID string
+	content   string
 }
 
 // HandoffStopRequest 描述停写交接与两段式 Sol 激活参数。
@@ -127,6 +140,7 @@ type Worker struct {
 	execCancel           context.CancelFunc
 	lockHandle           *lock.Handle
 	wakeClaimCh          chan struct{}
+	terminalQueue        []terminalTask
 	handoffRunning       bool
 	pendingHandoff       *PendingHandoff
 	pendingHandoffPrefix string
@@ -324,6 +338,67 @@ func (w *Worker) Snapshot() (state.Binding, string, bool) {
 	return w.binding, w.writerState, w.uncertainBlocked
 }
 
+// TerminalStatus 返回本机终端总线所需的绑定状态、写者状态、阻塞态与本地排队深度。
+func (w *Worker) TerminalStatus() (state.Binding, string, bool, int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	depth := len(w.terminalQueue)
+	if w.inFlight != nil {
+		depth++
+	}
+	return w.binding, w.writerState, w.uncertainBlocked, depth
+}
+
+// SubmitTerminalInput 接收来自本机终端客户端（yia-link chat）的输入，加入与手机共享的统一串行队列。
+func (w *Worker) SubmitTerminalInput(_ context.Context, rawContent string) (terminal.SendResponse, error) {
+	content := strings.TrimSpace(rawContent)
+	if content == "" || !utf8.ValidString(content) || utf8.RuneCountInString(content) > maxTerminalContentRunes {
+		return terminal.SendResponse{}, fmt.Errorf("%w: content must be 1..%d valid UTF-8 runes", terminal.ErrInvalidInput, maxTerminalContentRunes)
+	}
+	var rb [12]byte
+	if _, err := rand.Read(rb[:]); err != nil {
+		return terminal.SendResponse{}, fmt.Errorf("generate terminal request_id: %w", err)
+	}
+	reqID := "req_term_" + hex.EncodeToString(rb[:])
+
+	w.mu.Lock()
+	if !w.binding.Enabled {
+		w.mu.Unlock()
+		return terminal.SendResponse{}, errors.New("project link is disabled")
+	}
+	if w.stopping {
+		w.mu.Unlock()
+		return terminal.SendResponse{}, errors.New("worker is stopping or handing off to Sol")
+	}
+	if w.uncertainBlocked {
+		w.mu.Unlock()
+		return terminal.SendResponse{}, errors.New("execution blocked by unreviewed uncertain turn; review on web first")
+	}
+	if len(w.terminalQueue) >= maxLocalTerminalQueue {
+		w.mu.Unlock()
+		return terminal.SendResponse{}, terminal.ErrQueueFull
+	}
+	w.terminalQueue = append(w.terminalQueue, terminalTask{
+		requestID: reqID,
+		content:   content,
+	})
+	depth := len(w.terminalQueue)
+	if w.inFlight != nil {
+		depth++
+	}
+	w.mu.Unlock()
+
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.PublishInputQueued("terminal", reqID, content, depth)
+	}
+	w.WakeClaim()
+	return terminal.SendResponse{
+		RequestID:  reqID,
+		Status:     protocol.InputQueued,
+		QueueDepth: depth,
+	}, nil
+}
+
 // ClearUncertainBlock 在所有者已在服务端完成 review 后解除本地阻塞标记，允许继续领取新输入（绝不重放旧输入）。
 func (w *Worker) ClearUncertainBlock() {
 	w.mu.Lock()
@@ -355,17 +430,27 @@ func (w *Worker) Run(ctx context.Context) error {
 		}()
 	}
 
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.SetHandlers(w.SubmitTerminalInput, w.TerminalStatus)
+		b, ws, unc := w.Snapshot()
+		w.cfg.TerminalHub.UpdateStatus(b, ws, unc)
+	}
+
 	taskCh := make(chan claimedTask, 1)
 	var wg sync.WaitGroup
 
-	// 1. 串行执行协程：同一 LinkID 严格一次只消费一条任务。
+	// 1. 串行执行协程：同一 LinkID 严格一次只消费一条任务（手机与终端统一串行）。
 	execDone := make(chan struct{})
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		defer close(execDone)
 		for task := range taskCh {
-			w.executeClaimedTask(ctx, task)
+			if task.isTerminal {
+				w.executeTerminalTask(ctx, task)
+			} else {
+				w.executeClaimedTask(ctx, task)
+			}
 		}
 	}()
 
@@ -392,7 +477,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		defer close(pollDone)
 		defer close(taskCh)
 
-		w.tryClaimOnce(ctx, taskCh)
+		w.tryDispatchOnce(ctx, taskCh)
 		ticker := time.NewTicker(w.cfg.PollInterval)
 		defer ticker.Stop()
 		for {
@@ -400,9 +485,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-w.wakeClaimCh:
-				w.tryClaimOnce(ctx, taskCh)
+				w.tryDispatchOnce(ctx, taskCh)
 			case <-ticker.C:
-				w.tryClaimOnce(ctx, taskCh)
+				w.tryDispatchOnce(ctx, taskCh)
 			}
 		}
 	}()
@@ -471,6 +556,50 @@ func (w *Worker) sendHeartbeat(ctx context.Context) {
 	})
 	if err != nil && ctx.Err() == nil {
 		w.cfg.Logf("heartbeat warning: %v", err)
+	}
+}
+
+func (w *Worker) tryDispatchOnce(ctx context.Context, taskCh chan<- claimedTask) {
+	if w.tryPopTerminalTask(ctx, taskCh) {
+		return
+	}
+	w.tryClaimOnce(ctx, taskCh)
+}
+
+func (w *Worker) tryPopTerminalTask(ctx context.Context, taskCh chan<- claimedTask) bool {
+	w.mu.Lock()
+	if w.stopping || w.uncertainBlocked || w.inFlight != nil || !w.binding.Enabled || len(w.terminalQueue) == 0 {
+		w.mu.Unlock()
+		return false
+	}
+	next := w.terminalQueue[0]
+	w.terminalQueue = w.terminalQueue[1:]
+	b := w.binding
+	task := claimedTask{
+		input: protocol.InputView{
+			RequestID:       next.requestID,
+			LinkID:          b.LinkID,
+			SwitchEpoch:     b.SwitchEpoch,
+			Source:          "terminal",
+			Engine:          b.Engine,
+			NativeSessionID: b.NativeSessionID,
+			Content:         next.content,
+			Status:          protocol.InputRunning,
+		},
+		epoch:      b.SwitchEpoch,
+		isTerminal: true,
+	}
+	w.inFlight = &task
+	w.inFlightDone = make(chan struct{})
+	w.writerState = protocol.WriterRunning
+	w.mu.Unlock()
+
+	select {
+	case taskCh <- task:
+		return true
+	case <-ctx.Done():
+		w.finishInFlight(false)
+		return true
 	}
 }
 
@@ -549,6 +678,9 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		w.finishInFlight(true)
 		return
 	}
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.PublishTurnStarted("mobile", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content)
+	}
 
 	// 第二步：启动 running -> running 定时续租协程，支撑长耗时任务。
 	renewCtx, renewCancel := context.WithCancel(context.Background())
@@ -616,11 +748,14 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 			Content:         content,
 			AttachmentIDs:   task.input.AttachmentIDs,
 			OnDelta: func(delta string) {
-				if w.cfg.Realtime == nil {
-					return
-				}
 				clean := realtime.SanitizeDelta(delta)
 				if clean == "" {
+					return
+				}
+				if w.cfg.TerminalHub != nil {
+					w.cfg.TerminalHub.PublishDelta(task.input.RequestID, clean)
+				}
+				if w.cfg.Realtime == nil {
 					return
 				}
 				w.cfg.Realtime.SendBestEffort(realtime.Event{
@@ -633,11 +768,14 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 				})
 			},
 			OnToolEvent: func(toolName, toolSummary string) {
+				cleanName := realtime.SanitizeToolName(toolName)
+				cleanSummary := realtime.SanitizeToolSummary(toolSummary)
+				if w.cfg.TerminalHub != nil {
+					w.cfg.TerminalHub.PublishToolEvent(task.input.RequestID, cleanName, cleanSummary)
+				}
 				if w.cfg.Realtime == nil {
 					return
 				}
-				cleanName := realtime.SanitizeToolName(toolName)
-				cleanSummary := realtime.SanitizeToolSummary(toolSummary)
 				w.cfg.Realtime.SendBestEffort(realtime.Event{
 					Type:        realtime.EventToolEvent,
 					LinkID:      b.LinkID,
@@ -662,6 +800,207 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 
 	phase, turnID, answer, message, isUncertain := classifyOutcome(res, execErr)
 	w.reportFinal(task, phase, turnID, answer, message)
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.PublishTurnFinished("mobile", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content, phase, answer, message, isUncertain)
+	}
+	if isUncertain {
+		w.mu.Lock()
+		w.lastUncertainItem = fmt.Sprintf("%s: %s", task.input.RequestID, strings.TrimSpace(message))
+		w.mu.Unlock()
+	}
+	w.finishInFlight(isUncertain)
+}
+
+func (w *Worker) executeTerminalTask(runCtx context.Context, task claimedTask) {
+	w.mu.Lock()
+	b := w.binding
+	w.mu.Unlock()
+
+	// 第一步：向服务端登记终端运行态（MirrorInput status=running），取得全局单调序号，保证手机/网页同步看到。
+	startCtx, startCancel := context.WithTimeout(context.Background(), w.cfg.ReportTimeout)
+	mirrored, startErr := w.cfg.Client.MirrorInput(startCtx, protocol.MirrorInputReq{
+		LinkID:      b.LinkID,
+		RequestID:   task.input.RequestID,
+		InstanceID:  b.InstanceID,
+		SwitchEpoch: task.epoch,
+		Content:     task.input.Content,
+		Status:      protocol.InputRunning,
+		Message:     "terminal execution started",
+	})
+	startCancel()
+	if startErr != nil {
+		errMsg := fmt.Sprintf("failed to mirror terminal turn start: %v", startErr)
+		w.cfg.Logf("%s", errMsg)
+		if w.cfg.TerminalHub != nil {
+			w.cfg.TerminalHub.PublishTurnFinished("terminal", task.input.RequestID, 0, task.epoch, task.input.Content, protocol.InputFailed, "", errMsg, false)
+		}
+		w.finishInFlight(false)
+		return
+	}
+	if mirrored != nil {
+		task.input.Sequence = mirrored.Sequence
+	}
+
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.PublishTurnStarted("terminal", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content)
+	}
+	if w.cfg.Realtime != nil {
+		w.cfg.Realtime.SendBestEffort(realtime.Event{
+			Type:        realtime.EventWriterState,
+			LinkID:      b.LinkID,
+			SwitchEpoch: task.epoch,
+			TS:          time.Now().UTC(),
+			WriterState: protocol.WriterRunning,
+		})
+	}
+
+	// 第二步：长耗时任务定时续租（running -> running）。
+	renewCtx, renewCancel := context.WithCancel(context.Background())
+	renewDone := make(chan struct{})
+	go func() {
+		defer close(renewDone)
+		ticker := time.NewTicker(w.cfg.LeaseRenewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewCtx.Done():
+				return
+			case <-ticker.C:
+				rCtx, rCancel := context.WithTimeout(renewCtx, w.cfg.ReportTimeout)
+				_, err := w.cfg.Client.MirrorInput(rCtx, protocol.MirrorInputReq{
+					LinkID:      b.LinkID,
+					RequestID:   task.input.RequestID,
+					InstanceID:  b.InstanceID,
+					SwitchEpoch: task.epoch,
+					Content:     task.input.Content,
+					Status:      protocol.InputRunning,
+					Message:     "lease renewed",
+				})
+				rCancel()
+				if err != nil && renewCtx.Err() == nil {
+					w.cfg.Logf("terminal lease renew warning: %v", err)
+				}
+			}
+		}
+	}()
+
+	// 第三步：使用与手机端完全相同的常驻 EngineExecutor 执行并双端同步流式输出。
+	execCtx, execCancel := context.WithTimeout(runCtx, w.cfg.ExecTimeout)
+	content := task.input.Content
+	w.mu.Lock()
+	w.execCancel = execCancel
+	exec := w.executor
+	b = w.binding
+	if w.pendingHandoffPrefix != "" {
+		if b.Engine == protocol.EngineSol && task.epoch == w.pendingHandoffEpoch {
+			content = w.pendingHandoffPrefix + "\n\n[USER INPUT]\n" + content
+			w.pendingHandoffPrefix = ""
+			w.pendingHandoffEpoch = 0
+		} else if task.epoch > w.pendingHandoffEpoch {
+			w.pendingHandoffPrefix = ""
+			w.pendingHandoffEpoch = 0
+		}
+	}
+	w.mu.Unlock()
+
+	var (
+		res     ExecResult
+		execErr error
+	)
+	if exec == nil {
+		execErr = errors.New("worker has nil engine executor")
+	} else {
+		res, execErr = exec.Execute(execCtx, ExecRequest{
+			LinkID:          b.LinkID,
+			RequestID:       task.input.RequestID,
+			SwitchEpoch:     task.epoch,
+			Sequence:        task.input.Sequence,
+			Engine:          b.Engine,
+			NativeSessionID: b.NativeSessionID,
+			Content:         content,
+			OnDelta: func(delta string) {
+				clean := realtime.SanitizeDelta(delta)
+				if clean == "" {
+					return
+				}
+				if w.cfg.TerminalHub != nil {
+					w.cfg.TerminalHub.PublishDelta(task.input.RequestID, clean)
+				}
+				if w.cfg.Realtime == nil {
+					return
+				}
+				w.cfg.Realtime.SendBestEffort(realtime.Event{
+					Type:        realtime.EventStreamDelta,
+					LinkID:      b.LinkID,
+					SwitchEpoch: task.epoch,
+					TS:          time.Now().UTC(),
+					RequestID:   task.input.RequestID,
+					Delta:       clean,
+				})
+			},
+			OnToolEvent: func(toolName, toolSummary string) {
+				cleanName := realtime.SanitizeToolName(toolName)
+				cleanSummary := realtime.SanitizeToolSummary(toolSummary)
+				if w.cfg.TerminalHub != nil {
+					w.cfg.TerminalHub.PublishToolEvent(task.input.RequestID, cleanName, cleanSummary)
+				}
+				if w.cfg.Realtime == nil {
+					return
+				}
+				w.cfg.Realtime.SendBestEffort(realtime.Event{
+					Type:        realtime.EventToolEvent,
+					LinkID:      b.LinkID,
+					SwitchEpoch: task.epoch,
+					TS:          time.Now().UTC(),
+					RequestID:   task.input.RequestID,
+					ToolName:    cleanName,
+					ToolSummary: cleanSummary,
+				})
+			},
+		})
+	}
+
+	execCancel()
+	w.mu.Lock()
+	w.execCancel = nil
+	w.mu.Unlock()
+
+	renewCancel()
+	<-renewDone
+
+	phase, turnID, answer, message, isUncertain := classifyOutcome(res, execErr)
+	finalCtx, finalCancel := context.WithTimeout(context.Background(), w.cfg.ReportTimeout)
+	_, finalErr := w.cfg.Client.MirrorInput(finalCtx, protocol.MirrorInputReq{
+		LinkID:      b.LinkID,
+		RequestID:   task.input.RequestID,
+		InstanceID:  b.InstanceID,
+		SwitchEpoch: task.epoch,
+		Content:     task.input.Content,
+		Status:      phase,
+		TurnID:      turnID,
+		Answer:      answer,
+		Message:     message,
+	})
+	finalCancel()
+	if finalErr != nil {
+		w.cfg.Logf("final terminal mirror (%s) failed: %v", phase, finalErr)
+	}
+	if w.cfg.Realtime != nil {
+		ws := protocol.WriterIdle
+		if isUncertain {
+			ws = protocol.WriterUncertain
+		}
+		w.cfg.Realtime.SendBestEffort(realtime.Event{
+			Type:        realtime.EventWriterState,
+			LinkID:      b.LinkID,
+			SwitchEpoch: task.epoch,
+			TS:          time.Now().UTC(),
+			WriterState: ws,
+		})
+	}
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.PublishTurnFinished("terminal", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content, phase, answer, message, isUncertain)
+	}
 	if isUncertain {
 		w.mu.Lock()
 		w.lastUncertainItem = fmt.Sprintf("%s: %s", task.input.RequestID, strings.TrimSpace(message))
@@ -731,10 +1070,20 @@ func (w *Worker) finishInFlight(isUncertain bool) {
 	} else if !w.uncertainBlocked {
 		w.writerState = protocol.WriterIdle
 	}
+	b := w.binding
+	ws := w.writerState
+	unc := w.uncertainBlocked
+	shouldWake := !isUncertain && !w.stopping && !w.uncertainBlocked
 	w.mu.Unlock()
 
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.UpdateStatus(b, ws, unc)
+	}
 	if doneCh != nil {
 		close(doneCh)
+	}
+	if shouldWake {
+		w.WakeClaim()
 	}
 }
 
@@ -1011,6 +1360,10 @@ func (w *Worker) HandoffToSol(ctx context.Context, req HandoffStopRequest) (*pro
 	}
 	if w.cfg.ApprovalBridge != nil {
 		_ = w.cfg.ApprovalBridge.UpdateBinding(updatedBinding)
+	}
+	if w.cfg.TerminalHub != nil {
+		bSnap, wsSnap, uncSnap := w.Snapshot()
+		w.cfg.TerminalHub.UpdateStatus(bSnap, wsSnap, uncSnap)
 	}
 	if resp.Handoff.Stage == protocol.HandoffActivated {
 		if w.cfg.Realtime != nil {
