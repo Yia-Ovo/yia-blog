@@ -3,7 +3,7 @@ package consts
 import "time"
 
 const (
-	AIRequestTimeout          = 3 * time.Second
+	AIRequestTimeout          = 10 * time.Second
 	AIGenerationTimeout       = 100 * time.Second
 	AILeaseDuration           = 2 * time.Minute
 	AIStateMaxBytes           = 16 << 20

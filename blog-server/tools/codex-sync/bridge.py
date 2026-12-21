@@ -42,6 +42,11 @@ OBSERVE_INTERVAL_SECONDS = 10
 RUN_ENDING_SECONDS = 65
 OFFLINE_SYNC_SECONDS = 20
 HISTORY_PAGE_SIZE = 10
+HEARTBEAT_BACKGROUND_SECONDS = 15
+BRIDGE_LOG_MAX_BYTES = 1 << 20
+ATTACHMENT_RETRY_ATTEMPTS = 2
+ATTACHMENT_RETRY_DELAY_SECONDS = 2
+DEFERRED_THREAD_SECONDS = 10
 OFFLINE_MAX_JOBS = 200
 OFFLINE_ARCHIVE_MAX_JOBS = 20000
 OFFLINE_ARCHIVE_MAX_BYTES = 8 << 20
@@ -101,9 +106,9 @@ def deadline_timeout(default, deadline=None):
     return min(default, remaining)
 
 
-def response_bytes(response, deadline=None, limit=HTTP_JSON_MAX_BYTES):
+def response_bytes(response, deadline=None, limit=HTTP_JSON_MAX_BYTES, read_timeout=20):
     """在同一截止时间内受限解码 HTTP；预算和文件校验针对解压后的原字节。"""
-    deadline_timeout(20, deadline)
+    deadline_timeout(read_timeout, deadline)
     if type(limit) is not int or not 0 <= limit <= HTTP_JSON_MAX_BYTES:
         raise BridgeError('Website response exceeds the byte budget')
     headers = getattr(response, 'headers', None)
@@ -132,7 +137,7 @@ def response_bytes(response, deadline=None, limit=HTTP_JSON_MAX_BYTES):
     reader = response.read if single_read else getattr(response, 'read1', response.read)
 
     def read_chunk(amount):
-        timeout = deadline_timeout(20, deadline)
+        timeout = deadline_timeout(read_timeout, deadline)
         # HTTPSResponse 的 SocketIO 持有实际连接；每次读一块前收紧剩余等待时间。
         connection = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
         if connection is not None:
@@ -140,9 +145,9 @@ def response_bytes(response, deadline=None, limit=HTTP_JSON_MAX_BYTES):
         try:
             chunk = reader(amount)
         except http.client.HTTPException:
-            deadline_timeout(20, deadline)
+            deadline_timeout(read_timeout, deadline)
             raise BridgeError('Website response is incomplete') from None
-        deadline_timeout(20, deadline)
+        deadline_timeout(read_timeout, deadline)
         if not isinstance(chunk, bytes):
             raise BridgeError('Website response is invalid')
         return chunk
@@ -404,40 +409,56 @@ class HTTP:
             raise BridgeError('Website rejected the device request')
         return value.get('data')
 
-    def download_attachment(self, job_id, attachment, lease, deadline):
-        body = json.dumps({'job_id': job_id, 'attachment_id': attachment['id'], 'lease': lease}).encode('utf-8')
+    def download_attachment(self, job_id, attachment, lease, deadline, *, offset=None, limit=None):
+        payload = {'job_id': job_id, 'attachment_id': attachment['id'], 'lease': lease}
+        if offset is not None or limit is not None:
+            if type(offset) is not int or type(limit) is not int or offset < 0 or limit <= 0:
+                raise BridgeError('Invalid attachment chunk request')
+            payload['offset'] = offset
+            payload['limit'] = limit
+            expected = min(limit, max(0, attachment['size'] - offset))
+        else:
+            expected = attachment['size']
+        body = json.dumps(payload).encode('utf-8')
         headers = {'Content-Type': 'application/json', 'Accept-Encoding': 'identity', 'Authorization': 'Bearer ' + self.token, 'User-Agent': 'Yia-Codex-Bridge/1'}
         request = urllib.request.Request(self.server + '/api/blog/v1/device/ai/attachment', body, headers, method='POST')
         try:
-            with self.opener.open(request, timeout=deadline_timeout(20, deadline)) as response:
+            with self.opener.open(request, timeout=deadline_timeout(45, deadline)) as response:
                 media = response.headers.get('Content-Type', '').split(';', 1)[0].strip().lower()
                 if media == 'application/json':
                     raw = self.read_attachment_body(response, 64 << 10, deadline)
                     value = json.loads(raw)
-                    deadline_timeout(20, deadline)
+                    deadline_timeout(45, deadline)
                     if isinstance(value, dict) and value.get('code') in (401, 403, 11009, 15001):
                         raise DeviceAuthError('Device permission was revoked; pair again')
                     raise BridgeError('Website rejected the attachment request')
                 if response.status != 200 or media != 'application/octet-stream':
                     raise BridgeError('Website did not return an attachment')
-                data = self.read_attachment_body(response, attachment['size'], deadline)
-                if len(data) != attachment['size']:
+                if offset is not None:
+                    header_offset = response.headers.get('X-Attachment-Offset')
+                    header_size = response.headers.get('X-Attachment-Size')
+                    if isinstance(header_offset, str) and header_offset != str(offset):
+                        raise BridgeError('Attachment chunk offset differs')
+                    if isinstance(header_size, str) and header_size != str(attachment['size']):
+                        raise BridgeError('Attachment total size differs')
+                data = self.read_attachment_body(response, expected, deadline)
+                if len(data) != expected:
                     raise BridgeError('Attachment response size differs')
                 return data
         except urllib.error.HTTPError as error:
-            deadline_timeout(20, deadline)
+            deadline_timeout(45, deadline)
             if error.code in (401, 403):
                 raise DeviceAuthError('Device permission was revoked; pair again') from None
             raise BridgeError('Attachment connection failed') from None
         except (urllib.error.URLError, ValueError, TimeoutError, OSError):
-            deadline_timeout(20, deadline)
+            deadline_timeout(45, deadline)
             raise BridgeError('Attachment connection failed') from None
 
     @staticmethod
     def read_attachment_body(response, limit, deadline):
         if type(limit) is not int or not 0 <= limit <= attachments.MAX_FILE_BYTES:
             raise BridgeError('Attachment response exceeds the byte budget')
-        return response_bytes(response, deadline, limit)
+        return response_bytes(response, deadline, limit, read_timeout=45)
 
 
 class RPC:
@@ -581,10 +602,65 @@ def local_rpc(settings):
     return RPC(settings['codex'], settings['projects'][0])
 
 
+def bridge_log(log_path, event, **fields):
+    """写脱敏滚动状态日志（绝不记录 Token、提示词正文或原始模型响应）。"""
+    if not log_path:
+        return
+    try:
+        path = Path(log_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > BRIDGE_LOG_MAX_BYTES:
+            backup = path.with_name(path.name + '.1')
+            try:
+                if backup.exists():
+                    backup.unlink()
+                path.replace(backup)
+            except OSError:
+                pass
+        ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+        meta = ' '.join(f'{k}={v}' for k, v in fields.items() if v is not None and v != '')
+        line = f'[{ts}] {event}' + (f' {meta}' if meta else '') + '\n'
+        with path.open('a', encoding='utf-8', errors='replace') as handle:
+            handle.write(line)
+    except OSError:
+        pass
+
+
+class HeartbeatKeeper:
+    """独立后台心跳线程：在主循环下载大附件或等待 RPC 时持续保活，避免服务器误判电脑离线。"""
+    def __init__(self, server, token, interval=HEARTBEAT_BACKGROUND_SECONDS, log_path=None):
+        self.http = HTTP(server, token)
+        self.interval = interval
+        self.log_path = log_path
+        self.stop_event = threading.Event()
+        self.auth_revoked = threading.Event()
+        self.thread = threading.Thread(target=self._run, name='yia-codex-heartbeat', daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _run(self):
+        while not self.stop_event.wait(self.interval):
+            try:
+                self.http.post('heartbeat', {'supports_attachments': True}, deadline=time.monotonic() + 12)
+            except DeviceAuthError:
+                self.auth_revoked.set()
+                bridge_log(self.log_path, 'heartbeat_auth_revoked')
+                return
+            except (BridgeError, OSError, ValueError) as exc:
+                bridge_log(self.log_path, 'heartbeat_warn', err=type(exc).__name__)
+
+
 class Bridge:
-    def __init__(self, settings, state_path, rpc=None, http=None):
+    log_path = None
+
+    def __init__(self, settings, state_path, rpc=None, http=None, log_path=None):
         self.settings = settings
         self.state_path = Path(state_path)
+        self.log_path = log_path
         self.roots = exporter.roots_for(settings['projects'])
         self.secrets = exporter.local_secrets(Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))))
         self.secrets.add(settings['token'])
@@ -596,8 +672,24 @@ class Bridge:
         self.offline_history_supported = False
         self.offline_history_ready = True
         self.concurrent_jobs = False
+        self.chunked_attachments = False
         self.active_jobs = {}
         self.deferred_threads = {}
+
+    def ensure_desktop_endpoint(self):
+        """主动感知 Codex 桌面重启后的新 stdio_proxy PID，第一时间重建共享管道连接。"""
+        if not self.settings.get('desktop_proxy'):
+            return
+        registry = self.settings.get('desktop_proxy_dir')
+        if not isinstance(registry, str) or not registry:
+            return
+        endpoint = desktop_transport.active_endpoint(registry)
+        if endpoint is None:
+            return
+        current_pid = getattr(getattr(self.rpc, 'process', None), 'pid', None)
+        if current_pid is not None and endpoint.get('pid') != current_pid:
+            bridge_log(self.log_path, 'desktop_endpoint_changed', old_pid=current_pid, new_pid=endpoint.get('pid'))
+            self.reconnect()
 
     def save(self):
         atomic_json(self.state_path, self.state)
@@ -1041,15 +1133,31 @@ class Bridge:
         except (BridgeError, OSError, ValueError):
             self.report(claim, 'queued', message='手机离线问答记录暂未能核对，稍后接续；这条新消息未执行。')
             return
-        try:
-            inputs = attachments.prepare_inputs(resumed['cwd'], identity, job.get('attachments'), prompt,
-                                                lambda info, deadline: self.http.download_attachment(identity, info, claim['lease'], deadline),
-                                                thread_id=job['thread_id'])
-        except DeviceAuthError:
-            raise
-        except (attachments.AttachmentError, BridgeError, OSError, ValueError):
+        inputs = None
+        last_att_err = None
+        chunk_downloader = (
+            (lambda info, offset, limit, deadline: self.http.download_attachment(identity, info, claim['lease'], deadline, offset=offset, limit=limit))
+            if getattr(self, 'chunked_attachments', False) else None
+        )
+        for attempt in range(ATTACHMENT_RETRY_ATTEMPTS):
+            try:
+                inputs = attachments.prepare_inputs(resumed['cwd'], identity, job.get('attachments'), prompt,
+                                                    lambda info, deadline: self.http.download_attachment(identity, info, claim['lease'], deadline),
+                                                    thread_id=job['thread_id'],
+                                                    download_chunk=chunk_downloader)
+                last_att_err = None
+                break
+            except DeviceAuthError:
+                raise
+            except (attachments.AttachmentError, BridgeError, OSError, ValueError) as exc:
+                last_att_err = exc
+                bridge_log(self.log_path, 'attachments_retry', job_id=identity, attempt=attempt + 1, err=type(exc).__name__)
+                if attempt + 1 < ATTACHMENT_RETRY_ATTEMPTS:
+                    time.sleep(ATTACHMENT_RETRY_DELAY_SECONDS)
+        if last_att_err is not None:
             self.report(claim, 'queued', message='附件暂未能完整同步到电脑，稍后重试；这条消息未执行。')
             return
+        bridge_log(self.log_path, 'attachments_ready', job_id=identity, thread_id=job['thread_id'], count=len(job.get('attachments') or ()))
         self.report(claim, 'running')
         # Persist intent BEFORE turn/start. An ambiguous start is never blindly repeated.
         self.state['jobs'][identity] = {'phase': 'intent', 'thread': job['thread_id'], 'deadline': time.time() + RUN_TIMEOUT_SECONDS}
@@ -1069,6 +1177,7 @@ class Bridge:
         turn = result['turn']
         self.state['jobs'][identity].update({'phase': 'started', 'turn': turn['id']})
         self.save()
+        bridge_log(self.log_path, 'turn_started', job_id=identity, thread_id=job['thread_id'], turn_id=turn['id'])
         try:
             self.watch_turn(claim, turn['id'], self.state['jobs'][identity]['deadline'])
         except RPCDisconnected:
@@ -1149,7 +1258,7 @@ class Bridge:
             if identity not in active:
                 # 手工活跃聊天或附件未就绪只延后该聊天，允许下轮领取其他聊天。
                 if self.state['jobs'].get(identity, {}).get('phase') not in ('completed', 'failed'):
-                    self.deferred_threads[thread] = time.monotonic() + 30
+                    self.deferred_threads[thread] = time.monotonic() + DEFERRED_THREAD_SECONDS
                 try:
                     self.rpc.call('thread/unsubscribe', {'threadId': thread})
                 except RPCError:
@@ -1164,6 +1273,7 @@ class Bridge:
                 self.interrupt_current(item['claim'], item['turn'], deadline=ending)
             raise
         self.concurrent_jobs = isinstance(heartbeat, dict) and heartbeat.get('concurrent_jobs') is True
+        self.chunked_attachments = isinstance(heartbeat, dict) and heartbeat.get('chunked_attachments') is True
         if not self.concurrent_jobs and getattr(self, 'active_jobs', {}):
             # 服务端能力回退时继续观察已有原任务，暂不领取新任务。
             self.observe_active_jobs()
@@ -1247,32 +1357,49 @@ def main():
         mutex = ctypes.windll.kernel32.CreateMutexW(None, False, 'Local\\YiaCodexBridge-' + hashlib.sha256(str(args.config.resolve()).encode()).hexdigest()[:24])
         if ctypes.windll.kernel32.GetLastError() == 183:
             raise BridgeError('This device bridge is already running')
+    log_path = args.config.with_name('bridge.log')
+    keeper = None
+    if not args.once and data.get('server') and data.get('token'):
+        keeper = HeartbeatKeeper(data['server'], data['token'], log_path=log_path)
+        keeper.start()
+        bridge_log(log_path, 'bridge_started', pid=os.getpid())
     bridge = None
     try:
         while True:
+            if keeper is not None and keeper.auth_revoked.is_set():
+                raise DeviceAuthError('Device permission was revoked; pair again')
             try:
                 # 用户登录时桌面可能稍后才打开；连接缺席不耗尽计划任务的重启次数。
                 if bridge is None:
-                    bridge = Bridge(data, args.config.with_name('progress.json'))
+                    bridge = Bridge(data, args.config.with_name('progress.json'), log_path=log_path)
+                    bridge_log(log_path, 'bridge_connected', shared=getattr(bridge.rpc, 'shared', False))
+                else:
+                    bridge.ensure_desktop_endpoint()
                 bridge.once()
             except DeviceAuthError:
+                bridge_log(log_path, 'device_auth_revoked')
                 raise
-            except RPCDisconnected:
+            except RPCDisconnected as exc:
+                bridge_log(log_path, 'rpc_disconnected', err=type(exc).__name__)
                 if args.once:
                     raise
                 if bridge is not None:
                     try:
                         bridge.reconnect()
-                    except (BridgeError, OSError, ValueError):
-                        pass
-            except (BridgeError, OSError, ValueError):
+                        bridge_log(log_path, 'rpc_reconnected')
+                    except (BridgeError, OSError, ValueError) as rec_exc:
+                        bridge_log(log_path, 'rpc_reconnect_failed', err=type(rec_exc).__name__)
+            except (BridgeError, OSError, ValueError) as exc:
                 # Do not log prompts, credentials or raw Codex/provider errors.
+                bridge_log(log_path, 'loop_error', err=type(exc).__name__)
                 if args.once:
                     raise
             if args.once:
                 break
             time.sleep(5)
     finally:
+        if keeper is not None:
+            keeper.stop()
         if bridge is not None:
             bridge.rpc.close()
         if mutex:

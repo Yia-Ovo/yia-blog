@@ -6,7 +6,7 @@ import { aiProjectLinkApi } from '../api/aiProjectLink'
 import type { ProjectLink } from '../api/aiProjectLink'
 import type { AIForkPlan } from '../api/ai'
 import type { AIAttachment, AIBridge, AIContextMode, AIConversation, AIImportedThread, AIMessage, AIModelKey, AIOverview, AISharedView } from '../api/ai'
-import { errorMessage } from '../api/http'
+import { ApiError, errorMessage } from '../api/http'
 import UiIcon from '../components/UiIcon'
 import AIModelPicker from '../components/AIModelPicker'
 import AIProjectLinkChat, { projectLinkEngineLabel, projectLinkStateLabel } from '../components/AIProjectLinkPanel'
@@ -187,6 +187,7 @@ function AIWorkspace() {
   const waiting = originalMode ? Boolean(bridge?.jobs.some(job => job.thread_id === localThreadID && job.executor === 'api' && ['queued', 'claimed', 'running'].includes(job.status))) : (conversation?.messages?.some(message => message.status === 'pending') || false)
   const desktopJobs = originalMode ? bridge?.jobs.filter(job => job.thread_id === localThreadID && !('executor' in job && job.executor === 'api')) || [] : []
   const pendingDesktopJobs = desktopJobs.filter(job => ['queued', 'claimed', 'running'].includes(job.status)).reverse()
+  const latestDesktopProblem = desktopJobs.find(job => (job.status === 'failed' || job.status === 'uncertain') && !job.reviewed_at) || null
 
   useEffect(() => {
     if (!importUnavailable) return
@@ -222,8 +223,20 @@ function AIWorkspace() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setLoadError('')
+    const isTransient = (cause: unknown) => cause instanceof ApiError && (cause.code === 0 || (cause.code >= 500 && cause.code < 600) || cause.code === 10000)
     try {
-      const value = await aiApi.overview(signal)
+      let value: AIOverview
+      try {
+        value = await aiApi.overview(signal)
+      } catch (firstError) {
+        if (signal?.aborted || !alive.current || !isTransient(firstError)) throw firstError
+        await new Promise<void>(resolve => {
+          const timer = window.setTimeout(resolve, 600)
+          signal?.addEventListener('abort', () => { window.clearTimeout(timer); resolve() }, { once: true })
+        })
+        if (signal?.aborted || !alive.current) return
+        value = await aiApi.overview(signal)
+      }
       if (signal?.aborted || !alive.current) return
       setOverview(value)
       setOverviewRefreshError('')
@@ -882,6 +895,16 @@ function AIWorkspace() {
                 {!!message.sources?.length && <details className="ai-sources"><summary>{t('参考了 {count} 段资料', { count: message.sources.length })}</summary>{message.sources.map((source, index) => <details key={index}><summary>{source.path}:{source.line}<span>{t('资料更新于')} {new Date(source.updated_at).toLocaleString()}</span></summary><pre>{source.excerpt}</pre></details>)}</details>}
               </article>)}{!importUnavailable && !!pendingDesktopJobs.length && <details className="ai-bridge-pending"><summary>{t('待电脑处理记录（{count}）', { count: pendingDesktopJobs.length })}</summary><ol>{pendingDesktopJobs.map(job => <li key={job.id}><p>{job.content}</p>{!!job.attachments?.length && <p>{job.attachments.map(value => value.name).join(' · ')}</p>}<small>{t(({ queued: '等待电脑处理', claimed: '电脑已领取', running: '电脑正在回答', completed: '已同步原会话', failed: '任务未完成', uncertain: '执行状态待本机核对' } as const)[job.status])}</small>{job.message && <p>{job.message}</p>}</li>)}</ol></details>}<div ref={bottom} />
             </div></div>{showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /><span>{t('最新消息')}</span></button>}</div>
+            {!importUnavailable && originalMode && (pendingDesktopJobs.length > 0 || latestDesktopProblem) && <div className={`ai-bridge-live-status${!pendingDesktopJobs.length && latestDesktopProblem ? ' ai-bridge-live-status-error' : ''}`} role="status">
+              {pendingDesktopJobs.length > 0 ? (() => {
+                const currentJob = pendingDesktopJobs[pendingDesktopJobs.length - 1]!
+                const label = currentJob.status === 'running' ? 'Codex 正在本机处理，请稍候…' : currentJob.status === 'claimed' ? '电脑已领取，正在准备原聊天与附件…' : bridge?.online ? '已入队，等待电脑 Codex 领取…' : '电脑桥接当前离线，已排队等待重连…'
+                return <><strong>{t(label)}</strong>{currentJob.message && <span>{currentJob.message}</span>}</>
+              })() : latestDesktopProblem && <>
+                <strong>{t(latestDesktopProblem.status === 'uncertain' ? '上次 Codex 任务状态待本机核对' : '上次 Codex 任务未完成')}</strong>
+                {latestDesktopProblem.message && <span>{latestDesktopProblem.message}</span>}
+              </>}
+            </div>}
             <form id="ai-composer" className="ai-composer" onSubmit={event => { void send(event) }} aria-busy={sending || waiting}>
               <div className="ai-input-box"><label className="sr-only" htmlFor="ai-question">{t('向 AI 提问')}</label>
                 <input ref={attachmentFile} type="file" multiple accept={originalMode ? undefined : AI_FILE_ACCEPT} hidden aria-label={t('选择附件')} onChange={event => { void addAttachments(event.target.files) }} />

@@ -86,7 +86,7 @@ func (r *AIKnowledgeFileRepo) refresh(ctx context.Context) error {
 	if r.root == "" {
 		return errors.New("AI knowledge directory is not configured")
 	}
-	if time.Since(r.loaded) < time.Minute {
+	if time.Since(r.loaded) < 5*time.Minute {
 		return nil
 	}
 	paths, err := AIKnowledgeFiles(r.root)
