@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	defaultStartupTimeout  = 15 * time.Second
+	// Windows 下冷启动 claude/agy + SessionStart Hook（最长 10s）+ 插件初始化常超过 15s，留足握手余量。
+	defaultStartupTimeout  = 45 * time.Second
 	defaultShutdownTimeout = 2 * time.Second
 	maxNDJSONLineBytes     = 4 << 20
 	maxCapturedStderrBytes = 4096
@@ -213,10 +214,12 @@ func (r *NDJSONRunner) Execute(ctx context.Context, req worker.ExecRequest) (wor
 		return *fastFailRes, nil
 	}
 	if err != nil {
+		// 进程尚未写入任何用户输入即启动/握手失败，确知本轮未执行，归类为明确 failed 而非 uncertain，
+		// 避免单次冷启动超时锁死整条双端互通会话。
 		return worker.ExecResult{
-			Status:  protocol.InputUncertain,
+			Status:  protocol.InputFailed,
 			Message: fmt.Sprintf("failed to start %s process: %v", r.cfg.Codec.Engine(), err),
-		}, err
+		}, nil
 	}
 
 	userLine, err := r.cfg.Codec.EncodeUserMessage(req.Content)

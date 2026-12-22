@@ -154,6 +154,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 
 	var outMu sync.Mutex
 	var streamingReqID string
+	var wasUncertainBlocked bool
 	color := ShouldUseColor(stdout)
 	style := StyleHelper{Color: color}
 	var renderer *StreamMarkdownRenderer
@@ -167,13 +168,14 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 				return
 			}
 			s := ev.Snapshot
+			wasUncertainBlocked = s.UncertainBlocked
 			_, _ = fmt.Fprintln(stdout)
 			_, _ = fmt.Fprintf(stdout, "%s  %s  %s\n",
 				style.wrap(ansiMuted, "※ "+s.WorkspaceLabel),
 				style.EngineTag(s.Engine),
 				style.wrap(ansiMuted, fmt.Sprintf("· %s · 共享互通在线 · /exit 仅断开窗口", s.WriterState)))
 			if s.UncertainBlocked {
-				_, _ = fmt.Fprintln(stdout, style.wrap(ansiWarn, "  :: 当前存在待核对（uncertain）结果，已暂停派发；请先在网页端核对后再继续。"))
+				_, _ = fmt.Fprintln(stdout, style.wrap(ansiWarn, ":: 当前存在待核对（uncertain）结果，已暂停派发；请先在网页端核对后再继续。"))
 			}
 			if len(s.RecentTurns) > 0 {
 				for _, t := range s.RecentTurns {
@@ -197,7 +199,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 
 		case EventInputQueued:
 			_, _ = fmt.Fprintf(stdout, "\n%s\n",
-				style.wrap(ansiMuted, fmt.Sprintf("  ⎿ %s 已入队（排队 %d）", sourceLabel(ev.Source), ev.QueueDepth)))
+				style.wrap(ansiMuted, fmt.Sprintf("└ %s 已入队（排队 %d）", sourceLabel(ev.Source), ev.QueueDepth)))
 
 		case EventTurnStarted:
 			streamingReqID = ev.RequestID
@@ -235,9 +237,16 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			if ev.Engine != "" {
 				c.desc.Engine = ev.Engine
 			}
-			if ev.UncertainBlocked {
+			if ev.UncertainBlocked && !wasUncertainBlocked {
+				wasUncertainBlocked = true
 				_, _ = fmt.Fprintf(stdout, "\n%s\n%s\n%s",
-					style.wrap(ansiWarn, "  :: 检测到未知执行结果（uncertain），已暂停派发；请核对后继续。"),
+					style.wrap(ansiWarn, ":: 检测到未知执行结果（uncertain），已暂停派发；请核对后继续。"),
+					style.Rule(), style.Prompt())
+			} else if !ev.UncertainBlocked && wasUncertainBlocked {
+				wasUncertainBlocked = false
+				_, _ = fmt.Fprintf(stdout, "\n%s%s\n%s\n%s",
+					style.wrap(ansiSage, "● "),
+					style.wrap(ansiBold+ansiSage, "待核对状态已解除，可继续发送。"),
 					style.Rule(), style.Prompt())
 			}
 		}

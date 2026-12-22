@@ -45,3 +45,97 @@ func TestStreamMarkdownRendererPlainWhenColorDisabled(t *testing.T) {
 		t.Fatalf("unexpected plain output: %q", out)
 	}
 }
+
+func TestStyleHelperAntigravityCLIColors(t *testing.T) {
+	s := StyleHelper{Color: true}
+	user := s.UserTurnLine("mobile", 26, "查看功能权限")
+	if !strings.Contains(user, ansiSkyBlue) || !strings.Contains(user, "> 查看功能权限") || !strings.Contains(user, "手机 #26") {
+		t.Fatalf("unexpected user line: %q", user)
+	}
+	tool := s.ToolLine("Explored", "2 files (render.go, ai.css)")
+	if !strings.Contains(tool, ansiSage+"● ") || !strings.Contains(tool, ansiGold) || !strings.Contains(tool, "(2 files (render.go, ai.css))") {
+		t.Fatalf("unexpected tool line: %q", tool)
+	}
+}
+
+func TestStreamMarkdownRendererPrettifiesLatexFractionsAndBlockMath(t *testing.T) {
+	var buf bytes.Buffer
+	src := strings.Join([]string{
+		`$$\text{F1} = \frac{2 \times P \times R}{P + R}$$`,
+		`$$\text{F1} = \frac{2 \times 0.80 \times 0.20}{0.80 + 0.20} = \frac{0.32}{1.00} = \mathbf{0.32}$$`,
+		`- 算术平均数 $(0.80 + 0.20) \div 2 = 0.50$`,
+		`- 欧氏距离 $\sqrt{a^2 + b^2} \leq c$`,
+	}, "\n")
+	RenderMarkdownBlock(&buf, false, "cc", src)
+	out := buf.String()
+
+	for _, forbidden := range []string{`$`, `\text`, `\frac`, `\mathbf`, `\div`, `\leq`, `\sqrt`} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("expected %q removed from rendered math, got:\n%s", forbidden, out)
+		}
+	}
+	for _, want := range []string{
+		"F1 = (2 × P × R) / (P + R)",
+		"F1 = (2 × 0.80 × 0.20) / (0.80 + 0.20) = 0.32 / 1.00 = 0.32",
+		"(0.80 + 0.20) ÷ 2 = 0.50",
+		"√(a² + b²) ≤ c",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in rendered math, got:\n%s", want, out)
+		}
+	}
+}
+
+func TestStreamMarkdownRendererMathBoundariesCodeAndCurrency(t *testing.T) {
+	var buf bytes.Buffer
+	src := strings.Join([]string{
+		`集合 $A = \{1, 2\}$，积分 $\left(\int_0^1 x dx\right) \land \neg p$`,
+		"代码 `$PATH` and `$HOME` 与价格 $5 and $10 不应被当公式。",
+		`\]`,
+		`普通正文保持不变。`,
+	}, "\n")
+	RenderMarkdownBlock(&buf, false, "cc", src)
+	out := buf.String()
+
+	for _, want := range []string{
+		"A = {1, 2}",
+		"(∫_0^1 x dx) ∧ ¬ p",
+		"$PATH and $HOME",
+		"$5 and $10",
+		"普通正文保持不变。",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"≤ft", "≠g", "∈t"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("prefix collision %q found in output:\n%s", bad, out)
+		}
+	}
+}
+
+func TestStreamMarkdownRendererHighlightsStandaloneBoldInlineBoldAndOptions(t *testing.T) {
+	var buf bytes.Buffer
+	src := strings.Join([]string{
+		"**第 116 题｜单选（程序基础：Python 字典计数读码）**",
+		"下列说法**正确**的有哪些？包含**A**和**B**两处加粗。",
+		"A. 选项一",
+		"B. 选项二",
+	}, "\n")
+	RenderMarkdownBlock(&buf, true, "cc", src)
+	out := buf.String()
+
+	if !strings.Contains(out, ansiBold+ansiOrchid+"第 116 题｜单选（程序基础：Python 字典计数读码）"+ansiReset) {
+		t.Fatalf("expected standalone bold title in orchid purple, got:\n%q", out)
+	}
+	if !strings.Contains(out, ansiBold+ansiAmber+"正确"+ansiReset) {
+		t.Fatalf("expected inline bold keyword in warm amber, got:\n%q", out)
+	}
+	if !strings.Contains(out, ansiBold+ansiAmber+"A"+ansiReset) || !strings.Contains(out, ansiBold+ansiAmber+"B"+ansiReset) {
+		t.Fatalf("expected multi-bold line to keep inline amber highlighting, got:\n%q", out)
+	}
+	if !strings.Contains(out, ansiBold+ansiSage+"A."+ansiReset) || !strings.Contains(out, ansiBold+ansiSage+"B."+ansiReset) {
+		t.Fatalf("expected choice labels A./B. in sage green, got:\n%q", out)
+	}
+}

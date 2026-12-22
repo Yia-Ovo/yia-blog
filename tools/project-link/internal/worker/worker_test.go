@@ -502,6 +502,25 @@ func TestWorkerInterruptTransitionsToUncertainAndForbidsReplay(t *testing.T) {
 		t.Fatalf("expected worker uncertain blocked, got state=%q blocked=%v", writerState, blocked)
 	}
 
+	// 网页端人工核对后，下一次心跳必须观测到服务端恢复 idle，自动解除本机阻塞并继续领取后续新输入（且不重放旧 uncertain）。
+	exec.fn = func(ctx context.Context, req ExecRequest) (ExecResult, error) {
+		return ExecResult{Status: protocol.InputCompleted, TurnID: "turn_after_review", Answer: "ok:" + req.Content}, nil
+	}
+	fakeSrv.reviewUncertain("req_uncertain_00001")
+
+	waitUntil(t, 2*time.Second, func() bool {
+		fakeSrv.mu.Lock()
+		defer fakeSrv.mu.Unlock()
+		return fakeSrv.inputs[1].Status == protocol.InputCompleted
+	})
+	if calls := exec.callCount(); calls != 2 {
+		t.Fatalf("expected exactly 2 calls (1 uncertain + 1 subsequent after review, never replaying uncertain), got %d", calls)
+	}
+	_, writerState, blocked = w.Snapshot()
+	if blocked || writerState != protocol.WriterIdle {
+		t.Fatalf("expected worker unblocked and idle after web review, got state=%q blocked=%v", writerState, blocked)
+	}
+
 	cancel()
 	<-runDone
 }

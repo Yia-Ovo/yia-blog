@@ -281,6 +281,17 @@ func (w *Worker) HandleRealtimeEvent(ctx context.Context, ev realtime.Event) {
 			w.WakeClaim()
 		}
 
+	case realtime.EventWriterState:
+		if ev.WriterState == protocol.WriterIdle && (ev.SwitchEpoch == 0 || ev.SwitchEpoch == b.SwitchEpoch) {
+			w.mu.Lock()
+			blocked := w.uncertainBlocked
+			w.mu.Unlock()
+			if blocked {
+				w.ClearUncertainBlock()
+				w.WakeClaim()
+			}
+		}
+
 	case realtime.EventHandoffRequested:
 		if !protocol.IsValidProjectLinkID(ev.HandoffID) {
 			return
@@ -402,10 +413,18 @@ func (w *Worker) SubmitTerminalInput(_ context.Context, rawContent string) (term
 // ClearUncertainBlock 在所有者已在服务端完成 review 后解除本地阻塞标记，允许继续领取新输入（绝不重放旧输入）。
 func (w *Worker) ClearUncertainBlock() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.uncertainBlocked = false
+	w.lastUncertainItem = ""
 	if !w.stopping && w.writerState == protocol.WriterUncertain {
 		w.writerState = protocol.WriterIdle
+	}
+	b := w.binding
+	ws := w.writerState
+	unc := w.uncertainBlocked
+	w.mu.Unlock()
+
+	if w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.UpdateStatus(b, ws, unc)
 	}
 }
 
@@ -544,18 +563,53 @@ func (w *Worker) sendHeartbeat(ctx context.Context) {
 	w.mu.Lock()
 	b := w.binding
 	ws := w.writerState
+	wasUncertain := w.uncertainBlocked
 	w.mu.Unlock()
+
+	// 本地处于 uncertain 阻塞态时不主动上报 WriterState="uncertain"，
+	// 防止网页端人工核对恢复 idle 后被本机心跳重新覆盖回 uncertain；
+	// 若服务端仍有未核对记录，服务端 Heartbeat 会强制维持并返回 writer_state="uncertain"。
+	reportState := ws
+	if wasUncertain {
+		reportState = ""
+	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, w.cfg.ReportTimeout)
 	defer cancel()
-	_, err := w.cfg.Client.Heartbeat(reqCtx, protocol.HeartbeatReq{
+	link, err := w.cfg.Client.Heartbeat(reqCtx, protocol.HeartbeatReq{
 		LinkID:      b.LinkID,
 		InstanceID:  b.InstanceID,
 		SwitchEpoch: b.SwitchEpoch,
-		WriterState: ws,
+		WriterState: reportState,
 	})
-	if err != nil && ctx.Err() == nil {
-		w.cfg.Logf("heartbeat warning: %v", err)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.cfg.Logf("heartbeat warning: %v", err)
+		}
+		return
+	}
+	if link != nil && link.WriterState == protocol.WriterUncertain {
+		w.markUncertainBlocked()
+		return
+	}
+	if wasUncertain && link != nil && link.WriterState != "" && link.WriterState != protocol.WriterUncertain {
+		w.ClearUncertainBlock()
+		w.WakeClaim()
+	}
+}
+
+func (w *Worker) markUncertainBlocked() {
+	w.mu.Lock()
+	changed := !w.uncertainBlocked || w.writerState != protocol.WriterUncertain
+	w.uncertainBlocked = true
+	w.writerState = protocol.WriterUncertain
+	b := w.binding
+	ws := w.writerState
+	unc := w.uncertainBlocked
+	w.mu.Unlock()
+
+	if changed && w.cfg.TerminalHub != nil {
+		w.cfg.TerminalHub.UpdateStatus(b, ws, unc)
 	}
 }
 
@@ -620,6 +674,9 @@ func (w *Worker) tryClaimOnce(ctx context.Context, taskCh chan<- claimedTask) {
 	})
 	cancel()
 	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "uncertain") {
+			w.markUncertainBlocked()
+		}
 		if ctx.Err() == nil {
 			w.cfg.Logf("claim warning: %v", err)
 		}

@@ -207,6 +207,10 @@ func runFakeClaudeHelper(args []string) {
 		}
 		switch in["type"] {
 		case "control_request":
+			if os.Getenv("FAKE_HANDSHAKE_HANG") == "1" {
+				time.Sleep(5 * time.Second)
+				continue
+			}
 			reqID, _ := in["request_id"].(string)
 			respSess := sessionID
 			if os.Getenv("FAKE_MISMATCH_INIT") == "1" {
@@ -577,6 +581,27 @@ func TestClaudeRunnerMultiTurnCrashResumeNotFoundAndStop(t *testing.T) {
 	})
 	if errNF != nil || resNF.Status != protocol.InputFailed || !strings.Contains(resNF.Message, "resume_target_not_found") {
 		t.Fatalf("expected fast-fail resume_target_not_found, got res=%+v err=%v", resNF, errNF)
+	}
+
+	// 5. 启动握手超时发生在写入用户输入之前，必须归类为 failed 而非 uncertain（不锁死整条会话）。
+	rHang, err := NewNDJSONRunner(NDJSONRunnerConfig{
+		Codec:           NewClaudeCodec(),
+		Command:         os.Args[0],
+		PreArgs:         []string{"-test.run=TestEngineHelperProcess", "--", "claude"},
+		Env:             []string{"GO_WANT_ENGINE_HELPER=1", "FAKE_HANDSHAKE_HANG=1"},
+		StartupTimeout:  150 * time.Millisecond,
+		ShutdownTimeout: 500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewNDJSONRunner hang: %v", err)
+	}
+	defer func() { _ = rHang.Stop(context.Background()) }()
+	resHang, errHang := rHang.Execute(context.Background(), worker.ExecRequest{
+		NativeSessionID: "cc_sess_live_0001",
+		Content:         "never sent",
+	})
+	if errHang != nil || resHang.Status != protocol.InputFailed || !strings.Contains(resHang.Message, "initialize handshake failed") {
+		t.Fatalf("expected pre-send handshake timeout to be InputFailed (not uncertain), got res=%+v err=%v", resHang, errHang)
 	}
 }
 

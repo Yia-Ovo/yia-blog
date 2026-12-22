@@ -392,6 +392,8 @@ func (s *AIProjectLinkAppService) ReviewUncertainInput(ctx context.Context, cmd 
 		return nil, err
 	}
 	var result do.ProjectLinkInput
+	var linkEpoch uint64
+	var linkWriterState string
 	now := s.currentTime()
 	err = s.repo.Update(ctx, access.AdminID, func(st *do.ProjectLinkState) error {
 		input, e := s.domain.ReviewUncertainInput(st, access, cmd.LinkID, cmd.RequestID, now)
@@ -399,10 +401,20 @@ func (s *AIProjectLinkAppService) ReviewUncertainInput(ctx context.Context, cmd 
 			return e
 		}
 		result = *input
+		for _, item := range st.Links {
+			if item.LinkID == result.LinkID {
+				linkEpoch = item.SwitchEpoch
+				linkWriterState = item.WriterState
+				break
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, projectLinkStorageError(err)
+	}
+	if linkWriterState != "" {
+		s.notifyRealtime(access.AdminID, result.LinkID, linkEpoch, "writer_state", result.RequestID, linkWriterState, "", true)
 	}
 	return &result, nil
 }
