@@ -11,7 +11,7 @@ const HASH = /^[a-f0-9]{64}$/
 const PINNED = /^https:\/\/[a-f0-9]{8}\.yia-static-pilot\.pages\.dev$/
 const JS_MIME = new Set(['application/javascript', 'text/javascript', 'application/ecmascript', 'text/ecmascript', 'application/x-javascript'])
 const MIME = { '.js': JS_MIME, '.mjs': JS_MIME, '.css': new Set(['text/css']) }
-const API_PUBLIC = /^\/api\/blog\/v1\/(?:weather\/current|quote\/daily|article\/listArticle|category\/listCategory|appearance\/today|appearance\/images\/[a-f0-9]{20}\.jpg)$/
+const API_PUBLIC = /^\/api\/blog\/v1\/(?:weather\/current|quote\/daily|article\/listArticle|category\/listCategory|appearance\/today|appearance\/images\/[a-f0-9]{20}\.jpg|traffic\/summary)$/
 const need = (condition, code) => { if (!condition) { const error = new Error(code); error.code = code; throw error } }
 export const sha256 = body => createHash('sha256').update(body).digest('hex')
 const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0

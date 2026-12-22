@@ -1,132 +1,175 @@
 # Agent 开发与发布规范
 
-本规范把项目要求、可执行检查、Agent 操作和实际发布证据连接起来。采用项目已有的 Go、React、Git 和单机发布工具，不为流程建设引入额外运行平台。
+本规范定义 `yia-blog` 的开发收口、受控构建、发布门禁、生产切换、线上验收与回滚标准。核心原则只有两条：**用确定性证据替代口头断言（防 AI 幻觉）**、**构建一次并验证同一份字节（Build Once, Verify Same Bytes）**。
 
-## 1. 职责与入口
+本文件为**长期不变式手册（Evergreen Runbook）**，不写入某一次发布的临时状态或聊天进度；单次发布证据归档于 `.review-commit-prep/<run-id>/`，滚动验收记录维护在 `.private/05-部署运维/验收记录/`。
 
-| 层次 | 职责 | 本项目入口 |
+---
+
+## 1. 职责分层与控制面权威
+
+| 层次 | 职责 | 仓库入口 | 当前强制级别 |
+| --- | --- | --- | --- |
+| 项目约定 | DDD 分层、安全边界、必跑命令 | [CLAUDE.md](../CLAUDE.md)、[FRONTEND_GUIDE.md](../blog-web/FRONTEND_GUIDE.md) | 规范 + Review |
+| 候选构建 | 运行真实前端测试与相对 `base=./` 生产构建，冻结并校验源码/产物 SHA | [build_frontend_candidate.mjs](build_frontend_candidate.mjs) | **代码强制** |
+| 统一门禁 | 离线核验源码证明、真实 Vitest JSON、CDN 清单与公网验收回执 | [release_gate.py](release_gate.py) | **代码强制** |
+| 正式打包 | 强制调用四步 Gate、编译 `linux/amd64` 后端并归档前后双检 tar | [build-release.ps1](build-release.ps1)、[archive-release.py](archive-release.py) | **代码强制** |
+| 线上验收 | 匿名真实 Chrome 验收首页 HTML、JS/CSS 哈希、原生缓存事件与 FCP/LCP | [check_release_live.mjs](check_release_live.mjs) | **代码强制** |
+| Agent Hook | 在本端工具调用前做极简本地防呆（防漏参数/防误删工作区） | [agent_release_hook.py](agent_release_hook.py) | 辅助防呆（非权威） |
+| 持续集成 | 双 OS 运行 Gate/打包合同测试、无浏览器线上检查器测试与前后端构建 | [release-guards.yml](../.github/workflows/release-guards.yml) | CI 验证（分支保护另配） |
+
+**控制面边界**：发布工具统一收口在 `deploy/`，不把发布门禁或缓存验收规则塞入业务 `Handler → App → Domain → Repo`。Hook 仅作轻量本地防呆，真正的发布权威在 `release_gate.py`、`build-release.ps1`、`archive-release.py`、服务器端 `flock` 及远程 CI。
+
+---
+
+## 2. 发布前准备：冻结工作区与变更影响矩阵
+
+### 2.1 工作区冻结与前后端对称校验
+1. **停止并发编辑**：开始正式候选构建前，确认本机所有编辑器与其他 Agent 会话已停止改动工作区；`build_frontend_candidate.mjs` 与 `release_gate.py` 会交叉校验全部前端源码 SHA，任何并发写入都会触发 `Source changed during validation` / `BUILD_SOURCE_CHANGED` 中止。
+2. **优先基于干净 Commit 发布**：正式发布应尽量先完成精准 `git commit`，避免 dirty 工作区造成“前端构建快照与后端编译源码不一致”或“已提交脚本依赖未提交文件”的前后端撕裂（Split-Brain Release）。
+3. **后端对称必跑项**（在 `blog-server/` 执行，正式打包前必须全部为 0 告警/0 失败）：
+   ```powershell
+   cd blog-server
+   go vet ./...
+   go test -count=1 ./...
+   ```
+   若本次涉及配套组件，同步在 `tools/project-link/` 跑 `go vet ./...` + `go test -count=1 ./...`，以及 `python -m unittest discover -s deploy -p "test_*.py"` 与受影响的 `blog-server/tools/codex-sync` 单测。
+4. **Windows 执行环境约定**：当系统策略禁用 `.ps1` 包装脚本时，前端命令使用 `npm.cmd` / `npx.cmd`（或由 Node 直接调 `npm-cli.js`），正式打包通过 `powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 ...` 显式传参调用。
+
+### 2.2 变更影响与契约核对矩阵（Change Impact Matrix）
+
+发布前按本次改动目录逐项核对，避免遗漏关联契约：
+
+| 改动范围 | 发布前必核对契约 | 生产侧动作 / 顺序 |
 | --- | --- | --- |
-| 项目约定 | 范围、分层、完成标准与必跑命令 | [CLAUDE.md](../CLAUDE.md)、[前端规范](../blog-web/FRONTEND_GUIDE.md) |
-| 操作流程 | 任务合同、验证、发布和回退顺序 | 本文 |
-| 候选构建 | 运行真实前端测试、相对 base 构建与导出，绑定源码和生产器 SHA | [build_frontend_candidate.mjs](build_frontend_candidate.mjs) |
-| 可执行检查 | 读取真实文件，检查内容与证据绑定，失败退出非 0 | `deploy/release_gate.py` |
-| 正式打包 | 强制调用同一检查，生成可追踪候选包 | `deploy/build-release.ps1` |
-| Agent Hook | 在本端工具事件中辅助校验或阻止不完整发布调用 | 各端官方配置与公共适配器 |
-| CI | 从明确版本运行两 OS 离线检查与普通前端构建，保留检查结果 | [release-guards.yml](../.github/workflows/release-guards.yml)；远程保护另行配置 |
-| Review 与授权 | 独立检查变更和证据，按用户授权执行生产步骤 | Reviewer、执行者及发布计划 |
+| 新增首页匿名公开 GET API | **必须同步更新** [check_release_live.mjs](check_release_live.mjs) 的 `API_PUBLIC` 白名单及 [test_release_live.mjs](test_release_live.mjs) | 否则线上浏览器验收会被 `Fetch.requestPaused` 拦截判失败 |
+| `blog-server/config/` 或环境变量 | 核对生产 `/etc/yia-blog/config.prod.yaml` 缺失新字段时的零值/默认行为；同步更新模板 | 若改生产配置，先备份并记录前后 SHA，禁止改旧 plan 哈希伪装未变 |
+| `middleware/` 或长连接/大文件接口 | 核对生产 `/etc/yia-blog/nginx-domain.conf` 的 `X-Real-IP`、超时、`client_max_body_size`、`Upgrade`/`proxy_buffering off` | 仅只读基线核验确认；如需改 Nginx，先 `nginx -t` 并平滑重载 |
+| `blog-server/migrations/` | 明确是否向前/向后兼容及不可自动回滚边界；不自动执行迁移或自动选主所有者 | 先审 SQL 并由人工明确确认执行时机与备份点 |
+| `quote-service/` | 独立运行目录与 venv 依赖核对 | 切换 `current` 后需额外核验/重启 `yia-blog-quote.service` |
+| `tools/project-link/` 或 `codex-sync/` | 核对客户端与服务端 HTTP/WS 协议兼容（如能力位、事件名） | **先发向后兼容的服务端，再重建/重启本机 `yia-link.exe` 或 `bridge.py`** |
 
-发布工具位于 `deploy/`，不把发布权限或缓存验收规则塞入业务 Handler/App/Domain/Repo。本轮流程建设不改变业务四层、API、JWT、数据库和运行数据。
+---
 
-## 2. 开始任务：先明确验收
+## 3. 受控前端候选构建、CDN 上传与逐文件公网验收
 
-先写明本次目标、允许改动的文件、保留的已确认行为、验证方法和完成标准。记录仍待确认的边界，例如实体 Safari、首次加载性能或生产认证。
-
-读取共享规范与最新接续记录，检查 Git 状态和 worktree。保护所有原有未提交改动；把已上线、待上线和本次任务输入分开，不能因本机存在新功能就随包上线。
-
-复杂任务按实现、独立 Review、验证分工。Review 检查最终 diff、依赖方向、失败路径和证据是否确实对应本次候选。
-
-## 3. 构建候选：构建一次，验证同一份产物
-
-1. 在隔离或明确冻结的输入上运行适合本次变更的测试、静态检查与构建；后端命令在 `blog-server/`，前端命令在 `blog-web/`。
-2. 公开 CDN 包仅包含允许的 JS、CSS、字体及 catalog 公开画作等静态资源；不包含主站 HTML、管理员接口、附件、密钥和私人资料。
-3. 生成逐文件大小、SHA 和资源类型清单，并保留输入与构建记录。CDN 上传后实际逐文件验收；本机构建成功不替代公网验收。
-4. 取得本次实际八位 hash 部署域。稳定项目别名会移动，不能用其证明旧懒加载模块会保留。
-5. 固定主站 HTML 的整套 JS/CSS 引用；画作 CDN 同时要求有效的显式构建配置。API、管理员身份与私有文件继续遵守现有同源规则。
-
-新的日常前端候选由受控生产器生成。先选择已存在的父目录和全新的候选路径，例如：
+### 3.1 受控候选构建（Build Once）
+为本次发布创建独立运行目录（输出目录已存在时拒绝覆盖，**保留所有历史失败记录**）：
 
 ```powershell
-New-Item -ItemType Directory -Force -Path .review-commit-prep/candidates | Out-Null
-node deploy/build_frontend_candidate.mjs --output-dir .review-commit-prep/candidates/new-candidate --public-cdn-origin https://yia-static-pilot.pages.dev
+New-Item -ItemType Directory -Force -Path .review-commit-prep/<run-id> | Out-Null
+node deploy/build_frontend_candidate.mjs `
+  --output-dir .review-commit-prep/<run-id>/frontend-candidate `
+  --public-cdn-origin https://yia-static-pilot.pages.dev
 ```
 
-生产器在 `blog-web/` 运行真实 Vitest 和相对 `base=./` 生产构建，导出 `frontend/`、`cdn-upload/`、`cdn-manifest.json`、`frontend-tests.json` 与 `build-proof.json`。它检查源码在测试、构建、导出前后保持同一组 SHA，并记录生产器自身 SHA、显式 API/CDN 配置及实际测试结果。输出已存在时拒绝覆盖，失败记录保留；构建成功状态仍明确 `public_cdn_acceptance_passed=false/site_deployed=false`。
+受控生产器在 `blog-web/` 内执行真实 Vitest（`--maxWorkers=2 --testTimeout=15000 --reporter=json`）与相对 `base=./` 生产构建，导出 `frontend/`、`cdn-upload/`、`cdn-manifest.json`、`frontend-tests.json` 与 `schema=2` 的 `build-proof.json`：
+- 仅导出允许的公开静态资源（JS/MJS/CSS/字体及 catalog 公开画作）；严禁包含主站 `index.html`、管理员接口、附件、密钥或 `.private/`。
+- 测试、构建、导出前后均校验全部源码与生产器自身 SHA；构建成功时仍显式标为 `cdn_uploaded=false / site_deployed=false`。
+- 普通 `npm run build` 仅用于本机开发检查，**不能替代**带 `build-proof.json` 的受控候选。
 
-`schema=2` 构建证明由 Gate 重新检查源码、生产器、真实 Vitest 文件、配置及入口/资源清单；不只读取 `passed=true`。为恢复已上线精确前端保留的旧冻结证明也有独立输入校验，结果明确标为冻结来源，不能拿它证明当前工作区。新候选仍须上传并取得它自己的 CDN 回执，不能套用旧部署的成功报告。
+### 3.2 Cloudflare Pages 上传与固定八位 Hash 域
+将**同一份** `cdn-upload/` 上传至 Cloudflare Pages（`yia-static-pilot`）预览分支并获取平台返回的唯一八位 hash 部署域（例如 `https://<8hex>.yia-static-pilot.pages.dev`）：
 
-源码或产物变化后，对变化的输入重新验证。旧测试/验收报告不自动有效，不能把文件名相同、模型结论或可手工编辑的布尔值当内容一致证据。
+```powershell
+npx.cmd -y wrangler@4.173.1 whoami
+npx.cmd -y wrangler@4.173.1 pages deploy .review-commit-prep/<run-id>/frontend-candidate/cdn-upload `
+  --project-name=yia-static-pilot --branch=release-<YYYYMMDD> --commit-dirty=true
+```
 
-## 4. 正式打包：统一 Gate
+- 禁止使用会随后续部署漂移的稳定别名（`yia-static-pilot.pages.dev` 或分支别名）作为正式入口域；旧页面懒加载模块依赖唯一八位 hash 域保持不变。
 
-`deploy/build-release.ps1` 是正式包入口。输入至少包括：
+### 3.3 公网逐文件 CDN 验收（不以本机构建替代公网检查）
+对实际八位 hash 域执行匿名公网逐文件验收，输出不可覆写的 `cdn-acceptance-<8hex>.json`：
+- 核对清单内每个公开资源的 HTTP 200、解码后字节长度与 SHA-256、真实 MIME、`Access-Control-Allow-Origin: *`、`Timing-Allow-Origin: *` 及缓存头（八位哈希版本资产须为精确 7 天 `public, max-age=604800, immutable`，画作等非版本路径为 `public, max-age=0, must-revalidate`）。
+- 额外探测不存在的 `.js` 与 `.mjs` 路径，验证返回**真实 HTTP 404**（内容与本地 `404.html` 一致，且 `Cache-Control` 含 `no-store`，绝不能返回 HTTP 200 的 SPA HTML）。
+- 任何源码改动后必须重新生成新候选、重新上传并取得新回执，禁止拿旧回执套用新包。
 
-| 输入 | 含义 |
-| --- | --- |
-| `FrontendBuildDir` | 已构建、上传并验收的相对 base 前端目录，正式打包直接消费，不重新构建改变字节 |
-| `FrontendBuildProof` | 必填，绑定本次源码、受控生产器、真实 Vitest、显式 CDN/相对 base 配置和产物的构建证明 |
-| `CdnManifest` | 与本次 CDN 构建资源逐文件绑定的清单 |
-| `CdnAcceptance` | 本次实际公网验收回执，含完整资源集合及缺失 JS 的真实 404/cache 结果 |
-| `PublicCdnOrigin` | 与回执一致的实际八位 hash 固定部署域 |
-| `OutputRoot` | 当前仓库内新输出目录，保留已有候选与失败记录 |
+---
 
-先完成前端构建、公开资源上传和真实 CDN 验收，再调用正式打包入口；打包不再次运行 npm 构建，避免生成与已验收 CDN 不同的新文件。Gate 不联网、不读取认证凭据、不修改源构建目录。按以下顺序读取真实输入：
+## 4. 正式打包：单一入口与四步 Gate
 
-1. **check-inputs**：只读检查候选、清单、回执和固定 CDN 域；没有有效输入时停止，不开始正式打包。
-2. **prepare**：核对本机构建资源、清单和 CDN 回执；从当前构建 HTML 生成固定 CDN 入口和绑定回执。
-3. **verify**：重新检查固定入口、所有资源引用、输入 SHA 和回执；文件被修改、混域或旧证据均拒绝。
-4. **check-package**：在归档前检查实际包内 HTML 与新资源，确认复制后的文件仍是经过验证的候选。
+正式发布包统一由 [build-release.ps1](build-release.ps1) 生成，直接消费已通过公网验收的同一份相对 base 前端目录，**打包期间不再重新执行前端构建**：
 
-四个 Gate 子命令都必填 `--build-dir/--build-proof/--manifest/--cdn-acceptance/--cdn-origin`；prepare 另取 `--output-dir`，verify/check-package 另取固定入口目录，check-package 同时核对实际 `--public-dir`。正式脚本将 `FrontendBuildProof` 传给每一步，缺少或失配时在创建发布目录、构建后端前停止。
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 `
+  -FrontendBuildDir .review-commit-prep/<run-id>/frontend-candidate/frontend `
+  -FrontendBuildProof .review-commit-prep/<run-id>/frontend-candidate/build-proof.json `
+  -CdnManifest .review-commit-prep/<run-id>/frontend-candidate/cdn-manifest.json `
+  -CdnAcceptance .review-commit-prep/<run-id>/cdn-acceptance-<8hex>.json `
+  -PublicCdnOrigin https://<8hex>.yia-static-pilot.pages.dev `
+  -OutputRoot .review-commit-prep/<run-id>/releases
+```
 
-任何一步失败都停止正式打包，不通过降低校验、改 `passed`、换旧回执或临时复制 `dist` 继续。普通 `npm run build` 可以用于本机开发，但其成功本身不是正式发布批准。
+脚本按顺序调用 [release_gate.py](release_gate.py) 离线校验真实文件（不联网、不读凭据、不改源目录）：
+1. **`check-inputs`**：核对 `build-proof.json`（含真实源码、生产器、Vitest JSON、相对 base 配置）、`cdn-manifest.json`、`cdn-acceptance.json` 与固定八位 hash 域；不通过则在创建发布目录和编译后端前立即中止。
+2. **`prepare`**：将当前构建 HTML 的入口 JS/CSS/modulepreload 统一固定到已验收的八位 CDN 域，生成 `index.html` 与 `entry-receipt.json`。
+3. **`verify`**：重新解析固定入口 HTML 及传递模块依赖图（含 `.mjs` worker），拒绝混域、回退原站 `/assets/`、未验收别名或输入篡改。
+4. **`check-package`**：编译 `linux/amd64` 后端（`blog-server`、`bootstrap-admin`、`devcheck`）并复制运行文件后，在归档前复检发布包实际 `public/` 目录与 `SOURCE.json`。
 
-关键拒绝条件包括：
+最后由 [archive-release.py](archive-release.py) 生成规范化权限的 PAX `.tar.gz` 归档，并在归档前后**解包核验 tar 内全部成员字节 SHA-256** 与 `SHA256SUMS`、`SOURCE.json`、`FRONTEND-GATE.json` 一致。任何一步失败立即停止，严禁绕过 Gate 或手工拼包。
 
-- 主入口 JS/CSS 回到原站 `/assets/`、引用不同 CDN 部署，或使用未验收别名。
-- CDN 回执缺资源、有重复/多余资源，或大小、SHA、状态、类型及必要响应头与清单不一致。
-- 缺失 JS 返回 HTML/HTTP 200，或真实 404 被长期缓存。
-- 路径越界、链接/reparse 输入、私有资源、已有输出覆盖及输入读取期间发生变化。
-- 新构建引用旧报告，或发布包中的入口/资源与验证对象不同。
+---
 
-归档工具在生成 tar 前后核对 `SHA256SUMS` 的完整成员与哈希、`SOURCE.json` 中的 Gate/清单/CDN/构建证明绑定，以及 `FRONTEND-GATE.json` 和真实 tar 成员内容。不能把归档命令退出 0 单独当作包内文件一致证明。
+## 5. 服务器发布、互斥锁与自动回退
 
-## 5. 发布前：独立 Review 和受控执行
+### 5.1 零明文凭据与新鲜基线
+- 生产 SSH 认证通过本机临时登录助手（如 `server-login.py`）由用户在浏览器输入密码，**密码不写入磁盘、不进入对话上下文**；会话结束后立即写入 `STOP-SERVER-SESSION` 优雅关闭并核对状态为 `closed`。
+- 任何写操作前必须先跑只读基线核验，实时采集：当前 `/srv/yia-blog/current` 目标与二进制/HTML SHA、`yia-blog.service` 进程信息、MySQL/Redis 状态、磁盘余量、Nginx 关键特性（`X-Real-IP` / `Upgrade` / `proxy_buffering off`）及受保护文件哈希。
 
-先完成本机候选、检查结果、具体发布计划及回退条件，让待执行结果可审核。用户已明确或在本轮持续授权的步骤继续完成；必要授权缺失时说明具体动作与后果，不为可逆的本机验证重复请求许可。
+### 5.2 发布前备份、上传与持锁原子切换
+1. **发布前备份**：先触发 `systemctl start yia-blog-backup.service` 并确认生成新备份目录且 `success.json` 中 `status == "BACKUP_OK"`。
+2. **上传并核验归档**：上传本次已验证的同一份 `.tar.gz`，在服务器重新计算 SHA-256 与本机归档哈希逐字比对，不一致立即中止。
+3. **持共用发布锁切换（`/run/yia-blog-deploy.lock`）**：
+   - 核对当前 `current` 与受保护文件哈希未发生漂移；
+   - 安全解包到 `/srv/yia-blog/releases/<release-name>`（拦截路径穿越与非普通文件），逐行复验 `SHA256SUMS` 与入口 `index.html` SHA；
+   - 合并保留上一版本的 `public/assets`（兼容未刷新旧页面），并确认合并后 `index.html` 字节未变；
+   - 原子替换 `/srv/yia-blog/current` 软链并 `systemctl restart yia-blog.service`。
 
-服务器阶段重新读取实际 `current`、进程、受保护配置、资源树与备份状态，绑定新鲜基线。写操作使用同一把 `/run/yia-blog-deploy.lock` 互斥锁，覆盖准备、原子切换、配置变更、核验及失败恢复，避免并行发布交错。
+### 5.3 切换后三级本地冒烟与自动回滚
+切换重启后在**释放发布锁前**完成本地验证：
+1. **进程与指纹**：`yia-blog.service` 处于 `active (running)`，且 `/proc/<MainPID>/exe` 指向新 release 二进制且 SHA-256 一致；
+2. **存活探测**：`GET http://127.0.0.1:8081/ping` 返回 HTTP 200；
+3. **只读业务冒烟**：验证核心只读接口返回 HTTP 200 且业务 `code == 200`（如 `/api/blog/v1/traffic/summary`、`/api/blog/v1/article/listArticle`、`/api/blog/v1/category/listCategory?pageNum=1&pageSize=20`）。
 
-只上传和发布本次已验证的同一份归档。旧 release、旧哈希资源及支持期内 CDN 部署保留；配置发生变化时保存原配置和哈希，并把恢复顺序纳入回退计划。不能更改旧 plan 的哈希来假称配置未变。
+**自动回滚**：以上任一项失败，立即在同一把发布锁内把 `/srv/yia-blog/current` 原子切回切换前基线 release、重启 `yia-blog.service`、验证 `/ping` 恢复并返回非 0，保留现场日志，**绝不擅自删除运行数据或回滚数据库**。
 
-## 6. 上线后：实际行为与性能验收
+### 5.4 旧版本保留与磁盘生命周期
+- 旧 CDN 八位 hash 部署与旧原站 release 按 **7 天支持窗口**保留（禁止在支持期内手工删除当前或回退基线部署）。
+- 定期盘点 `/srv/yia-blog/releases/`、`/root/*.tar.gz` 与合并后的 `public/assets/` 体积，避免低容量 VPS 磁盘被历史包与滚雪球式旧资产打满；清理须单独确认，严禁删除当前 `current` 与上一可回退基线。
 
-上线后分开确认：
+---
 
-- **运行版本**：实际 `current`、入口 HTML 和程序/资源指纹与计划一致。
-- **页面与资源**：首页和有效深链、资源内容/MIME/CORS/TAO、缓存及真实 404；仅 SPA 壳的 HTTP 200 不证明页面功能可用。
-- **身份与业务**：本次涉及的登录/权限/写入行为按必要范围验收；匿名检查不能替代管理员点击验证。
-- **首屏与刷新**：记录 FCP/LCP、资源下载路径和错误；首次加载使用明确的缓存条件，刷新使用同一浏览器上下文并记录原生缓存事件。
+## 6. 线上验收与如实汇报标准
 
-性能比较须保留视口、浏览器、缓存、网络/CPU 条件、样本数和错误。多轮与可比较基线结合判断；网络异常是“未确认”，不是零耗时成功。单次刷新只作样本，`transferSize=0` 不能单独证明缓存命中。Chrome 手机尺寸不等于实体 Safari 验收。
+上线后**分别**核验并如实记录三类独立状态（三者不互相替代）：
+1. **运行版本与公网接口**：
+   - 实测 `https://sryia.cn/` 的响应正文 SHA-256 与 Gate 入口一致、`Cache-Control: no-cache`、`Content-Type: text/html`；
+   - 实测核心公开接口正常（如 `/api/blog/v1/traffic/summary` 返回 `no-store` 与健康状态）、管理员接口匿名访问被拒绝（如 `/api/blog/v1/admin/traffic/metrics` 拦截）；
+   - 本次涉及的新增交互、登录权限与写入路径按必要范围验收（匿名检查不替代管理员页面实点）。
+2. **真实浏览器首页与刷新验收**：
+   ```powershell
+   node deploy/check_release_live.mjs `
+     --entry-dir .review-commit-prep/<run-id>/releases/<release-name>-entry `
+     --output-dir .review-commit-prep/<run-id>/live-check `
+     --pairs 3 --max-fcp-ms 5000 --max-lcp-ms 8000 `
+     --playwright-module <绝对路径> --browser-executable <绝对路径>
+   ```
+   - 匿名读取首页及 `API_PUBLIC` 允许的公开接口，在 `390×844` 与 `1366×900` 各跑 3 对首次+普通刷新，验证 HTML 哈希、加载 JS/CSS 哈希、原生 CDP 缓存事件/真实 304（`transferSize=0` 单独不算缓存命中）及 FCP/LCP。
+   - 仅当 `passed`、`measurements_valid`、`cacheReuseVerified`、`budget_assessed`、`budget_passed` 全部为 `true` 时，方可宣称本范围性能验收通过；出现任何网络异常、样本缺失或无头浏览器未上报指标时，保留原报告为 `LIVE_RELEASE_UNCONFIRMED`，**绝不筛选重跑覆盖失败记录**。
+   - 5000/8000 ms 为明显回退警戒线而非最终体验目标；Chrome 手机视口不等于实体 Safari 真机验收。
 
-已激活可使用、文件验收通过和首屏性能通过是不同状态。需要恢复时按具体计划执行，保留失败现场，不擅自删除运行数据或回滚数据库。
+---
 
-### 可执行的首页与普通刷新验收
+## 7. CI 覆盖与工具链演进待办（明确标为尚未实施）
 
-使用 `node deploy/check_release_live.mjs --entry-dir <本轮固定入口目录> --output-dir <新验收目录> --pairs 3 --max-fcp-ms 5000 --max-lcp-ms 8000` 读取主站；输入须为 Gate 生成的 `index.html/entry-receipt.json`。运行环境需有 Playwright/Chrome，可用 `--playwright-module/--browser-executable` 指定已安装的可信运行时，个人路径保留在本机配置。
+### 当前 CI 已覆盖（[release-guards.yml](../.github/workflows/release-guards.yml)）
+- `ubuntu-latest` / `windows-latest` 双 OS 运行 `deploy/test_*.py`（预检 PowerShell 运行时，发生 skipped 即失败）；
+- `node --test deploy/test_release_live.mjs`、`blog-web` 单元测试与 `npm run build`；
+- `blog-server` 的 `go test`、`go vet`、`go build`。
+- CI 只验证源码，不持有生产凭据、不自动上传 CDN 或部署，且远程分支保护与环境审批需在 GitHub 单独配置生效。
 
-工具只匿名读取首页和必要公开接口，每种尺寸运行 3 对首次/普通刷新，核对实际 HTML、已加载 JS/CSS 的 SHA、原生缓存事件、FCP/LCP、完整样本和错误，保存 `report.json` 与截图并关闭浏览器。该范围不证明管理员点击或所有懒加载路由。
-
-示例 5000/8000 毫秒用于宽松检测明显回退，并非产品体验目标，正式预算按可比较的设备/网络基线维护。报告须同时满足 `passed/measurements_valid/cacheReuseVerified/budget_assessed/budget_passed` 为 true，才算本范围通过。预算两项都省略时只测量不评性能达标；网络、资源或样本错误保留为未确认，不筛选重跑覆盖失败。
-
-## 7. Hook 和 CI 的边界
-
-Hook 使用各 Agent 的真实事件、工具名、参数结构和返回格式，调用公共校验逻辑。Codex 与 Claude 的配置分别接入；保留其他端和其他事件的已有设置，避免共享脚本各自漂移。
-
-Hook 应轻量，不启动构建、联网或保存密码。可识别的发布调用输入不足时拒绝并给出明确原因；支持范围之外的工具不能假称已受保护。配置文件存在不证明加载，必须有本端实际触发/拒绝结果；离线 payload 回归仅证明适配逻辑。
-
-CI 从明确版本运行 Gate、适配器与打包合同回归、线上检查器的无浏览器纯测试，以及普通前端构建和 Go 测试/vet/编译，不直接相信 Agent 生成的成功回执。两 OS 的合同检查明确预检 `pwsh`，必需测试发生 skipped 时失败；普通前端构建不替代带证明的 CDN 候选验收。代码检查、分支必需状态、环境保护和正式发布权限分别配置；仓库内工作流文件不代表远程保护已经启用。没有完成生产接入和授权前，工作流只做检查，不自动部署。
-
-## 8. 记录与接续
-
-记录来源版本/输入 SHA、清单、真实 CDN 域和验收、输出 HTML/归档 SHA、Review、服务器基线、执行回执、线上/性能结果与回退边界。日志不记录密码、Token、私人聊天或附件内容。
-
-按项目私有规范维护 Review 进度；失败记录不覆盖为成功。阶段结束关闭临时认证/连接助手并核对状态，保留后续需要的候选和证据。完成一次本机流程建设不重放旧认证、生产发布、归档清理或关机任务。
-
-## 当前实施边界
-
-本轮已在本机生成一份新的受控前端候选：真实前端测试与相对 base 生产构建通过，未上传这份候选到 CDN、未发布网站。首次本机权限不足的 EPERM 失败记录保留，取得本机执行权限后的候选通过不覆盖失败记录。最终 Gate/Hook/打包回归和独立 Review 以根任务实际结果为准，不把候选构建通过冒充全部发布链已完成。
-
-共享文档、检查工具、受控生产器及正式打包所需的安全文件已进入 Git 可纳入范围；真实配置、临时产物、私人资料和本机 Hook 配置继续忽略。尚未提交/推送或在远程跑 CI，不能将本机存在的文件描述为已在远程启用。
-
-两端 Hook 的启动器本机验证通过，客户端原生信任/真实工具事件触发仍待确认；不能据启动器回归宣称当前所有 Agent 操作已受保护。远程分支/环境保护与生产权限没有在本轮启用，本地工作流没有自动部署。整个流程仍须按实际范围逐项验收。
+### 工具链演进待办（Roadmap — 尚未实施，不可宣称已落地）
+1. **后端门禁对称化**：为 `blog-server` 补齐 `backend-build-proof.json`（绑定冻结源码 SHA、`go vet`、`go test -json` 与 `linux/amd64` 二进制 SHA）并支持从干净 Commit / 临时 `git worktree` 统一构建前后端，彻底消除 dirty 工作区打包风险。
+2. **收编核心部署与验收脚本**：将目前位于 `.review-commit-prep/` 的 `verify_cdn_acceptance.py`、参数化 `deploy_driver.py` 与独立持锁 `rollback.py` 正式移入 `deploy/` 纳入单元测试，并收敛为单一状态机 CLI（`init → build-frontend → upload-cdn → verify-cdn → package → deploy → verify-live → rollback`）。
+3. **配置预检与 CI 扩面**：为 `blog-server` 增加只读 `-check-config` 预检模式供切换前校验生产 YAML；在 CI 补齐 `tools/project-link`、`blog-server` 关键并发包 `go test -race`、`codex-sync` 跨平台单测，并在 GitHub 启用 `main` 分支必需状态检查。

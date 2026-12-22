@@ -23,14 +23,14 @@ Yia Blog 使用 Go 和 React 开发，把文章创作、小说阅读、技术资
 
 ## ✨ 特性亮点
 
-- **阅读与创作**：文章发布、分类与搜索、小说章节阅读；支持 Markdown 编辑与导入、头像和文章图片上传。
-- **草稿与互动**：浏览器草稿恢复、未保存提示、评论和点赞；已审核评论修改后重新进入待审状态。
-- **AI 项目助手**：选择服务器已配置的模型，保留会话历史；支持代码与附件输入，授权账号可结合项目资料提问。
-- **电脑与手机接续**：通过一次性配对码连接 Windows 电脑，查看项目 Codex 历史、继续原聊天或显式使用网页副本；历史目录跟随电脑端归档状态更新。
-- **多端共享记录**：按配置同步指定的 Codex、Claude Code 与网页会话消息，保留来源与进度，方便跨端查看上下文。
+- **阅读与创作**：文章发布、分类与搜索、小说章节阅读；支持 Markdown 编辑与导入、草稿图片预览、头像和文章图片上传。
+- **草稿与互动**：浏览器草稿恢复、未保存提示、评论和点赞（事务行锁 + 唯一约束防并发重复）；已审核评论修改后重新进入待审状态。
+- **权限与角色治理**：用户与管理员双套 JWT 鉴权（Redis 在线令牌 + 黑名单 + `token_version`，Redis 异常走 Fail-Closed）；后台支持分级管理员角色治理、`system_ownership` 归属与 `admin_role_audit` 角色审计记录。
+- **AI 项目助手**：支持服务器配置的默认 / CC / Neon 独立模型通道，切换模型保留历史；支持代码、文本、图片与 PDF 附件输入，授权账号可结合受控项目资料提问与分叉快照。
 - **资讯与开源发现**：聚合 Go、AI 和工程技术来源，提供 AI 模型、工具、教程与 GitHub 项目筛选，并保留原文入口。
 - **每日小记**：天气卡片与每日一言；语录支持每日固定内容、换一句和来源展示，后台可接入独立 Python 语录服务。
-- **主题与移动体验**：按北京时间轮换背景和配色，提供深浅两种呈现；支持中英日越界面、阅读进度、内部滚动与手机 AI 下拉控制面板。
+- **主题、性能与移动体验**：按北京时间轮换背景和配色，提供深浅两种呈现；支持静态资源 CDN 分发与首屏瘦身、中英日越四语言界面、阅读进度与手机端自适应布局。
+- **受控发布与 CI 门禁**：提供单一打包入口与自动化门禁检查（源码、Vitest、固定八位 hash CDN 部署域、产物 SHA 绑定及线上回验）和 GitHub Actions 持续验证。
 
 用户与管理员采用独立 JWT 认证，权限、资源归属及状态变化由后端校验。界面语言切换保留文章原文。
 
@@ -94,7 +94,7 @@ flowchart LR
 
 Handler 处理 HTTP，App 编排用例、缓存与后台任务，Domain 执行权限、资源归属和状态规则，基础设施仓储实现数据读写与外部服务调用。
 
-文章、用户、分类和评论使用 MySQL；Redis 保存缓存与登录状态。AI 状态、共享记录、导入历史、桥接任务和资讯快照采用本地 JSON 文件仓储，按单服务实例运行。每日背景来自后端内嵌素材；语录服务使用 Python、FastAPI 和独立 JSON 存储。
+文章、用户、分类、评论及角色治理审计使用 MySQL（6 张业务表 + `system_ownership` / `admin_role_audit`，无 AutoMigrate）；Redis 保存读缓存与登录状态。AI 状态、导入历史、任务队列和资讯快照采用受控本地 JSON 文件仓储（原子写），按单服务实例运行。公开静态画作与前端构建资源支持导出至 Cloudflare Pages 固定部署域分发；语录服务使用 Python、FastAPI 和独立 JSON 存储。
 
 ## 技术栈
 
@@ -103,15 +103,17 @@ Handler 处理 HTTP，App 编排用例、缓存与后台任务，Domain 执行�
 | 前端 | React 19、TypeScript、Vite、React Router |
 | 内容展示 | Markdown、DOMPurify 内容净化 |
 | 后端 | Go、Gin、GORM、DDD 分层 |
-| 数据与认证 | MySQL、Redis、双 JWT、bcrypt |
+| 数据与认证 | MySQL、Redis、双 JWT（Fail-Closed）、bcrypt、角色审计 |
+| 发布与分发 | Cloudflare Pages 静态 CDN、受控发布门禁（PowerShell / Python）、GitHub Actions CI |
 | 本地配置与日志 | goccy/go-yaml、Zap |
 | 语录服务 | Python、FastAPI、httpx |
 
 ## 项目结构
 
 ```text
-blog-server/       Go 后端、测试、配置示例、数据库迁移与电脑同步工具
-blog-web/          React 前端、测试、构建配置与展示图片
+blog-server/       Go 后端、DDD 分层、测试、配置示例与手工 SQL 迁移
+blog-web/          React 前端、测试、构建配置、静态资源导出与展示图片
+deploy/            受控发布脚本、发布门禁检查（release_gate.py）、部署指南与测试
 quote-service/     Python 每日一言服务、抓取插件与测试
 README.md          中文项目介绍
 README_EN.md       English introduction
@@ -176,7 +178,7 @@ npm test
 npm run build
 ```
 
-前端构建包含 TypeScript 检查。语录服务测试见其独立说明。
+前端构建包含 TypeScript 检查。发布门禁与线上验收详见 [发布规范](deploy/RELEASE_GUIDE.md)，语录服务测试见其独立说明。
 
 ## AI 辅助开发说明
 

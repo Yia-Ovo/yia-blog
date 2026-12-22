@@ -21,14 +21,14 @@ Yia Blog combines a Go backend with a React interface for articles, original ser
 
 ## ✨ Features
 
-- **Articles and fiction**: Publish articles, browse categories, read serial chapters, and join moderated comments with likes. Edits to approved comments return them to review.
-- **Writing and draft protection**: Import Markdown, upload or paste images, preview articles, and recover browser drafts. Unsaved-work warnings and account-specific drafts help protect ongoing writing.
-- **AI conversations**: Authorized administrators can use configured models, including Responses-compatible and Gemini providers, with conversation history and supported image or text attachments.
-- **Paired computer continuation**: Continue supported Codex project chats from the web, view archive-aware local history, and send queued requests to a paired computer. Offline API replies and computer-side tasks have distinct status feedback.
-- **Shared chat history**: Configured conversations share messages and progress across Codex, a desktop coding session, and the web. Each side answers its own messages; viewing saved history does not request a model answer.
+- **Articles and fiction**: Publish articles, browse categories, read serial chapters, and join moderated comments with concurrency-safe likes (transaction + row lock + unique constraint). Edits to approved comments return them to review.
+- **Writing and draft protection**: Import Markdown, upload or paste images, preview draft images, and recover browser drafts with account-specific storage and unsaved-work warnings.
+- **Dual JWT auth and role governance**: Separate user and administrator JWT authentication backed by Redis online tokens, blacklists, `token_version`, and fail-closed middleware checks, plus tiered administrator role governance with `system_ownership` and `admin_role_audit`.
+- **AI workspace**: Authorized administrators can switch across configured default, CC, and Neon model channels while preserving chat history, attach text/image/PDF files, fork frozen conversation snapshots, and query controlled project knowledge.
 - **AI and GitHub discovery**: Browse model updates, tools, tutorials, and active repositories with topic/source filters, project statistics, and original links. Scheduled refreshes retain existing content when a source is unavailable.
 - **Weather and daily quotations**: Check city weather, refresh it, or choose another quotation with attribution. Local quotations remain available while the optional live service loads or is unavailable.
-- **Daily artwork and four languages**: Artwork rotates by Beijing calendar date, with distinct light/dark layouts. Chinese, English, Japanese, and Vietnamese interface changes preserve ongoing input; article and chat content stay in their original language. Mobile AI uses a pull-down control panel and internal chat scrolling.
+- **Performance, CDN, and four languages**: Daily artwork rotates by Beijing calendar date with distinct light/dark themes, Cloudflare Pages static CDN delivery, first-screen asset optimization, and Chinese/English/Japanese/Vietnamese UI switching that preserves ongoing input.
+- **Controlled release gate and CI**: Unified packaging and verification pipeline (`deploy/build-release.ps1` + `deploy/release_gate.py`) tying source, Vitest proofs, fixed 8-hex-hash CDN origins, and SHA manifests together, backed by GitHub Actions CI.
 
 ## 📷 Preview
 
@@ -82,7 +82,7 @@ flowchart LR
 
 Handlers process HTTP; application services coordinate use cases and caching; domain services enforce permissions, ownership, and state rules; infrastructure repositories read and write data. Redis manages caches and login state. User and administrator JWT authentication remain separate, and the server enforces resource permissions.
 
-MySQL stores core blog records. AI state, imported/shared histories, bridge queues, workspaces, and news snapshots use controlled JSON file repositories with atomic writes. Daily artwork comes from embedded backend assets. The optional Python quote service collects and stores quotations and serves them to the Go backend.
+MySQL stores core blog tables and role-governance audit tables (`system_ownership`, `admin_role_audit`) via manual SQL migrations (no AutoMigrate). AI state, imported histories, task queues, and news snapshots use controlled JSON file repositories with atomic writes. Public static assets and daily artwork support export to immutable Cloudflare Pages CDN deployments. The optional Python quote service collects and stores quotations and serves them to the Go backend.
 
 ## Frontend technologies
 
@@ -111,8 +111,9 @@ The optional quote service uses Python, FastAPI, HTTPX, and JSON file storage. L
 ## Repository layout
 
 ```text
-blog-server/       Backend, tests, configuration example, and migrations
-blog-web/          Frontend, tests, and build configuration
+blog-server/       Backend, DDD layers, tests, configuration example, and manual SQL migrations
+blog-web/          Frontend, tests, CDN export scripts, and build configuration
+deploy/            Controlled release scripts, release gate checks, release guide, and tests
 quote-service/     Optional Python quotation service and its tests
 .gitignore         Git ignore rules
 README.md          Chinese introduction
@@ -180,7 +181,7 @@ npm test
 npm run build
 ```
 
-For quote-service development, install `requirements.txt` and run `pytest` from `quote-service/`. Functional tests and builds are separate from browser/real-device checks and deployment.
+For quote-service development, install `requirements.txt` and run `pytest` from `quote-service/`. Controlled release and CDN verification procedures are documented in [deploy/RELEASE_GUIDE.md](deploy/RELEASE_GUIDE.md). Functional tests and builds are separate from browser/real-device checks and deployment.
 
 ## AI-Assisted Development
 

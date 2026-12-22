@@ -124,10 +124,11 @@ test('CLI rejects half budgets, negative/nonfinite thresholds, bad pairs and rel
 test('request guard permits only anonymous public GET and rejects private, foreign, credentials and writes', () => {
   assert.equal(isAllowedRequest(CDN + '/assets/main-12345678.js', 'GET', {}, CDN, 'Script'), true)
   assert.equal(isAllowedRequest(SITE + '/api/blog/v1/article/listArticle', 'GET', {}, CDN, 'Fetch'), true)
+  assert.equal(isAllowedRequest(SITE + '/api/blog/v1/traffic/summary', 'GET', {}, CDN, 'Fetch'), true)
   assert.equal(isAllowedRequest('blob:https://sryia.cn/fixture', 'GET', {}, CDN, 'Image'), true)
   for (const [url, method, headers, type] of [
     [SITE + '/api/blog/v1/article/listArticle', 'POST', {}, 'Fetch'], [SITE + '/api/blog/v1/ai/models', 'GET', {}, 'Fetch'],
-    [SITE + '/api/blog/v1/admin/profile', 'GET', {}, 'Fetch'], [SITE + '/', 'GET', { Authorization: 'secret' }, 'Document'],
+    [SITE + '/api/blog/v1/admin/profile', 'GET', {}, 'Fetch'], [SITE + '/api/blog/v1/admin/traffic/metrics', 'GET', {}, 'Fetch'], [SITE + '/', 'GET', { Authorization: 'secret' }, 'Document'],
     [SITE + '/', 'GET', { Cookie: 'identity' }, 'Document'], ['https://outside.example/app.js', 'GET', {}, 'Script'],
     [SITE + '/assets/app.js', 'GET', {}, 'Script'], ['http://sryia.cn/', 'GET', {}, 'Document'], [SITE + '/', 'HEAD', {}, 'Document'],
   ]) assert.equal(isAllowedRequest(url, method, headers, CDN, type), false)

@@ -16,6 +16,7 @@ __pycache__/
 .claude/settings.local.json
 /.claude/settings.json
 /.codex/hooks.json
+/.agents/
 docs/interview/handoff-auto/
 
 # Local study notes (not part of the project deliverables)
@@ -26,6 +27,7 @@ blog-server/uploads/
 
 # Local build and verification artifacts
 /.review-commit-prep/
+/.wrangler/
 /blog-web/cdn-dist/
 /blog-web/cdn-build/
 
