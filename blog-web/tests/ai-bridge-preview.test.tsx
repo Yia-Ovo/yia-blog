@@ -48,12 +48,17 @@ const openOriginal = async (index = 0) => {
 }
 const clickPreview = async () => { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-thumbnail')!.click()) }
 const closePreview = async () => { await act(async () => container.querySelector<HTMLButtonElement>('.ai-bridge-image-dialog [aria-label="关闭图片"]')!.click()) }
-const readBlob = (blob: Blob) => new Promise<number[]>((resolve, reject) => {
-  const reader = new FileReader()
-  reader.onload = () => resolve(Array.from(new Uint8Array(reader.result as ArrayBuffer)))
-  reader.onerror = () => reject(reader.error)
-  reader.readAsArrayBuffer(blob)
-})
+const readBlob = async (blob: Blob): Promise<number[]> => {
+  if (typeof blob.arrayBuffer === 'function') {
+    return Array.from(new Uint8Array(await blob.arrayBuffer()))
+  }
+  return new Promise<number[]>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(Array.from(new Uint8Array(reader.result as ArrayBuffer)))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsArrayBuffer(blob)
+  })
+}
 
 it('fetches private raster bytes through the admin POST endpoint and keeps original bytes opt-in', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => raster()))

@@ -20,7 +20,7 @@ class ReleaseHookTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.repository = Path(self.temporary.name)
+        self.repository = Path(self.temporary.name).resolve()
         (self.repository / "deploy").mkdir()
         (self.repository / "deploy" / "build-release.ps1").write_text("# fixture", encoding="utf-8")
         self.validated = []

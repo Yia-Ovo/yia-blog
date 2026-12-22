@@ -143,6 +143,7 @@ func TestAIProvidersClassifyRequestContextAndClientTimeout(t *testing.T) {
 			transport := aiDiagnosticRoundTripper(func(request *http.Request) (*http.Response, error) {
 				if sample.name == "client_timeout" {
 					<-request.Context().Done()
+					return nil, fmt.Errorf(aiDiagnosticSecret+": %w", request.Context().Err())
 				}
 				return nil, errors.New(aiDiagnosticSecret)
 			})

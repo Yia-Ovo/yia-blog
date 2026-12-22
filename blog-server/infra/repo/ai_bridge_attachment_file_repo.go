@@ -135,24 +135,29 @@ func attachmentDirectoryBudget(root *os.Root) (int64, int, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return 0, 0, err
 	}
-	if len(entries) > consts.AIBridgeAttachmentMaxRecords {
-		return 0, 0, errors.New("attachment file count exceeded")
-	}
 	var size int64
+	count := 0
 	for _, entry := range entries {
 		info, err := root.Lstat(entry.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return 0, 0, err
 		}
 		if !info.Mode().IsRegular() {
 			return 0, 0, errors.New("unexpected attachment directory entry")
 		}
+		count++
+		if count > consts.AIBridgeAttachmentMaxRecords {
+			return 0, 0, errors.New("attachment file count exceeded")
+		}
 		size += info.Size()
 		if size > consts.AIBridgeAttachmentQuotaBytes {
 			return 0, 0, errors.New("attachment byte quota exceeded")
 		}
 	}
-	return size, len(entries), nil
+	return size, count, nil
 }
 
 func syncAttachmentDirectory(root *os.Root) error {

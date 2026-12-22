@@ -72,13 +72,9 @@ async function readBlobBuffer(blob: Blob): Promise<ArrayBuffer> {
   })
 }
 
-async function sha256Hex(blob: Blob): Promise<string | null> {
+async function sha256HexBytes(bytes: Uint8Array<ArrayBuffer>): Promise<string | null> {
   const subtle = typeof crypto !== 'undefined' ? crypto.subtle : undefined
   if (!subtle || typeof subtle.digest !== 'function') return null
-  const raw = await readBlobBuffer(blob)
-  // 拷贝到当前执行域的 Uint8Array，兼容浏览器与跨 realm 测试环境。
-  const bytes = new Uint8Array(raw.byteLength)
-  bytes.set(new Uint8Array(raw))
   const digest = await subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -96,7 +92,8 @@ export async function downloadBridgeAttachment(
   if (!Number.isSafeInteger(total) || total < 0 || total > AI_BRIDGE_FILE_LIMIT) {
     throw new Error('附件元数据无效，无法下载。')
   }
-  const parts: Blob[] = []
+  // 拷贝到当前执行域的 Uint8Array，既兼容跨 realm 测试环境（如 Node 22 + jsdom），也避免二次读取 Blob 计算哈希。
+  const combined = new Uint8Array(total)
   let loaded = 0
   onProgress?.(0, total)
   do {
@@ -118,15 +115,16 @@ export async function downloadBridgeAttachment(
       }
     }
     if (!chunk || chunk.size !== expected) throw new Error('下载内容不完整，请重试。')
-    parts.push(chunk)
-    loaded += chunk.size
+    const raw = await readBlobBuffer(chunk)
+    if (raw.byteLength !== expected) throw new Error('下载内容不完整，请重试。')
+    if (expected > 0) combined.set(new Uint8Array(raw), loaded)
+    loaded += expected
     onProgress?.(loaded, total)
   } while (loaded < total)
-  const assembled = new Blob(parts, { type: value.media_type || 'application/octet-stream' })
-  if (assembled.size !== total) throw new Error('下载内容不完整，请重试。')
+  if (loaded !== total) throw new Error('下载内容不完整，请重试。')
   if (/^[a-f0-9]{64}$/.test(value.sha256)) {
-    const hash = await sha256Hex(assembled)
+    const hash = await sha256HexBytes(combined)
     if (hash && hash !== value.sha256) throw new Error('下载内容校验失败，请重试。')
   }
-  return assembled
+  return new Blob([combined], { type: value.media_type || 'application/octet-stream' })
 }
