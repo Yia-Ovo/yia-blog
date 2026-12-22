@@ -111,4 +111,48 @@ func TestBridgeAttachmentHTTPMultipartBinaryAndLegacyClaim(t *testing.T) {
 			t.Fatalf("download changed bytes/headers: %s", response.Body.String())
 		}
 	}
+	// 设备端分片下载与心跳能力声明。
+	w, code = managementRequest(t, engine, "POST", "/device/ai/heartbeat", "Authorization", device.Token, `{"supports_attachments":true}`)
+	if code != 200 || !strings.Contains(w.Body.String(), `"chunked_attachments":true`) {
+		t.Fatalf("heartbeat missing chunked_attachments capability: %s", w.Body.String())
+	}
+	var assembled bytes.Buffer
+	for offset := 0; offset < len(data); offset += 2 {
+		chunkBody, _ := json.Marshal(map[string]any{"job_id": claimed.Data.Job.ID, "attachment_id": uploaded.Data.ID, "lease": claimed.Data.Lease, "offset": offset, "limit": 2})
+		req := httptest.NewRequest("POST", "/api/blog/v1/device/ai/attachment", bytes.NewReader(chunkBody))
+		req.Header.Set("Authorization", "Bearer "+device.Token)
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		engine.ServeHTTP(resp, req)
+		if resp.Code != 200 || resp.Header().Get("Content-Type") != "application/octet-stream" || resp.Header().Get("X-Attachment-Size") != "4" {
+			t.Fatalf("device chunk failed: %d %s", resp.Code, resp.Body.String())
+		}
+		assembled.Write(resp.Body.Bytes())
+	}
+	if !bytes.Equal(assembled.Bytes(), data) {
+		t.Fatalf("assembled device chunks mismatch: %v", assembled.Bytes())
+	}
+	// 网页超管原文件分片下载（不依赖电脑在线或任务租约）。
+	var adminAssembled bytes.Buffer
+	for offset := 0; offset < len(data); offset += 2 {
+		chunkBody, _ := json.Marshal(map[string]any{"thread_id": threadID, "attachment_id": uploaded.Data.ID, "offset": offset, "limit": 2})
+		req := httptest.NewRequest("POST", "/api/blog/v1/admin/ai/bridge/attachment/download", bytes.NewReader(chunkBody))
+		req.Header.Set("Admin-Authorization", "Bearer "+adminToken)
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		engine.ServeHTTP(resp, req)
+		if resp.Code != 200 || resp.Header().Get("Content-Type") != "application/octet-stream" || resp.Header().Get("Cache-Control") != "private, no-store" || resp.Header().Get("X-Content-Type-Options") != "nosniff" || resp.Header().Get("X-Content-SHA256") != uploaded.Data.SHA256 || !strings.HasPrefix(resp.Header().Get("Content-Disposition"), "attachment") {
+			t.Fatalf("admin download chunk failed: %d %v %s", resp.Code, resp.Header(), resp.Body.String())
+		}
+		adminAssembled.Write(resp.Body.Bytes())
+	}
+	if !bytes.Equal(adminAssembled.Bytes(), data) {
+		t.Fatalf("assembled admin chunks mismatch: %v", adminAssembled.Bytes())
+	}
+	for _, bad := range []string{`{"thread_id":"` + threadID + `","attachment_id":"` + uploaded.Data.ID + `","offset":4,"limit":2}`, `{"thread_id":"thread-other-00001","attachment_id":"` + uploaded.Data.ID + `"}`} {
+		w, code := managementRequest(t, engine, "POST", "/admin/ai/bridge/attachment/download", consts.AdminTokenKey, adminToken, bad)
+		if code == 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("invalid admin download accepted: %s", w.Body.String())
+		}
+	}
 }

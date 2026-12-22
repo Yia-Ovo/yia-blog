@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 )
 
 import "github.com/gin-gonic/gin"
@@ -90,6 +91,15 @@ func (h *AIHandler) UploadBridgeAttachment(c *gin.Context) {
 	aiWrite(c, value, err)
 }
 
+func writeBridgeAttachmentSlice(c *gin.Context, name, sha256 string, offset, total int64, data []byte) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Content-SHA256", sha256)
+	c.Header("X-Attachment-Offset", strconv.FormatInt(offset, 10))
+	c.Header("X-Attachment-Size", strconv.FormatInt(total, 10))
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	c.Data(http.StatusOK, "application/octet-stream", data)
+}
+
 func (h *AIHandler) DownloadBridgeAttachment(c *gin.Context) {
 	ctx, cancel, _ := bridgeFileRequest(c, 4096)
 	defer cancel()
@@ -98,13 +108,39 @@ func (h *AIHandler) DownloadBridgeAttachment(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	file, data, err := h.app.DownloadBridgeAttachment(ctx, bridgeToken(c), request.JobID, request.AttachmentID, request.Lease)
+	file, slice, err := h.app.DownloadBridgeAttachmentRange(ctx, service.AIBridgeDeviceDownloadCommand{
+		Token:        bridgeToken(c),
+		JobID:        request.JobID,
+		AttachmentID: request.AttachmentID,
+		Lease:        request.Lease,
+		Offset:       request.Offset,
+		Limit:        request.Limit,
+	})
 	if err != nil {
 		aiWrite(c, nil, err)
 		return
 	}
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("X-Content-SHA256", file.SHA256)
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
-	c.Data(http.StatusOK, "application/octet-stream", data)
+	writeBridgeAttachmentSlice(c, file.Name, file.SHA256, slice.Offset, slice.Total, slice.Data)
+}
+
+func (h *AIHandler) DownloadAdminBridgeAttachment(c *gin.Context) {
+	ctx, cancel, id := bridgeFileRequest(c, 4096)
+	defer cancel()
+	var request dto.AIBridgeAttachmentDownloadReq
+	if c.ShouldBindJSON(&request) != nil {
+		aiWrite(c, nil, common.ParamErr)
+		return
+	}
+	file, slice, err := h.app.DownloadAdminBridgeAttachment(ctx, service.AIBridgeAdminDownloadCommand{
+		AdminID:      id,
+		ThreadID:     request.ThreadID,
+		AttachmentID: request.AttachmentID,
+		Offset:       request.Offset,
+		Limit:        request.Limit,
+	})
+	if err != nil {
+		aiWrite(c, nil, err)
+		return
+	}
+	writeBridgeAttachmentSlice(c, file.Name, file.SHA256, slice.Offset, slice.Total, slice.Data)
 }

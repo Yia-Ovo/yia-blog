@@ -14,7 +14,10 @@ import zlib
 
 MAX_FILES = 3
 MAX_FILE_BYTES = 5 << 20
-PREPARE_SECONDS = 60
+PREPARE_SECONDS = 300
+CHUNK_BYTES = 256 << 10
+CHUNK_RETRIES = 3
+PARTIAL_NAME = '.partial.bin'
 MAX_PATH_UNITS = 259
 PARTS = ('.private', 'bridge-attachments')
 IDENTITY = re.compile(r'[a-zA-Z0-9_-]{16,64}\Z')
@@ -356,7 +359,85 @@ def native_image(info, data):
     return False
 
 
-def prepare_inputs(root, job_id, values, prompt, download, *, thread_id):
+def _remove_partial(root, parts):
+    try:
+        with _PinnedDirectory(root, parts, create=False) as parent:
+            if parent.path is None:
+                return
+            info = parent.info(PARTIAL_NAME)
+            if not linked(info) and stat.S_ISREG(info.st_mode):
+                parent.remove_temporary(PARTIAL_NAME, (info.st_dev, info.st_ino))
+    except OSError:
+        pass
+
+
+def _save_partial(root, parts, data):
+    with _PinnedDirectory(root, parts, create=True) as parent:
+        check_path_length(parent.path / PARTIAL_NAME)
+        try:
+            existing = parent.info(PARTIAL_NAME)
+            if linked(existing) or not stat.S_ISREG(existing.st_mode):
+                raise AttachmentError('Invalid partial attachment file')
+        except FileNotFoundError:
+            pass
+        descriptor, temporary = _create_temporary(parent)
+        temporary_info = os.fstat(descriptor)
+        identity = (temporary_info.st_dev, temporary_info.st_ino)
+        try:
+            with os.fdopen(descriptor, 'wb') as stream:
+                parent.verify()
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            parent.verify()
+            if os.name == 'nt':
+                os.replace(parent.path / temporary, parent.path / PARTIAL_NAME)
+            else:
+                os.replace(temporary, PARTIAL_NAME, src_dir_fd=parent.fd, dst_dir_fd=parent.fd)
+        finally:
+            parent.remove_temporary(temporary, identity)
+
+
+def _download_resumable(root, parts, info, download_chunk, deadline):
+    buffer = bytearray()
+    with _PinnedDirectory(root, parts, create=True) as parent:
+        existing = parent.read(PARTIAL_NAME, MAX_FILE_BYTES)
+        if existing is not None:
+            if len(existing) <= info['size']:
+                buffer.extend(existing)
+            else:
+                _remove_partial(root, parts)
+    while True:
+        if time.monotonic() >= deadline:
+            raise AttachmentError('Attachment preparation deadline reached')
+        offset = len(buffer)
+        if info['size'] > 0 and offset >= info['size']:
+            break
+        expected = min(CHUNK_BYTES, info['size'] - offset) if info['size'] > 0 else 0
+        limit = expected if expected > 0 else CHUNK_BYTES
+        chunk = None
+        for attempt in range(CHUNK_RETRIES):
+            try:
+                chunk = download_chunk(info, offset, limit, deadline)
+                break
+            except Exception as error:
+                if type(error).__name__ in ('DeviceAuthError', 'DeadlineExpired') or attempt + 1 >= CHUNK_RETRIES or time.monotonic() >= deadline:
+                    raise
+        if not isinstance(chunk, bytes) or len(chunk) != expected:
+            raise AttachmentError('Downloaded attachment chunk size differs')
+        buffer.extend(chunk)
+        if info['size'] > 0 and len(buffer) < info['size']:
+            _save_partial(root, parts, bytes(buffer))
+        if info['size'] == 0 or len(buffer) >= info['size']:
+            break
+    data = bytes(buffer)
+    if len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
+        _remove_partial(root, parts)
+        raise AttachmentError('Downloaded attachment byte identity differs')
+    return data
+
+
+def prepare_inputs(root, job_id, values, prompt, download, *, thread_id, download_chunk=None):
     attachments = normalize(values)
     if not attachments:
         return [{'type': 'text', 'text': prompt}]
@@ -382,12 +463,17 @@ def prepare_inputs(root, job_id, values, prompt, download, *, thread_id):
         path = parent / info['name']
         data = read_regular(path, MAX_FILE_BYTES)
         if data is None:
-            data = download(info, deadline)
-            if not isinstance(data, bytes) or len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
-                raise AttachmentError('Downloaded attachment byte identity differs')
+            if download_chunk is not None:
+                data = _download_resumable(root, parts, info, download_chunk, deadline)
+            else:
+                data = download(info, deadline)
+                if not isinstance(data, bytes) or len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
+                    raise AttachmentError('Downloaded attachment byte identity differs')
             if time.monotonic() >= deadline:
                 raise AttachmentError('Attachment preparation deadline reached')
             write_new(root, payload_parts, info['name'], data, MAX_FILE_BYTES)
+            if download_chunk is not None:
+                _remove_partial(root, parts)
         elif len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
             raise AttachmentError('Existing attachment content changed; file preserved')
         if directory(root, payload_parts) != parent or read_regular(path, MAX_FILE_BYTES) != data:

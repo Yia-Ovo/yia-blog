@@ -164,3 +164,58 @@ func TestBridgeAttachmentCleanupPlanSharesBudgetAndProtectsActivity(t *testing.T
 		t.Fatal("foreign owner produced cleanup plan")
 	}
 }
+
+func TestBridgeAttachmentClaimLeaseRenewalAndRangeSlicing(t *testing.T) {
+	s, st, a, now := bridgeFixture()
+	st.Device.SupportsAttachments = true
+	thread := "thread-00000000001"
+	payload := []byte("0123456789abcdef")
+	file, err := s.PrepareBridgeAttachment(st, a, 7, "attachment-chunk01", thread, "clip.mp4", "video/mp4", payload, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _, err := s.CreateRoutedBridgeJob(st, a, 7, "request-chunk-0001", thread, "see clip", now, []string{file.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := s.ClaimBridgeJob(st, a, "chunk-lease", now, true)
+	if err != nil || claim == nil {
+		t.Fatal("claim failed", err)
+	}
+	// 在租约有效期内下载分片时顺延 claimed 租约，避免跨境慢链路下载大文件时租约中途过期。
+	mid := now.Add(consts.AIBridgeClaimDuration - 10*time.Second)
+	got, err := s.BridgeAttachmentForJob(st, a, job.ID, file.ID, claim.Lease, mid)
+	if err != nil || !st.Jobs[0].LeaseUntil.Equal(mid.Add(consts.AIBridgeClaimDuration)) {
+		t.Fatalf("lease not extended: leaseUntil=%v err=%v", st.Jobs[0].LeaseUntil, err)
+	}
+	if _, err := s.BridgeAttachmentForJob(st, a, job.ID, file.ID, claim.Lease, now.Add(consts.AIBridgeClaimDuration+30*time.Second)); err != nil {
+		t.Fatal("extended lease rejected active download", err)
+	}
+	// 整文件（offset/limit 均为 nil）与分片读取。
+	full, err := s.SliceBridgeAttachment(got, payload, nil, nil)
+	if err != nil || full.Partial || string(full.Data) != string(payload) || full.Total != int64(len(payload)) {
+		t.Fatalf("full slice failed: %+v err=%v", full, err)
+	}
+	off0, off10, lim10, badNeg, badZero, badPast := int64(0), int64(10), int64(10), int64(-1), int64(0), int64(len(payload))
+	first, err := s.SliceBridgeAttachment(got, payload, &off0, &lim10)
+	if err != nil || !first.Partial || string(first.Data) != "0123456789" || first.Offset != 0 || first.Total != 16 {
+		t.Fatalf("first chunk failed: %+v err=%v", first, err)
+	}
+	second, err := s.SliceBridgeAttachment(got, payload, &off10, &lim10)
+	if err != nil || !second.Partial || string(second.Data) != "abcdef" || second.Offset != 10 || second.Total != 16 {
+		t.Fatalf("second chunk failed: %+v err=%v", second, err)
+	}
+	for _, pair := range [][2]*int64{{&off0, nil}, {nil, &lim10}, {&badNeg, &lim10}, {&off0, &badZero}, {&badPast, &lim10}} {
+		if _, err := s.SliceBridgeAttachment(got, payload, pair[0], pair[1]); err == nil {
+			t.Fatalf("invalid range accepted: %+v", pair)
+		}
+	}
+	emptyFile, err := s.PrepareBridgeAttachment(st, a, 7, "attachment-empty01", thread, "empty.bin", "application/octet-stream", []byte{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptySlice, err := s.SliceBridgeAttachment(emptyFile, []byte{}, &off0, &lim10)
+	if err != nil || len(emptySlice.Data) != 0 || emptySlice.Total != 0 {
+		t.Fatalf("empty file slice failed: %+v err=%v", emptySlice, err)
+	}
+}

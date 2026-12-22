@@ -84,6 +84,11 @@ ai:
     base_url: https://anyrouter.top/v1
     model: gemini-4-neon-cc-format
     # 可用YIA_CC_API_KEY覆盖；同址时依次复用默认、Neon通道密钥。
+  # 云端AI联网搜索：默认随ai.enabled启用零密钥duckduckgo，也可切换tavily/brave并通过YIA_AI_SEARCH_API_KEY注入密钥。
+  web_search:
+    enabled: true
+    provider: duckduckgo
+    max_results: 5
   # 后端环境变量 YIA_AI_API_KEY；不要在前端或公开配置中填写密钥。
   allowed_admin_ids: []
   allow_all_admins: false

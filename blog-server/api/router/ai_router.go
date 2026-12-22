@@ -31,6 +31,7 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 		private.POST("/bridge/send", h.SendBridge)
 		private.POST("/bridge/attachment", h.UploadBridgeAttachment)
 		private.POST("/bridge/attachment/preview", h.PreviewBridgeAttachment)
+		private.POST("/bridge/attachment/download", h.DownloadAdminBridgeAttachment)
 		g.POST("/send", h.Send)
 		g.POST("/memory", h.SetMemory)
 		g.POST("/delete", h.DeleteConversation)

@@ -30,6 +30,10 @@ var AppContainer *Container
 // Container 真正的DI容器，所有依赖放在结构体里
 type Container struct {
 	NewsApp                 *appSrv.NewsAppService
+	TrafficMonitor          domainRepo.TrafficMonitorRepo
+	TrafficGuard            domainRepo.TrafficGuardRepo
+	TrafficDomain           *domainSrv.TrafficDomainService
+	TrafficApp              *appSrv.TrafficAppService
 	AIApp                   *appSrv.AIAppService
 	AIProjectLinkRepo       domainRepo.AIProjectLinkRepo
 	AIProjectLinkDomain     *domainSrv.AIProjectLinkDomainService
@@ -166,6 +170,10 @@ func NewContainer(
 		quoteCfg.CacheTTL,
 	)
 	c.NewsApp = appSrv.NewNewsAppService(domainSrv.NewNewsDomainService(), infraRepo.NewNewsHTTPRepo(), infraRepo.NewNewsFileRepo(conf.Storage.NewsDir))
+	c.TrafficMonitor = infraRepo.NewTrafficMemoryRepo(consts.TrafficDefaultMaxInFlight)
+	c.TrafficGuard = infraRepo.NewTrafficGuardMemoryRepo(consts.TrafficDefaultMaxInFlight, consts.TrafficDefaultIPRatePerSec, consts.TrafficDefaultIPBurst)
+	c.TrafficDomain = domainSrv.NewTrafficDomainService(c.AdminDomain)
+	c.TrafficApp = appSrv.NewTrafficAppService(c.TrafficDomain, c.TrafficMonitor)
 	ai := conf.AI.Effective()
 	providers := newAIProviders(ai)
 	aiDomain := domainSrv.NewAIDomainService(c.AdminDomain, do.AIAccessPolicy{AllowedAdminIDs: ai.AllowedAdminIDs, PrivateKnowledgeAdminIDs: ai.PrivateKnowledgeAdminIDs, AllowAllAdmins: ai.AllowAllAdmins}, ai.DailyLimit)
@@ -187,6 +195,9 @@ func NewContainer(
 	}
 	if providers.ccProvider != nil {
 		c.AIApp.ConfigureCC(providers.ccProvider, providers.ccModel)
+	}
+	if ai.Enabled && ai.WebSearch.IsEnabled() && (ai.WebSearch.Provider == consts.AIWebSearchProviderDuckDuckGo || ai.WebSearch.APIKey != "") {
+		c.AIApp.ConfigureWebSearch(infraRepo.NewAIWebSearchHTTPRepo(ai.WebSearch.Provider, ai.WebSearch.APIKey), ai.WebSearch.MaxResults)
 	}
 	bridgeRepo := infraRepo.NewAIBridgeFileRepo(ai.BridgeDir)
 	c.AIApp.ConfigureBridge(bridgeRepo)

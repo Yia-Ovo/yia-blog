@@ -216,7 +216,30 @@ func (s *AIAppService) SyncBridgeCatalog(ctx context.Context, token string, entr
 	})
 }
 
+// AIBridgeSendCommand 封装原聊天接续发送参数；AdminID 来自鉴权上下文，不直接依赖 HTTP DTO。
+type AIBridgeSendCommand struct {
+	AdminID                      uint64
+	RequestID, ThreadID, Content string
+	AttachmentIDs                []string
+	WebSearch                    bool
+}
+
 func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, threadID, content string, attachmentIDs ...[]string) (*dto.AIBridgeJob, error) {
+	var files []string
+	if len(attachmentIDs) > 0 {
+		files = attachmentIDs[0]
+	}
+	return s.SendBridgeCommand(ctx, AIBridgeSendCommand{
+		AdminID:       id,
+		RequestID:     requestID,
+		ThreadID:      threadID,
+		Content:       content,
+		AttachmentIDs: files,
+	})
+}
+
+func (s *AIAppService) SendBridgeCommand(ctx context.Context, cmd AIBridgeSendCommand) (*dto.AIBridgeJob, error) {
+	id, requestID, threadID, content := cmd.AdminID, cmd.RequestID, cmd.ThreadID, cmd.Content
 	a, version, err := s.bridgeOwner(ctx, id)
 	if err != nil {
 		return nil, err
@@ -231,7 +254,7 @@ func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, thr
 	if err := s.domain.ActiveImportedThread(current, a, false); err != nil {
 		return nil, err
 	}
-	if len(attachmentIDs) > 0 && len(attachmentIDs[0]) > 0 && s.bridgeFiles == nil {
+	if len(cmd.AttachmentIDs) > 0 && s.bridgeFiles == nil {
 		return nil, common.ServerErr.WithMsg("电脑附件同步尚未配置。")
 	}
 	var result dto.AIBridgeJob
@@ -240,7 +263,7 @@ func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, thr
 	var apiMemory string
 	reserved, started := false, false
 	err = s.bridge.Update(ctx, id, func(st *do.AIBridgeState) error {
-		j, created, e := s.domain.CreateRoutedBridgeJob(st, a, version, requestID, threadID, content, time.Now(), attachmentIDs...)
+		j, created, e := s.domain.CreateRoutedBridgeJob(st, a, version, requestID, threadID, content, time.Now(), cmd.AttachmentIDs)
 		if e != nil {
 			return e
 		}
@@ -266,7 +289,7 @@ func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, thr
 			if err != nil {
 				return err
 			}
-			apiCommand = AISendCommand{AdminID: id, ConversationID: bridgeAPIConversationID(threadID), RequestID: requestID, Content: j.Content, ContextMode: consts.AIContextProject, ImportID: threadID, bridgeJobID: requestID}
+			apiCommand = AISendCommand{AdminID: id, ConversationID: bridgeAPIConversationID(threadID), RequestID: requestID, Content: j.Content, ContextMode: consts.AIContextProject, ImportID: threadID, WebSearch: cmd.WebSearch, bridgeJobID: requestID}
 			if err = s.domain.StartBridgeAPI(st, a, requestID, time.Now()); err != nil {
 				return err
 			}

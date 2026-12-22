@@ -1,0 +1,39 @@
+.traffic-monitor-panel { margin-top: 24px; }
+.traffic-monitor-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin-bottom: 20px; }
+.traffic-monitor-header h2 { display: flex; align-items: center; gap: 9px; margin: 0; font: 500 18px/1.4 var(--serif); }
+.traffic-monitor-header h2 svg { color: var(--accent-strong); }
+.traffic-monitor-sub { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.traffic-monitor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.traffic-status-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); background: var(--surface-soft); color: var(--muted-strong); }
+.traffic-status-healthy { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, var(--border)); background: color-mix(in srgb, var(--success) 9%, var(--surface)); }
+.traffic-status-degraded { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); background: color-mix(in srgb, var(--warning) 9%, var(--surface)); }
+.traffic-status-overloaded { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.traffic-monitor-state { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin: 12px 0; }
+.traffic-inline-error { margin: 0 0 12px; font-size: 12px; }
+.traffic-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.traffic-kpi-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-soft); min-width: 0; }
+.traffic-kpi-card > span { font-size: 11px; color: var(--muted); }
+.traffic-kpi-card > strong { font: 600 20px/1.2 var(--mono); color: var(--text); }
+.traffic-kpi-card > strong small { font-size: 12px; font-weight: 400; color: var(--muted-strong); }
+.traffic-kpi-card > small { font-size: 11px; color: var(--muted-strong); }
+.traffic-block-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.traffic-block-head h3 { margin: 0; font: 500 14px/1.4 var(--sans); }
+.traffic-block-head small { color: var(--muted); font-size: 11px; }
+.traffic-chart-block { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-bottom: 18px; }
+.traffic-sparkline { display: block; width: 100%; height: 96px; }
+.traffic-sparkline .bar-idle { fill: var(--border); opacity: .55; }
+.traffic-sparkline .bar-active { fill: var(--accent-strong); }
+.traffic-sparkline .bar-warn { fill: var(--warning); }
+.traffic-sparkline .bar-error { fill: var(--danger); }
+.traffic-routes-block { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.traffic-table-wrap { overflow-x: auto; }
+.traffic-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.traffic-table th, .traffic-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.traffic-table th { color: var(--muted); font-weight: 500; font-size: 11px; }
+.traffic-table tbody tr:last-child td { border-bottom: 0; }
+.traffic-table code { font: 500 11px/1 var(--mono); padding: 2px 6px; border-radius: 5px; background: var(--surface-soft); color: var(--accent-strong); margin-right: 6px; }
+.traffic-cell-danger { color: var(--danger); font-weight: 600; }
+.traffic-cell-warn { color: var(--warning); font-weight: 600; }
+@media (max-width: 760px) {
+  .traffic-monitor-actions .button { min-height: 44px; }
+}

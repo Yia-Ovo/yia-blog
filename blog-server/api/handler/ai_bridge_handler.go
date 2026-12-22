@@ -50,7 +50,14 @@ func (h *AIHandler) SendBridge(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	v, e := h.app.SendBridge(ctx, id, req.ID, req.ThreadID, req.Content, req.AttachmentIDs)
+	v, e := h.app.SendBridgeCommand(ctx, service.AIBridgeSendCommand{
+		AdminID:       id,
+		RequestID:     req.ID,
+		ThreadID:      req.ThreadID,
+		Content:       req.Content,
+		AttachmentIDs: req.AttachmentIDs,
+		WebSearch:     req.WebSearch,
+	})
 	aiWrite(c, v, e)
 }
 
@@ -77,7 +84,7 @@ func (h *AIHandler) BridgeHeartbeat(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true, ArchiveCatalog: true, ConcurrentJobs: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
+	aiWrite(c, dto.AIBridgeCapabilities{OfflineHistory: true, ArchiveCatalog: true, ConcurrentJobs: true, ChunkedAttachments: true}, h.app.BridgeHeartbeat(ctx, bridgeToken(c), request.SupportsAttachments))
 }
 
 func (h *AIHandler) BridgeOfflineHistory(c *gin.Context) {

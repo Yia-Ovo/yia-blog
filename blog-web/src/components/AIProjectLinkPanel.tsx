@@ -5,18 +5,14 @@ import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from
 import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectHandoff, ProjectInput, ProjectLink, TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
-import { renderMarkdown } from '../lib/markdown'
+import { renderAIAnswer } from '../lib/aiAnswer'
 import UiIcon from './UiIcon'
 import './ai-project-link.css'
 
 const ENGINE_LABELS: Record<ProjectLink['engine'], string> = { sol: 'Sol', cc: 'CC', neon: 'Neon' }
 
 function renderAnswer(source: string) {
-  const template = document.createElement('template')
-  template.innerHTML = renderMarkdown(source)
-  // 禁止模型回复中的外链图片自动向第三方站点发起请求。
-  template.content.querySelectorAll('img').forEach(image => image.remove())
-  return template.innerHTML
+  return renderAIAnswer(source)
 }
 
 export function projectLinkEngineLabel(engine: ProjectLink['engine']): string {
@@ -291,17 +287,6 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
         <div className="ai-message-content">
           {!detail && !error && <p className="ai-waiting" role="status">{t('正在读取项目…')}</p>}
 
-          {unresolved.length > 0 && <div className="ai-project-link-warning" role="alert">
-            <strong>{t('执行结果待核对，发送已暂停。')}</strong>
-            <p>{t('请先在电脑核对结果；确认后仅解除门禁，不会重放任务。')}</p>
-            {unresolved.map(item => <div key={item.request_id} className="ai-project-link-warning-item">
-              <p>{item.content}</p>
-              <button type="button" disabled={busy} onClick={() => { void act(async signal => {
-                const input = await aiProjectLinkApi.review(linkId, item.request_id, signal); if (!signal.aborted) mergeInput(input)
-              }) }}>{t('已核对（不重放）')}</button>
-            </div>)}
-          </div>}
-
           {detail && !sortedInputs.length && !orphanStreams.length && !approvalList.length && <div className="ai-empty">
             <div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div>
             <p className="eyebrow">{detail.link.project_id.toUpperCase()} · {engineLabel}</p>
@@ -362,6 +347,17 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
       {showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /><span>{t('最新消息')}</span></button>}
     </div>
 
+    {unresolved.length > 0 && <div className="ai-project-link-warning ai-project-link-warning-dock" role="alert">
+      <strong>{t('执行结果待核对，发送已暂停。')}</strong>
+      <p>{t('请先在电脑核对结果；确认后仅解除门禁，不会重放任务。')}</p>
+      {unresolved.map(item => <div key={item.request_id} className="ai-project-link-warning-item">
+        <p>{item.content}</p>
+        <button type="button" disabled={busy} onClick={() => { void act(async signal => {
+          const input = await aiProjectLinkApi.review(linkId, item.request_id, signal); if (!signal.aborted) mergeInput(input)
+        }) }}>{t('已核对（不重放）')}</button>
+      </div>)}
+    </div>}
+
     {detail && detail.link.enabled && !detail.link.online && onContinueCloud && <div className="ai-project-link-offline-bar" role="status">
       <span>{t('项目互通（yia-link）当前离线，可切到云端 CC / Neon 继续；本机恢复在线后 CLI 自动回同步增量。')}</span>
       <button type="button" onClick={onContinueCloud}>{t('切到云端模型继续')}</button>
@@ -378,7 +374,7 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     <form id="project-link-composer" className="ai-composer" onSubmit={send} aria-busy={busy}>
       <div className="ai-input-box">
         <label className="sr-only" htmlFor="project-link-input">{t('向项目发送输入')}</label>
-        <textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+        <div className="ai-input-row"><span className="ai-input-prompt" aria-hidden="true">&gt;</span><textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} /></div>
         <div className="ai-input-actions">
           <span className="ai-project-link-composer-meta">
             {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '互通在线' : '互通离线') : '互通已关闭')}` : t('项目双端互通')}

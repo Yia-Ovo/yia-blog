@@ -12,10 +12,11 @@ type AIConfig struct {
 	Enabled                  bool           `yaml:"enabled"`
 	BaseURL                  string         `yaml:"base_url"`
 	APIKey                   string         `yaml:"api_key" json:"-"`
-	Model                    string         `yaml:"model"`
-	Gemini                   AIGeminiConfig `yaml:"gemini"`
-	CC                       AICCConfig     `yaml:"cc"`
-	AllowedAdminIDs          []uint64       `yaml:"allowed_admin_ids"`
+	Model                    string            `yaml:"model"`
+	Gemini                   AIGeminiConfig    `yaml:"gemini"`
+	CC                       AICCConfig        `yaml:"cc"`
+	WebSearch                AIWebSearchConfig `yaml:"web_search"`
+	AllowedAdminIDs          []uint64          `yaml:"allowed_admin_ids"`
 	AllowAllAdmins           bool           `yaml:"allow_all_admins"`            // true 时启用账号均可聊天，仍不能自动读取个人资料。
 	PrivateKnowledgeAdminIDs []uint64       `yaml:"private_knowledge_admin_ids"` // 为空时不给任何账号资料权限。
 	DataDir                  string         `yaml:"data_dir"`
@@ -44,6 +45,22 @@ type AICCConfig struct {
 	BaseURL string `yaml:"base_url"`
 	APIKey  string `yaml:"api_key" json:"-"`
 	Model   string `yaml:"model"`
+}
+
+// AIWebSearchConfig 控制云端 AI 的受控联网搜索；仅访问服务端固定白名单搜索源。
+// Enabled 为 nil 时随 ai.enabled 默认启用零密钥公开引擎；显式设为 false 可完全关闭。
+type AIWebSearchConfig struct {
+	Enabled    *bool  `yaml:"enabled"`
+	Provider   string `yaml:"provider"`
+	APIKey     string `yaml:"api_key" json:"-"`
+	MaxResults int    `yaml:"max_results"`
+}
+
+func (c AIWebSearchConfig) IsEnabled() bool {
+	if c.Enabled == nil {
+		return true
+	}
+	return *c.Enabled
 }
 
 // Effective 仅补充助手自身默认值；环境密钥优先于本地配置，禁用状态不会自动开启。
@@ -101,6 +118,21 @@ func (c AIConfig) Effective() AIConfig {
 	}
 	if c.CC.Model == "" {
 		c.CC.Model = "gemini-4-neon-cc-format"
+	}
+	if key := strings.TrimSpace(os.Getenv(consts.AIWebSearchKeyEnv)); key != "" {
+		c.WebSearch.APIKey = key
+	}
+	c.WebSearch.Provider = strings.ToLower(strings.TrimSpace(c.WebSearch.Provider))
+	switch c.WebSearch.Provider {
+	case consts.AIWebSearchProviderDuckDuckGo, consts.AIWebSearchProviderTavily, consts.AIWebSearchProviderBrave:
+	default:
+		c.WebSearch.Provider = consts.AIWebSearchProviderDuckDuckGo
+	}
+	if c.WebSearch.MaxResults < 1 {
+		c.WebSearch.MaxResults = consts.AIWebSearchMaxResults
+	}
+	if c.WebSearch.MaxResults > 8 {
+		c.WebSearch.MaxResults = 8
 	}
 	if c.DailyLimit < 1 {
 		c.DailyLimit = 50

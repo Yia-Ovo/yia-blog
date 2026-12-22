@@ -878,6 +878,54 @@ class BridgeAttachmentIntegrationTests(unittest.TestCase):
             self.assertFalse(any(call.args[0] in ('turn/start', 'turn/interrupt', 'thread/resume')
                                  for call in obj.rpc.call.call_args_list))
 
+    def test_resumable_chunked_download_persists_progress_and_recovers_after_interruption(self):
+        data = os.urandom((files.CHUNK_BYTES * 2) + 1234)
+        info = metadata(data, 'recording.mp4', media='video/mp4')
+        calls = []
+        fail_once = [True]
+
+        def flaky_chunk(entry, offset, limit, deadline):
+            calls.append((offset, limit))
+            if offset == files.CHUNK_BYTES and fail_once[0]:
+                fail_once[0] = False
+                raise bridge.BridgeError('transient chunk stall')
+            return data[offset:offset + limit]
+
+        with tempfile.TemporaryDirectory() as root:
+            # 模拟第一轮在第二个分片连续失败后中断，已下载的第一分片保留在 .partial.bin 中。
+            def abort_second(entry, offset, limit, deadline):
+                calls.append((offset, limit))
+                if offset >= files.CHUNK_BYTES:
+                    raise bridge.BridgeError('connection dropped mid-file')
+                return data[offset:offset + limit]
+
+            with self.assertRaises(bridge.BridgeError):
+                files.prepare_inputs(root, JOB, [info], '请查收录屏', lambda *_: b'', thread_id=THREAD, download_chunk=abort_second)
+            partial = payload_path(root, info).parent.parent / files.PARTIAL_NAME
+            self.assertEqual(partial.read_bytes(), data[:files.CHUNK_BYTES])
+            self.assertFalse(payload_path(root, info).exists())
+            calls.clear()
+            inputs = files.prepare_inputs(root, JOB, [info], '请查收录屏', lambda *_: b'', thread_id=THREAD, download_chunk=flaky_chunk)
+            # 第二轮直接从第一个分片之后续传，不重下已落盘字节；完成后清理 .partial.bin。
+            self.assertEqual(calls[0][0], files.CHUNK_BYTES)
+            self.assertEqual(payload_path(root, info).read_bytes(), data)
+            self.assertFalse(partial.exists())
+            self.assertIn('recording.mp4', inputs[0]['text'])
+
+    def test_http_chunked_download_sends_offset_limit_and_verifies_headers(self):
+        data = b'0123456789abcdef'
+        info = metadata(data)
+        response = Response(data[4:10], length=6)
+        response.headers['X-Attachment-Offset'] = '4'
+        response.headers['X-Attachment-Size'] = str(len(data))
+        client = bridge.HTTP('https://fixture.invalid', 'fixture-device-token')
+        client.opener = Mock()
+        client.opener.open.return_value = response
+        chunk = client.download_attachment(JOB, info, 'fixture-lease', time.monotonic() + 60, offset=4, limit=6)
+        self.assertEqual(chunk, data[4:10])
+        req = client.opener.open.call_args.args[0]
+        self.assertEqual(json.loads(req.data), {'job_id': JOB, 'attachment_id': FILE, 'lease': 'fixture-lease', 'offset': 4, 'limit': 6})
+
 
 if __name__ == '__main__':
     unittest.main()

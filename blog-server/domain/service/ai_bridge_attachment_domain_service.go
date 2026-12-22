@@ -246,7 +246,8 @@ func sameBridgeAttachmentIDs(files []do.AIBridgeAttachment, ids []string) bool {
 	return true
 }
 
-// BridgeAttachmentForJob 在当前设备认证后，再核对原聊天、任务绑定和有效领取租约。
+// BridgeAttachmentForJob 在当前设备认证后，再核对原聊天、任务绑定和有效领取租约；
+// 仍在 claimed 下载阶段且未超过排队上限时顺延领取租约，避免跨境慢链路下载大文件时租约中途过期。
 func (s *AIDomainService) BridgeAttachmentForJob(st *do.AIBridgeState, a do.AIAccess, jobID, fileID, lease string, now time.Time) (do.AIBridgeAttachment, error) {
 	if err := s.AuthorizeBridge(st, a); err != nil {
 		return do.AIBridgeAttachment{}, err
@@ -254,7 +255,8 @@ func (s *AIDomainService) BridgeAttachmentForJob(st *do.AIBridgeState, a do.AIAc
 	if !aiIDPattern.MatchString(jobID) || !aiIDPattern.MatchString(fileID) {
 		return do.AIBridgeAttachment{}, common.ParamErr
 	}
-	for _, job := range st.Jobs {
+	for i := range st.Jobs {
+		job := &st.Jobs[i]
 		if job.ID != jobID {
 			continue
 		}
@@ -273,6 +275,18 @@ func (s *AIDomainService) BridgeAttachmentForJob(st *do.AIBridgeState, a do.AIAc
 			}
 			for _, stored := range st.Attachments {
 				if sameBridgeAttachment(file, stored) && stored.JobID == job.ID && stored.ExpiresAt.After(now) {
+					if job.Status == consts.AIBridgeClaimed {
+						nextLease := now.Add(consts.AIBridgeClaimDuration)
+						if !job.CreatedAt.IsZero() {
+							maxLease := job.CreatedAt.Add(consts.AIBridgeQueueDuration)
+							if nextLease.After(maxLease) {
+								nextLease = maxLease
+							}
+						}
+						if nextLease.After(job.LeaseUntil) {
+							job.LeaseUntil = nextLease
+						}
+					}
 					return stored, nil
 				}
 			}
@@ -281,4 +295,39 @@ func (s *AIDomainService) BridgeAttachmentForJob(st *do.AIBridgeState, a do.AIAc
 		return do.AIBridgeAttachment{}, common.PermissionErr
 	}
 	return do.AIBridgeAttachment{}, common.PermissionErr
+}
+
+// SliceBridgeAttachment 校验原始字节摘要并按需切分下载范围；offset/limit 均未传时返回整文件。
+func (s *AIDomainService) SliceBridgeAttachment(file do.AIBridgeAttachment, data []byte, offset, limit *int64) (do.AIBridgeAttachmentSlice, error) {
+	if !validBridgeAttachment(file) || file.Size != int64(len(data)) || len(data) > consts.AIBridgeAttachmentMaxBytes {
+		return do.AIBridgeAttachmentSlice{}, common.ParamErr.WithMsg("附件不存在或已过期，请重新上传。")
+	}
+	hash := sha256.Sum256(data)
+	if hex.EncodeToString(hash[:]) != file.SHA256 {
+		return do.AIBridgeAttachmentSlice{}, common.ParamErr.WithMsg("附件不存在或已过期，请重新上传。")
+	}
+	if offset == nil && limit == nil {
+		return do.AIBridgeAttachmentSlice{Data: data, Offset: 0, Total: file.Size}, nil
+	}
+	if offset == nil || limit == nil {
+		return do.AIBridgeAttachmentSlice{}, common.ParamErr
+	}
+	start, size := *offset, *limit
+	if start < 0 || size <= 0 || size > consts.AIBridgeAttachmentMaxBytes {
+		return do.AIBridgeAttachmentSlice{}, common.ParamErr
+	}
+	if file.Size == 0 {
+		if start != 0 {
+			return do.AIBridgeAttachmentSlice{}, common.ParamErr
+		}
+		return do.AIBridgeAttachmentSlice{Data: []byte{}, Offset: 0, Total: 0, Partial: true}, nil
+	}
+	if start >= file.Size {
+		return do.AIBridgeAttachmentSlice{}, common.ParamErr
+	}
+	end := start + size
+	if end > file.Size {
+		end = file.Size
+	}
+	return do.AIBridgeAttachmentSlice{Data: data[start:end], Offset: start, Total: file.Size, Partial: true}, nil
 }

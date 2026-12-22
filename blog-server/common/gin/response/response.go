@@ -12,6 +12,7 @@ package response
 
 import (
 	"blog-server/common"
+	"blog-server/common/consts"
 	"context"
 	"net/http"
 	"time"
@@ -29,6 +30,9 @@ type Resp struct {
 
 // 统一响应写入
 func WriteResp(ctx *gin.Context, data any, errno common.Errno) {
+	if ctx != nil {
+		ctx.Set(consts.TrafficBizCodeContextKey, errno.Code)
+	}
 	ctx.JSON(http.StatusOK, Resp{
 		Code:   errno.Code,
 		Msg:    errno.Msg, // 对外提示

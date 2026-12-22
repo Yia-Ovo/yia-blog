@@ -34,7 +34,7 @@ export interface RequestOptions {
   signal?: AbortSignal
   timeoutMs?: number
   preferServerMessage?: boolean
-  responseType?: 'image'
+  responseType?: 'image' | 'binary'
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -42,7 +42,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   for (const [key, value] of Object.entries(options.query || {})) {
     if (value !== undefined && value !== null) params.set(key, String(value))
   }
-  const headers: Record<string, string> = { Accept: options.responseType === 'image' ? 'image/jpeg,image/png,application/json' : 'application/json' }
+  const accept = options.responseType === 'image'
+    ? 'image/jpeg,image/png,application/json'
+    : options.responseType === 'binary'
+      ? 'application/octet-stream,application/json'
+      : 'application/json'
+  const headers: Record<string, string> = { Accept: accept }
   const token = options.identity ? sessions[options.identity]?.token : undefined
   if (options.identity && !token) throw new ApiError(11009, messages[11009]!)
   if (options.identity && token) headers[options.identity === 'user' ? 'Authorization' : 'Admin-Authorization'] = `Bearer ${token}`
@@ -74,6 +79,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       if (!image.size) throw new ApiError(0, '服务响应格式不正确，请稍后重试。')
       return image as T
     }
+    if (options.responseType === 'binary' && /^application\/octet-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
+      return await response.blob() as T
+    }
     let envelope: unknown
     try { envelope = await response.json() } catch { throw new ApiError(0, '服务响应格式不正确，请稍后重试。') }
     if (!envelope || typeof envelope !== 'object' || !('code' in envelope) || typeof envelope.code !== 'number' || !('data' in envelope)) {
@@ -85,7 +93,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       const publicMessage = options.preferServerMessage && envelope.code === 400 ? message : ''
       throw new ApiError(envelope.code, publicMessage || messages[envelope.code] || message || '操作未完成，请稍后重试。')
     }
-    if (options.responseType === 'image') throw new ApiError(0, '服务响应格式不正确，请稍后重试。')
+    if (options.responseType === 'image' || options.responseType === 'binary') throw new ApiError(0, '服务响应格式不正确，请稍后重试。')
     return envelope.data as T
   } catch (error) {
     if (timedOut) throw new ApiError(0, '请求超时，请检查服务状态后重试。')

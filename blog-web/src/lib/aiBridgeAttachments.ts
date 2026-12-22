@@ -1,6 +1,24 @@
 import type { AIBridgeAttachment } from '../api/ai'
+import { ApiError } from '../api/http'
 
 export const AI_BRIDGE_FILE_LIMIT = 5 * 1024 * 1024
+export const AI_BRIDGE_CHUNK_BYTES = 256 * 1024
+const AI_BRIDGE_CHUNK_RETRIES = 3
+
+function waitRetryDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Request cancelled', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      window.clearTimeout(timer)
+      reject(new DOMException('Request cancelled', 'AbortError'))
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 export interface AIBridgeAttachmentDraft { id: string; file: File; uploadName?: string; uploaded?: AIBridgeAttachment }
 
 const nameBytes = (name: string) => new TextEncoder().encode(name).length
@@ -42,4 +60,73 @@ export function verifyBridgeAttachment(value: AIBridgeAttachment, draft: AIBridg
 
 export function bridgeAttachmentSize(size: number): string {
   return size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+async function readBlobBuffer(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer()
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as ArrayBuffer)
+    reader.onerror = () => reject(reader.error || new Error('下载内容校验失败，请重试。'))
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
+async function sha256Hex(blob: Blob): Promise<string | null> {
+  const subtle = typeof crypto !== 'undefined' ? crypto.subtle : undefined
+  if (!subtle || typeof subtle.digest !== 'function') return null
+  const raw = await readBlobBuffer(blob)
+  // 拷贝到当前执行域的 Uint8Array，兼容浏览器与跨 realm 测试环境。
+  const bytes = new Uint8Array(raw.byteLength)
+  bytes.set(new Uint8Array(raw))
+  const digest = await subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+// 分片下载原文件并在弱网波动时自动重试单片，最后核对总字节与 SHA256。
+export async function downloadBridgeAttachment(
+  threadID: string,
+  value: AIBridgeAttachment,
+  fetchChunk: (threadID: string, attachmentID: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Blob>,
+  signal?: AbortSignal,
+  onProgress?: (loaded: number, total: number) => void,
+  chunkBytes = AI_BRIDGE_CHUNK_BYTES,
+): Promise<Blob> {
+  const total = value.size
+  if (!Number.isSafeInteger(total) || total < 0 || total > AI_BRIDGE_FILE_LIMIT) {
+    throw new Error('附件元数据无效，无法下载。')
+  }
+  const parts: Blob[] = []
+  let loaded = 0
+  onProgress?.(0, total)
+  do {
+    if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
+    const expected = total === 0 ? 0 : Math.min(chunkBytes, total - loaded)
+    const limit = expected || chunkBytes
+    let chunk: Blob | null = null
+    for (let attempt = 0; attempt < AI_BRIDGE_CHUNK_RETRIES; attempt++) {
+      try {
+        chunk = await fetchChunk(threadID, value.id, loaded, limit, signal)
+        break
+      } catch (cause) {
+        if (signal?.aborted) throw cause
+        if (cause instanceof ApiError && cause.code !== 0 && cause.code !== 429 && cause.code < 500) throw cause
+        if (attempt + 1 >= AI_BRIDGE_CHUNK_RETRIES) throw cause
+        if (cause instanceof ApiError && cause.code === 429) {
+          await waitRetryDelay(250 * (attempt + 1), signal)
+        }
+      }
+    }
+    if (!chunk || chunk.size !== expected) throw new Error('下载内容不完整，请重试。')
+    parts.push(chunk)
+    loaded += chunk.size
+    onProgress?.(loaded, total)
+  } while (loaded < total)
+  const assembled = new Blob(parts, { type: value.media_type || 'application/octet-stream' })
+  if (assembled.size !== total) throw new Error('下载内容不完整，请重试。')
+  if (/^[a-f0-9]{64}$/.test(value.sha256)) {
+    const hash = await sha256Hex(assembled)
+    if (hash && hash !== value.sha256) throw new Error('下载内容校验失败，请重试。')
+  }
+  return assembled
 }

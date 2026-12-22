@@ -14,6 +14,7 @@ type AISendReq struct {
 	Attachments    []AIAttachment `json:"attachments" binding:"max=3,dive"`
 	ContextMode    string         `json:"context_mode" binding:"omitempty,oneof=general project"`
 	ImportID       string         `json:"import_id" binding:"omitempty,max=64"`
+	WebSearch      bool           `json:"web_search"`
 }
 
 // AIAttachment 不接受服务器路径、外部 URL 或账号；格式和内容由 Domain 验证。
@@ -107,6 +108,7 @@ type AIOverview struct {
 	Used                    int              `json:"used"`
 	KnowledgeDocuments      int              `json:"knowledge_documents"`
 	PrivateKnowledgeEnabled bool             `json:"private_knowledge_enabled"` // 服务端能力结果，仅用于界面说明。
+	WebSearchEnabled        bool             `json:"web_search_enabled"`
 	Conversations           []AIConversation `json:"conversations"`
 }
 

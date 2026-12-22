@@ -66,6 +66,9 @@ func NewGinEngine() *gin.Engine {
 		logger.Info("CORS 中间件已启用", zap.Any("allow_origins", ginConf.CORS.AllowOrigins))
 	}
 
+	// 4.35 TrafficGuard：并发舱壁、分片令牌桶限流与 60s 滑动窗采集，放在 Gzip 之前避免包装 Writer 冲突
+	engine.Use(middleware.TrafficMiddleware())
+
 	// 4.4 Gzip：最后加载,所有包装Writer的操作（AccessLog）都在它前面，彻底避免类型冲突
 	engine.Use(middleware.CustomGzipMiddleware(globalConf))
 	logger.Info("Gzip 中间件已启用")

@@ -122,7 +122,7 @@ func aiDiagnosticError(err error) aiDiagnosticErrorInfo {
 
 func (t *aiGenerationTrace) failure(stage string, stageStarted time.Time, err error) {
 	switch stage {
-	case "access", "knowledge", "model", "save", "shared", "bridge":
+	case "access", "knowledge", "web_search", "model", "save", "shared", "bridge":
 	default:
 		stage = "unknown"
 	}

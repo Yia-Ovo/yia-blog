@@ -57,6 +57,7 @@ type AIBridgeSendReq struct {
 	ThreadID      string   `json:"thread_id" binding:"required,max=64"`
 	Content       string   `json:"content" binding:"max=4000"`
 	AttachmentIDs []string `json:"attachment_ids" binding:"max=3,dive,required,min=16,max=64"`
+	WebSearch     bool     `json:"web_search"`
 }
 
 // AIBridgeReviewReq 只接收记录编号，身份和确认时间均由服务器确定。
@@ -79,10 +80,21 @@ type AIBridgeHeldJob struct {
 }
 
 // AIBridgeAttachmentReq 必须使用当前设备令牌及任务租约，文件不能通过公开 URL 读取。
+// Offset 和 Limit 同时省略时返回整文件（兼容旧设备），同时传入时返回对应分片字节。
 type AIBridgeAttachmentReq struct {
 	JobID        string `json:"job_id" binding:"required,min=16,max=64"`
 	AttachmentID string `json:"attachment_id" binding:"required,min=16,max=64"`
 	Lease        string `json:"lease" binding:"required,max=64"`
+	Offset       *int64 `json:"offset,omitempty"`
+	Limit        *int64 `json:"limit,omitempty"`
+}
+
+// AIBridgeAttachmentDownloadReq 供现行超管在网页端下载原文件，支持可选分片续传。
+type AIBridgeAttachmentDownloadReq struct {
+	ThreadID     string `json:"thread_id" binding:"required,min=16,max=64"`
+	AttachmentID string `json:"attachment_id" binding:"required,min=16,max=64"`
+	Offset       *int64 `json:"offset,omitempty"`
+	Limit        *int64 `json:"limit,omitempty"`
 }
 
 // AIBridgeAttachmentPreviewReq 只指定原会话和附件标识；身份来自管理员鉴权，默认读取缩略图。
@@ -105,11 +117,12 @@ type AIBridgeClaim struct {
 	Lease string      `json:"lease"`
 }
 
-// AIBridgeCapabilities 让旧电脑端忽略可选能力，新客户端按能力读取离线答复。
+// AIBridgeCapabilities 让旧电脑端忽略可选能力，新客户端按能力读取离线答复与分片附件。
 type AIBridgeCapabilities struct {
-	ArchiveCatalog bool `json:"archive_catalog"`
-	OfflineHistory bool `json:"offline_history"`
-	ConcurrentJobs bool `json:"concurrent_jobs"`
+	ArchiveCatalog     bool `json:"archive_catalog"`
+	OfflineHistory     bool `json:"offline_history"`
+	ConcurrentJobs     bool `json:"concurrent_jobs"`
+	ChunkedAttachments bool `json:"chunked_attachments"`
 }
 
 type AIBridgeCatalogReq struct {

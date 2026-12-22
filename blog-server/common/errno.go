@@ -34,8 +34,9 @@ var (
 	OK            = Errno{Code: 200, Msg: "OK"}
 	ServerErr     = Errno{Code: 500, Msg: "Internal Server Error"}
 	ParamErr      = Errno{Code: 400, Msg: "Param Error"}
-	AuthErr       = Errno{Code: 401, Msg: "Auth Error"}
-	PermissionErr = Errno{Code: 403, Msg: "Permission Error"}
+	AuthErr            = Errno{Code: 401, Msg: "Auth Error"}
+	PermissionErr      = Errno{Code: 403, Msg: "Permission Error"}
+	TooManyRequestsErr = Errno{Code: 429, Msg: "Too many requests"}
 
 	// 中间件/存储层错误
 	DatabaseErr = Errno{Code: 10000, Msg: "Database Error"}

@@ -176,3 +176,27 @@ it.each([
   expect(review).toHaveBeenCalledExactlyOnceWith(original.id)
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it('folds setup guide when paired and expands it when unpaired', async () => {
+  await render([])
+  const pairedSetup = dialog().querySelector<HTMLDetailsElement>('.ai-bridge-setup')!
+  expect(pairedSetup).not.toBeNull()
+  expect(pairedSetup.open).toBe(false)
+  expect(dialog().textContent).toContain('当前没有待核对或近期同步记录。')
+
+  // 手动展开后在同配对状态下重渲染仍保持展开
+  await act(async () => {
+    pairedSetup.open = true
+    pairedSetup.dispatchEvent(new Event('toggle'))
+  })
+  await render([])
+  expect(dialog().querySelector<HTMLDetailsElement>('.ai-bridge-setup')!.open).toBe(true)
+
+  const unpaired = { ...value, device_id: '', device_name: '', online: false }
+  await act(async () => root.render(
+    <AIBridgePanel value={unpaired} jobs={[]} refresh={vi.fn(() => Promise.resolve())} onViewOriginal={vi.fn(() => true)} onAcknowledge={vi.fn(() => Promise.resolve())} />,
+  ))
+  const unpairedSetup = dialog().querySelector<HTMLDetailsElement>('.ai-bridge-setup')!
+  expect(unpairedSetup.open).toBe(true)
+  expect(unpairedSetup.textContent).toContain('生成配对码')
+})

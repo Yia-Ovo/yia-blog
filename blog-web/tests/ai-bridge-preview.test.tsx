@@ -280,3 +280,42 @@ it('keeps filenames visible when preview loading fails and lets the user retry w
   expect(previews).toBe(2)
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/bridge/send'))).toBe(false)
 })
+
+it('downloads non-image bridge files in verified chunks with transient chunk retry on click', async () => {
+  const bytes = new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x04, 0x05])
+  // sha256(bytes) = 17e88db187afd62c16e5debf3e6527cd006bc012bc90b51a810cd80c2d511f43
+  const video: AIBridgeAttachment = {
+    id: 'download-video-0001',
+    name: 'ScreenRecording.mp4',
+    media_type: 'video/mp4',
+    size: bytes.length,
+    sha256: '17e88db187afd62c16e5debf3e6527cd006bc012bc90b51a810cd80c2d511f43',
+  }
+  const downloadRequests: { thread_id: string; attachment_id: string; offset: number; limit: number }[] = []
+  let failOnce = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith('/attachment/download')) {
+      const body = JSON.parse(options?.body as string)
+      downloadRequests.push(body)
+      if (failOnce) {
+        failOnce = false
+        throw new TypeError('network hiccup')
+      }
+      const slice = bytes.slice(body.offset, body.offset + body.limit)
+      return new Response(slice, { headers: { 'Content-Type': 'application/octet-stream' } })
+    }
+    return commonReply(url, [thread], [job({ attachments: [video] })])
+  }))
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  await openOriginal()
+  expect(downloadRequests).toHaveLength(0)
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="下载文件 ScreenRecording.mp4"]')!.click())
+  await vi.waitFor(() => {
+    expect(downloadRequests).toHaveLength(2)
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+  })
+  expect(downloadRequests[0]).toEqual({ thread_id: thread.id, attachment_id: video.id, offset: 0, limit: bytes.length })
+  expect(createURL).toHaveBeenCalledTimes(1)
+  const downloaded = createURL.mock.calls[0]?.[0] as Blob
+  expect(await readBlob(downloaded)).toEqual(Array.from(bytes))
+})

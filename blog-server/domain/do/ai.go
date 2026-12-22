@@ -63,12 +63,20 @@ type AIAttachment struct {
 	Data      string
 }
 
-// AISource 标识被检索的资料版本；不向浏览器暴露磁盘绝对路径。
+// AISource 标识被检索的资料版本或联网搜索来源；不向浏览器暴露磁盘绝对路径。
 type AISource struct {
 	Path      string
 	Line      int
 	UpdatedAt time.Time
 	Excerpt   string
+}
+
+// AIWebSearchResult 表示单条外部公开网页搜索结果，经 Domain 校验后才能进入模型上下文。
+type AIWebSearchResult struct {
+	Title       string
+	URL         string
+	Snippet     string
+	PublishedAt time.Time
 }
 
 type AIModelMessage struct {

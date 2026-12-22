@@ -1,4 +1,6 @@
 import '../i18n/homeUpdates'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { trafficApi, type TrafficPublicSummary } from '../api/traffic'
 import { useI18n } from '../i18n'
 import useScrollActivity from '../hooks/useScrollActivity'
 import { announcementOverview, announcements, type AnnouncementStatus } from '../lib/announcements'
@@ -16,9 +18,84 @@ const announcementStatuses = [
 const statusLabel = (value: AnnouncementStatus) => announcementStatuses.find((status) => status.value === value)!.label
 const shortDate = (date: string) => date.slice(5).replace('-', '.')
 
+function formatShortUptime(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
+const availabilityBadge: Record<string, { label: string; tone: string }> = {
+  healthy: { label: '运行正常', tone: 'healthy' },
+  idle: { label: '运行中', tone: 'idle' },
+  degraded: { label: '性能下降', tone: 'degraded' },
+  overloaded: { label: '高并发限载', tone: 'overloaded' },
+}
+
 export default function HomeUpdates() {
   const { t } = useI18n()
   const announcementScroll = useScrollActivity<HTMLDivElement>()
+  const [summary, setSummary] = useState<TrafficPublicSummary | null>(null)
+  const [summaryFailed, setSummaryFailed] = useState(false)
+  const alive = useRef(true)
+  const active = useRef<AbortController | null>(null)
+
+  const loadSummary = useCallback(async (signal?: AbortSignal) => {
+    active.current?.abort()
+    const controller = new AbortController()
+    active.current = controller
+    const onAbort = () => controller.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      const value = await trafficApi.summary(controller.signal)
+      if (!alive.current || controller.signal.aborted) return
+      setSummary(value)
+      setSummaryFailed(false)
+    } catch {
+      if (!alive.current || controller.signal.aborted) return
+      setSummaryFailed(true)
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      if (active.current === controller) active.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    alive.current = true
+    const controller = new AbortController()
+    let timer: number | undefined
+    const schedule = () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (!controller.signal.aborted && !document.hidden) {
+        timer = window.setTimeout(() => { void tick() }, 10000)
+      }
+    }
+    const tick = async () => {
+      if (document.hidden) return
+      await loadSummary(controller.signal)
+      schedule()
+    }
+    const onVisibility = () => {
+      if (!document.hidden) void tick()
+      else if (timer !== undefined) { window.clearTimeout(timer); timer = undefined }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    void tick()
+    return () => {
+      alive.current = false
+      document.removeEventListener('visibilitychange', onVisibility)
+      controller.abort()
+      active.current?.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [loadSummary])
+
+  const badge = summary ? (availabilityBadge[summary.status] || availabilityBadge.idle)! : null
+  const successPercent = summary?.success_rate !== null && summary?.success_rate !== undefined
+    ? `${(summary.success_rate * 100).toFixed(2)}%`
+    : '—'
 
   return <section className="home-updates" aria-labelledby="updates-title">
     <div className="home-updates-heading"><h2 id="updates-title">{t('小站动态')}</h2><p>{t('新的进展，也在这里记录。')}</p><span aria-hidden="true" /></div>
@@ -51,13 +128,31 @@ export default function HomeUpdates() {
       </section>
 
       <section className="home-update-card availability-card" aria-labelledby="availability-title">
-        <header className="home-update-header"><h3 id="availability-title"><UiIcon name="activity" size={17} />{t('服务可用性')}</h3><span className="home-update-label unfinished-label">{t('未完成')}</span></header>
-        <div className="availability-placeholder">
+        <header className="home-update-header">
+          <h3 id="availability-title"><UiIcon name="activity" size={17} />{t('服务可用性')}</h3>
+          {badge
+            ? <span className={`home-update-label availability-badge-${badge.tone}`}>{t(badge.label)}</span>
+            : <span className="home-update-label unfinished-label">{t(summaryFailed ? '连接异常' : '读取中')}</span>}
+        </header>
+        {summary ? <div className="availability-metrics">
+          <div className="availability-highlight">
+            <strong>{successPercent}</strong>
+            <span>{t(summary.window_requests > 0 ? '近 60 秒请求成功率' : '运行中 · 暂无近期流量')}</span>
+          </div>
+          <dl className="availability-stat-list">
+            <div><dt>{t('实时吞吐')}</dt><dd>{summary.current_rps.toFixed(2)} req/s</dd></div>
+            <div><dt>{t('P95 延迟')}</dt><dd>{summary.window_requests > 0 ? `${summary.p95_latency_ms} ms` : '—'}</dd></div>
+            <div><dt>{t('在途并发')}</dt><dd>{summary.in_flight} / {summary.max_in_flight}</dd></div>
+            <div><dt>{t('峰值并发')}</dt><dd>{summary.peak_in_flight}</dd></div>
+            <div><dt>{t('连续运行')}</dt><dd>{formatShortUptime(summary.uptime_seconds)}</dd></div>
+          </dl>
+        </div> : <div className="availability-placeholder">
           <span className="availability-illustration" aria-hidden="true"><UiIcon name="activity" size={40} /><span /></span>
-          <h4>{t('暂无监控数据')}</h4>
-          <p>{t('服务监控尚未接入，暂不展示在线状态与可用率。')}</p>
-        </div>
-        <footer className="home-update-footer">{t('监控接入后开放。')}</footer>
+          <h4>{t(summaryFailed ? '暂无法读取监控数据' : '正在连接实时监控')}</h4>
+          <p>{t(summaryFailed ? '实时流量接口暂时不可达，稍后可重试。' : '正在获取服务运行状态与并发指标。')}</p>
+          {summaryFailed && <button type="button" className="button small" onClick={() => { void loadSummary() }}>{t('重试')}</button>}
+        </div>}
+        <footer className="home-update-footer">{t(summary ? '实时采集最近 60 秒流量样本，每 10 秒自动更新。' : '监控接入后开放。')}</footer>
       </section>
     </div>
   </section>
