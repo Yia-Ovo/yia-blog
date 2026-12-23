@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -354,4 +355,111 @@ func TestHookToIPCToDaemonToWSEndToEndApprovalLifecycle(t *testing.T) {
 func mustJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func TestAutoAllowWhitelistAndStrictWriteBoundaries(t *testing.T) {
+	stateDir := t.TempDir()
+	wsDir := t.TempDir()
+	canonicalWS, _ := workspace.CanonicalizeDir(wsDir)
+	wsID := workspace.ComputeWorkspaceID(canonicalWS)
+
+	const (
+		linkID     = "lnk_wl_e2e_000000001"
+		instanceID = "inst_wl_e2e_00000001"
+		sessionID  = "cc_wl_session_000001"
+	)
+
+	store, err := state.NewStore(stateDir)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	binding := state.Binding{
+		LinkID:          linkID,
+		ProjectID:       "yia-blog",
+		WorkspaceID:     wsID,
+		WorkspaceLabel:  "yia-blog",
+		LocalRoot:       canonicalWS,
+		Engine:          protocol.EngineCC,
+		NativeSessionID: sessionID,
+		InstanceID:      instanceID,
+		Enabled:         true,
+		SwitchEpoch:     1,
+		WriterState:     protocol.WriterRunning,
+		Capabilities:    protocol.DefaultCapabilitiesForEngine(protocol.EngineCC),
+	}
+	if _, err := store.Update(func(st *state.LocalState) error {
+		st.Bindings[linkID] = binding
+		return nil
+	}); err != nil {
+		t.Fatalf("seed binding: %v", err)
+	}
+
+	// 故意不启动 daemon（无 IPC 描述文件）：
+	// - 白名单内工具应直接放行 allow；
+	// - 白名单外工具必须进入远程审批并在离线时 fail-closed deny。
+	policy := &RemoteApprovalPolicy{Store: store, StateDir: stateDir}
+	handler := &hook.Handler{
+		Store:                store,
+		Policy:               policy,
+		OuterHookTimeout:     300 * time.Millisecond,
+		InnerApprovalTimeout: 180 * time.Millisecond,
+	}
+	ccCodec, _ := hook.NewCodec("claude")
+
+	callPreTool := func(toolName string, toolInput map[string]any) hook.HandleResult {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{
+			"session_id":      sessionID,
+			"cwd":             wsDir,
+			"hook_event_name": "PreToolUse",
+			"tool_name":       toolName,
+			"tool_input":      toolInput,
+		})
+		return handler.Handle(context.Background(), ccCodec, raw, "")
+	}
+
+	// 1. 只读与受控联网工具免远程审批直接放行。
+	for _, tool := range []string{"Read", "Glob", "Grep", "WebFetch", "mcp__yia-link__web_search", "mcp__yia-link__web_fetch", "mcp__yia-link__link_status"} {
+		res := callPreTool(tool, map[string]any{"query": "test"})
+		if res.ExitCode != 0 || res.Decision == nil || res.Decision.Decision != hook.DecisionAllow {
+			t.Fatalf("expected read-only/web tool %q auto-allowed, got %+v (%s)", tool, res, string(res.Stdout))
+		}
+	}
+
+	// 2. 备考目录下 Markdown 打卡与错题本写入免审批放行。
+	studyDir := filepath.Join(canonicalWS, ".private", "06-求职简历", "广西公安AI职位备考")
+	if err := os.MkdirAll(studyDir, 0o700); err != nil {
+		t.Fatalf("mkdir study dir: %v", err)
+	}
+	allowedMD := filepath.Join(studyDir, "聊天打卡记录.md")
+	allowedSubMD := filepath.Join(studyDir, "错题本.md")
+	for _, target := range []string{allowedMD, allowedSubMD, filepath.Join(".private", "06-求职简历", "广西公安AI职位备考", "今日复盘.md")} {
+		for _, tool := range []string{"Edit", "Write"} {
+			res := callPreTool(tool, map[string]any{"file_path": target})
+			if res.ExitCode != 0 || res.Decision == nil || res.Decision.Decision != hook.DecisionAllow {
+				t.Fatalf("expected %s on %q auto-allowed, got %+v (%s)", tool, target, res, string(res.Stdout))
+			}
+		}
+	}
+
+	// 3. 路径穿越、非 Markdown、其他私有目录、源码文件及 Shell 命令严禁放行（离线必 fail-closed deny）。
+	deniedWrites := []string{
+		filepath.Join(studyDir, "script.ps1"),
+		filepath.Join(studyDir, "..", "outside.md"),
+		filepath.Join(canonicalWS, ".private", "README.md"),
+		filepath.Join(canonicalWS, "blog-server", "main.go"),
+		filepath.Join(canonicalWS, "CLAUDE.md"),
+	}
+	for _, target := range deniedWrites {
+		res := callPreTool("Edit", map[string]any{"file_path": target})
+		if res.ExitCode != 0 || res.Decision == nil || res.Decision.Decision != hook.DecisionDeny {
+			t.Fatalf("expected Edit on %q denied when daemon offline, got %+v (%s)", target, res, string(res.Stdout))
+		}
+	}
+	for _, shellTool := range []string{"Bash", "PowerShell"} {
+		res := callPreTool(shellTool, map[string]any{"command": "echo hi"})
+		if res.ExitCode != 0 || res.Decision == nil || res.Decision.Decision != hook.DecisionDeny {
+			t.Fatalf("expected shell tool %q denied when daemon offline, got %+v (%s)", shellTool, res, string(res.Stdout))
+		}
+	}
 }

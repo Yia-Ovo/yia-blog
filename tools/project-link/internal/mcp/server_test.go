@@ -13,9 +13,36 @@ import (
 	"yia-link/internal/lock"
 	"yia-link/internal/protocol"
 	"yia-link/internal/state"
+	"yia-link/internal/websearch"
 	"yia-link/internal/worker"
 	"yia-link/internal/workspace"
 )
+
+type stubWebService struct{}
+
+func (stubWebService) Search(_ context.Context, query string, maxResults int) (websearch.SearchOutput, error) {
+	return websearch.SearchOutput{
+		Provider: "stub",
+		Query:    query,
+		Results: []websearch.SearchResult{{
+			Title:   "Stub Result",
+			URL:     "https://www.gov.cn/law.htm",
+			Snippet: "stub snippet",
+		}},
+	}, nil
+}
+
+func (stubWebService) Fetch(_ context.Context, rawURL string, maxChars, offset int) (websearch.FetchOutput, error) {
+	return websearch.FetchOutput{
+		URL:        rawURL,
+		FinalURL:   rawURL,
+		Title:      "Stub Law",
+		Content:    "第一条 示例法条",
+		Offset:     offset,
+		TotalChars: 8,
+		Truncated:  false,
+	}, nil
+}
 
 // TestMCPServerStdioPipeEndToEnd 通过真实 io.Pipe 端到端验证：
 // initialize -> notifications/initialized (零 stdout 响应) -> ping -> tools/list ->
@@ -57,6 +84,7 @@ func TestMCPServerStdioPipeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
+	srv.SetWebService(stubWebService{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -124,6 +152,8 @@ func TestMCPServerStdioPipeEndToEnd(t *testing.T) {
 		"link_disable":     false,
 		"link_status":      false,
 		"link_handoff_sol": false,
+		"web_search":       false,
+		"web_fetch":        false,
 	}
 	for _, td := range tools {
 		if _, ok := wantTools[td.Name]; ok {
@@ -226,8 +256,27 @@ func TestMCPServerStdioPipeEndToEnd(t *testing.T) {
 		t.Fatalf("expected activated epoch=2 engine=sol, got %+v", hoff2)
 	}
 
-	// 8. tools/call: link_disable
-	disText, isErr := callTool(8, "link_disable", map[string]any{"link_id": enRes.LinkID})
+	// 8. tools/call: web_search & web_fetch（只读联网工具）
+	wsText, isErr := callTool(8, "web_search", map[string]any{"query": "网络安全法", "max_results": 3})
+	if isErr {
+		t.Fatalf("web_search error: %s", wsText)
+	}
+	var wsRes websearch.SearchOutput
+	if err := json.Unmarshal([]byte(wsText), &wsRes); err != nil || len(wsRes.Results) != 1 || wsRes.Results[0].URL != "https://www.gov.cn/law.htm" {
+		t.Fatalf("unexpected web_search result: %s (%v)", wsText, err)
+	}
+
+	wfText, isErr := callTool(9, "web_fetch", map[string]any{"url": "https://www.gov.cn/law.htm", "max_chars": 2000})
+	if isErr {
+		t.Fatalf("web_fetch error: %s", wfText)
+	}
+	var wfRes websearch.FetchOutput
+	if err := json.Unmarshal([]byte(wfText), &wfRes); err != nil || !strings.Contains(wfRes.Content, "第一条") {
+		t.Fatalf("unexpected web_fetch result: %s (%v)", wfText, err)
+	}
+
+	// 9. tools/call: link_disable
+	disText, isErr := callTool(10, "link_disable", map[string]any{"link_id": enRes.LinkID})
 	if isErr {
 		t.Fatalf("link_disable error: %s", disText)
 	}

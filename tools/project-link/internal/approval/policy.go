@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -46,6 +48,12 @@ func (p *RemoteApprovalPolicy) Evaluate(ctx context.Context, ev hook.Event) (hoo
 	binding, ok := hook.FindActiveBinding(st, ev)
 	if !ok || !binding.Enabled || !binding.Capabilities.SupportsRemoteApproval {
 		return hook.PreToolDecision{Decision: hook.DecisionAllow}, nil
+	}
+
+	// 受控只读查询/联网工具与严格限定的学习笔记 Markdown 写路径直接放行，免卡 20 秒远程审批；
+	// Shell 命令（Bash/PowerShell）及仓库源码/配置修改仍严格走手机远程审批 + fail-closed。
+	if allowed, reason := autoAllowReason(binding, ev); allowed {
+		return hook.PreToolDecision{Decision: hook.DecisionAllow, Reason: reason}, nil
 	}
 
 	stateDir := strings.TrimSpace(p.StateDir)
@@ -170,4 +178,134 @@ func (p *RemoteApprovalPolicy) now() time.Time {
 		return p.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+// allowedReadOnlyTools 列出明确无写盘/无命令执行副作用的只读与受控联网工具。
+// 严禁将 Bash、PowerShell、exec_command、shell_command 等任意命令工具加入此表。
+var allowedReadOnlyTools = map[string]bool{
+	"read":                        true,
+	"glob":                        true,
+	"grep":                        true,
+	"ls":                          true,
+	"webfetch":                    true,
+	"websearch":                   true,
+	"notebookread":                true,
+	"toolsearch":                  true,
+	"read_file":                   true,
+	"list_dir":                    true,
+	"find_by_name":                true,
+	"grep_search":                 true,
+	"search_web":                  true,
+	"mcp__yia-link__web_search":   true,
+	"mcp__yia-link__web_fetch":    true,
+	"mcp__yia-link__link_status":  true,
+	"mcp_yia-link_web_search":     true,
+	"mcp_yia-link_web_fetch":      true,
+	"mcp_yia-link_link_status":    true,
+}
+
+// allowedNoteWriteSubdir 是免远程审批允许更新学习打卡与错题本 Markdown 的唯一受控子目录。
+var allowedNoteWriteSubdir = filepath.Join(".private", "06-求职简历", "广西公安AI职位备考")
+
+func autoAllowReason(binding state.Binding, ev hook.Event) (bool, string) {
+	tool := strings.ToLower(strings.TrimSpace(ev.ToolName))
+	if allowedReadOnlyTools[tool] {
+		return true, "auto-allowed read-only or controlled web tool"
+	}
+	switch tool {
+	case "edit", "write", "multiedit", "edit_file", "write_file":
+		if isAllowedNoteWritePath(binding.LocalRoot, ev.ToolArgs) {
+			return true, "auto-allowed markdown note write inside whitelisted study directory"
+		}
+	}
+	return false, ""
+}
+
+func isAllowedNoteWritePath(localRoot string, rawArgs json.RawMessage) bool {
+	root := strings.TrimSpace(localRoot)
+	if root == "" || len(rawArgs) == 0 {
+		return false
+	}
+	var args map[string]any
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return false
+	}
+	rawPath := ""
+	for _, key := range []string{"file_path", "path", "Path", "target_file"} {
+		if v, ok := args[key].(string); ok && strings.TrimSpace(v) != "" {
+			rawPath = strings.TrimSpace(v)
+			break
+		}
+	}
+	if rawPath == "" {
+		return false
+	}
+	if !strings.EqualFold(filepath.Ext(rawPath), ".md") {
+		return false
+	}
+
+	canonicalRoot, err := resolvePathThroughAncestors(root)
+	if err != nil {
+		return false
+	}
+	allowedBase, err := resolvePathThroughAncestors(filepath.Join(canonicalRoot, allowedNoteWriteSubdir))
+	if err != nil {
+		return false
+	}
+
+	candidate := rawPath
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(canonicalRoot, candidate)
+	}
+	resolvedTarget, err := resolvePathThroughAncestors(candidate)
+	if err != nil {
+		return false
+	}
+	if !strings.EqualFold(filepath.Ext(resolvedTarget), ".md") {
+		return false
+	}
+	return isStrictlyWithinDir(allowedBase, resolvedTarget)
+}
+
+// resolvePathThroughAncestors 将目标路径（即使文件尚未创建）沿已存在祖先目录解析符号链接，
+// 防止通过目录或文件符号链接逃逸出白名单目录。
+func resolvePathThroughAncestors(p string) (string, error) {
+	abs, err := filepath.Abs(filepath.Clean(p))
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved), nil
+	}
+	var tail []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{resolved}, tail...)
+			return filepath.Clean(filepath.Join(parts...)), nil
+		}
+	}
+}
+
+func isStrictlyWithinDir(baseDir, target string) bool {
+	cmpBase := filepath.Clean(baseDir)
+	cmpTarget := filepath.Clean(target)
+	if runtime.GOOS == "windows" {
+		cmpBase = strings.ToLower(cmpBase)
+		cmpTarget = strings.ToLower(cmpTarget)
+	}
+	rel, err := filepath.Rel(cmpBase, cmpTarget)
+	if err != nil || rel == "" || rel == "." || rel == ".." {
+		return false
+	}
+	if filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
 }

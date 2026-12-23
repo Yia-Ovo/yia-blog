@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"yia-link/internal/websearch"
 	"yia-link/internal/worker"
 )
 
@@ -66,6 +67,7 @@ type callToolResult struct {
 // 严格规则：stdout 只能输出协议帧，一切日志必须写往 stderr（LogWriter）。
 type Server struct {
 	ctrl   worker.ControlAPI
+	web    websearch.Service
 	in     io.Reader
 	out    io.Writer
 	logOut io.Writer
@@ -85,10 +87,18 @@ func NewServer(ctrl worker.ControlAPI, in io.Reader, out io.Writer, logOut io.Wr
 	}
 	return &Server{
 		ctrl:   ctrl,
+		web:    websearch.NewClient(),
 		in:     in,
 		out:    out,
 		logOut: logOut,
 	}, nil
+}
+
+// SetWebService 允许测试注入受控联网搜索/抓取实现，默认使用 websearch.NewClient()。
+func (s *Server) SetWebService(web websearch.Service) {
+	if s != nil && web != nil {
+		s.web = web
+	}
 }
 
 // Serve 阻塞读取 stdin JSON-RPC 2.0 帧并响应，直到 EOF 或 ctx 取消。
@@ -265,6 +275,35 @@ func (s *Server) handleToolsCall(ctx context.Context, req rpcRequest) {
 			return
 		}
 		payload, callErr = s.ctrl.HandoffSol(ctx, in)
+	case "web_search":
+		var in struct {
+			Query      string `json:"query"`
+			MaxResults int    `json:"max_results"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			s.writeInvalidParams(req.ID, err)
+			return
+		}
+		if s.web == nil {
+			callErr = errors.New("web search service is not configured")
+		} else {
+			payload, callErr = s.web.Search(ctx, in.Query, in.MaxResults)
+		}
+	case "web_fetch":
+		var in struct {
+			URL      string `json:"url"`
+			MaxChars int    `json:"max_chars"`
+			Offset   int    `json:"offset"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			s.writeInvalidParams(req.ID, err)
+			return
+		}
+		if s.web == nil {
+			callErr = errors.New("web fetch service is not configured")
+		} else {
+			payload, callErr = s.web.Fetch(ctx, in.URL, in.MaxChars, in.Offset)
+		}
 	default:
 		s.writeResponse(rpcResponse{
 			JSONRPC: JSONRPCVersion,
@@ -388,6 +427,31 @@ func toolCatalog() []toolDefinition {
 					"ledger_id":      map[string]any{"type": "string"},
 					"sol_ready":      map[string]any{"type": "boolean"},
 					"to_session_id":  map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "web_search",
+			Description: "Search public web pages using a sanitized query (read-only; works without Anthropic native web_search gateway support).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"query"},
+				"properties": map[string]any{
+					"query":       map[string]any{"type": "string", "description": "Search keywords (public topics only, never secrets)."},
+					"max_results": map[string]any{"type": "integer", "minimum": 1, "maximum": 8},
+				},
+			},
+		},
+		{
+			Name:        "web_fetch",
+			Description: "Fetch and extract readable text from a public HTTP/HTTPS web page or JSON/text resource (read-only, SSRF-protected, supports pagination via offset).",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"url"},
+				"properties": map[string]any{
+					"url":       map[string]any{"type": "string", "description": "Public http:// or https:// URL to fetch."},
+					"max_chars": map[string]any{"type": "integer", "minimum": 200, "maximum": 30000},
+					"offset":    map[string]any{"type": "integer", "minimum": 0},
 				},
 			},
 		},

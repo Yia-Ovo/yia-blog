@@ -71,11 +71,11 @@ func TestCLIOfflineControlPlaneAndLedgerAndHook(t *testing.T) {
 		t.Fatalf("ledger show failed code=%d out=%s err=%s", code, out.String(), errBuf.String())
 	}
 
-	// 4a. hook --engine agy PreToolUse（已开启双端互通且 daemon 未在线 -> 强制 fail-closed exit 0 + deny）
+	// 4a. hook --engine agy PreToolUse（已开启双端互通且 daemon 未在线：有副作用命令强制 fail-closed exit 0 + deny，只读工具直接放行）
 	out.Reset()
 	errBuf.Reset()
-	preLinked := `{"conversationId":"conv_cli_test_01","hookEventName":"PreToolUse","toolCall":{"id":"tc_1","name":"read_file","args":{}}}`
-	code = run([]string{"hook", "--engine", "agy", "--state-dir", stateDir}, strings.NewReader(preLinked), &out, &errBuf)
+	preLinkedCmd := `{"conversationId":"conv_cli_test_01","hookEventName":"PreToolUse","toolCall":{"id":"tc_1","name":"run_command","args":{"CommandLine":"go version"}}}`
+	code = run([]string{"hook", "--engine", "agy", "--state-dir", stateDir}, strings.NewReader(preLinkedCmd), &out, &errBuf)
 	if code != 0 {
 		t.Fatalf("hook --engine agy (linked offline) MUST exit 0, got code=%d stderr=%s", code, errBuf.String())
 	}
@@ -84,10 +84,22 @@ func TestCLIOfflineControlPlaneAndLedgerAndHook(t *testing.T) {
 		t.Fatalf("expected fail-closed agy deny when daemon offline, got %q", out.String())
 	}
 
+	out.Reset()
+	errBuf.Reset()
+	preLinkedRead := `{"conversationId":"conv_cli_test_01","hookEventName":"PreToolUse","toolCall":{"id":"tc_1b","name":"read_file","args":{}}}`
+	code = run([]string{"hook", "--engine", "agy", "--state-dir", stateDir}, strings.NewReader(preLinkedRead), &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("hook --engine agy (linked read-only) failed code=%d stderr=%s", code, errBuf.String())
+	}
+	var allowReadOut map[string]any
+	if err := json.Unmarshal(out.Bytes(), &allowReadOut); err != nil || allowReadOut["decision"] != "allow" {
+		t.Fatalf("expected read-only tool auto-allowed when linked, got %q", out.String())
+	}
+
 	// 4b. hook --engine agy PreToolUse（未开启互通的普通本地会话 -> 直接放行 allow 不干扰日常使用）
 	out.Reset()
 	errBuf.Reset()
-	preLocal := `{"conversationId":"conv_ordinary_local_99","hookEventName":"PreToolUse","toolCall":{"id":"tc_2","name":"read_file","args":{}}}`
+	preLocal := `{"conversationId":"conv_ordinary_local_99","hookEventName":"PreToolUse","toolCall":{"id":"tc_2","name":"run_command","args":{"CommandLine":"go version"}}}`
 	code = run([]string{"hook", "--engine", "agy", "--state-dir", stateDir}, strings.NewReader(preLocal), &out, &errBuf)
 	if code != 0 {
 		t.Fatalf("hook --engine agy (local unbound) failed code=%d stderr=%s", code, errBuf.String())
