@@ -57,7 +57,7 @@ type AIBridgeSendReq struct {
 	ThreadID      string   `json:"thread_id" binding:"required,max=64"`
 	Content       string   `json:"content" binding:"max=4000"`
 	AttachmentIDs []string `json:"attachment_ids" binding:"max=3,dive,required,min=16,max=64"`
-	WebSearch     bool     `json:"web_search"`
+	WebSearch     *bool    `json:"web_search"` // nil 表示离线云端回复按领域规则默认智能联网，显式 true/false 可覆盖。
 }
 
 // AIBridgeReviewReq 只接收记录编号，身份和确认时间均由服务器确定。

@@ -246,7 +246,7 @@ func TestAIProvidersPreserveJSONByteAndAnswerLimits(t *testing.T) {
 				body = fmt.Sprintf(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":%q}]}]}`, answer)
 			case strings.HasSuffix(request.URL.Path, "/chat/completions"):
 				body = fmt.Sprintf(`{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, answer)
-			case strings.HasSuffix(request.URL.Path, ":generateContent"):
+			case strings.HasSuffix(request.URL.Path, ":streamGenerateContent") || strings.HasSuffix(request.URL.Path, ":generateContent"):
 				body = fmt.Sprintf(`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":%q}]}}]}`, answer)
 			default:
 				body = fmt.Sprintf(`{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":%q}]}`, answer)

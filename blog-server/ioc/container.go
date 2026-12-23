@@ -35,6 +35,7 @@ type Container struct {
 	TrafficDomain           *domainSrv.TrafficDomainService
 	TrafficApp              *appSrv.TrafficAppService
 	AIApp                   *appSrv.AIAppService
+	AIStreamHub             domainRepo.AIStreamHub
 	AIProjectLinkRepo       domainRepo.AIProjectLinkRepo
 	AIProjectLinkDomain     *domainSrv.AIProjectLinkDomainService
 	AIProjectLinkApp        *appSrv.AIProjectLinkAppService
@@ -185,6 +186,8 @@ func NewContainer(
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureDefaultModelName(providers.defaultName)
+	c.AIStreamHub = infraRepo.NewAIStreamHub()
+	c.AIApp.ConfigureStreamHub(c.AIStreamHub)
 	if ai.ImportsDir != "" {
 		c.AIApp.ConfigureForks(infraRepo.NewAIForkFileRepo(filepath.Join(ai.ImportsDir, ".forks")))
 	}

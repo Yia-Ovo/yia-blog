@@ -4,8 +4,12 @@ import "time"
 
 const (
 	AIRequestTimeout          = 10 * time.Second
-	AIGenerationTimeout       = 100 * time.Second
-	AILeaseDuration           = 2 * time.Minute
+	AIModelFirstByteTimeout   = 40 * time.Second
+	AIModelStreamIdleTimeout  = 35 * time.Second
+	AIModelHTTPTimeout        = 180 * time.Second
+	AIGenerationTimeout       = 195 * time.Second
+	AILeaseDuration           = 4 * time.Minute
+	AIWorkerConcurrency       = 2
 	AIStateMaxBytes           = 16 << 20
 	AIMessageMaxRunes         = 4000
 	AIAttachmentMaxCount      = 3

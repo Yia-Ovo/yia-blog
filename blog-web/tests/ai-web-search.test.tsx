@@ -38,7 +38,7 @@ function setInput(text: string) {
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-it('shows web search toggle when server enables it, sends web_search flag, and renders web sources as safe links', async () => {
+it('omits web search toggle button, relies on server default smart web search, and renders web sources as safe links', async () => {
   let sentBody: Record<string, unknown> | null = null
   const conversation = {
     id: 'conv-web-search-1',
@@ -63,14 +63,17 @@ it('shows web search toggle when server enables it, sends web_search flag, and r
     throw new Error('Unexpected fetch: ' + url)
   }))
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  const toggle = container.querySelector<HTMLButtonElement>('.ai-web-search-toggle')!
-  expect(toggle).not.toBeNull()
-  expect(toggle.getAttribute('aria-pressed')).toBe('false')
-  await act(async () => toggle.click())
-  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  const actions = container.querySelector<HTMLDivElement>('.ai-input-actions')!
+  const submitGroup = actions.querySelector<HTMLDivElement>('.ai-input-submit')!
+  // 无「联网」开关按钮/标签；非项目模式下也不额外渲染空 toggle 组。
+  expect(container.querySelector('.ai-web-search-toggle')).toBeNull()
+  expect(actions.querySelector('.ai-input-toggles')).toBeNull()
+  expect(actions.getAttribute('data-has-toggles')).toBeNull()
+  expect(submitGroup.querySelector('.ai-send')).not.toBeNull()
   await act(async () => setInput('查一下 Go 1.25'))
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(sentBody).toMatchObject({ content: '查一下 Go 1.25', web_search: true })
+  expect(sentBody).toMatchObject({ content: '查一下 Go 1.25' })
+  expect(sentBody).not.toHaveProperty('web_search')
   const link = container.querySelector<HTMLAnchorElement>('.ai-sources a')!
   expect(link).not.toBeNull()
   expect(link.href).toBe('https://go.dev/doc/devel/release')
@@ -78,7 +81,7 @@ it('shows web search toggle when server enables it, sends web_search flag, and r
   expect(container.querySelector('.ai-sources')?.textContent).not.toContain('release:0')
 })
 
-it('hides web search toggle in Codex original chat while PC is online and enables it when PC is offline', async () => {
+it('does not render web search toggle in Codex original chat (online or offline) and omits web_search override on send', async () => {
   let online = true
   let bridgeSendBody: Record<string, unknown> | null = null
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
@@ -96,17 +99,19 @@ it('hides web search toggle in Codex original chat while PC is online and enable
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
   await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
   expect(container.querySelector('.ai-web-search-toggle')).toBeNull()
+  expect(container.querySelector('.ai-input-toggles')).toBeNull()
+  expect(container.querySelector('.ai-input-actions')?.getAttribute('data-has-toggles')).toBeNull()
+  expect(container.querySelector('.ai-input-submit .ai-model-picker-trigger')).not.toBeNull()
 
-  // 切换为离线状态后重新挂载，联网开关在原聊天离线云端模式下可见且发送到 /bridge/send。
   online = false
   await act(async () => root.unmount())
   root = createRoot(container)
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
   await act(async () => container.querySelector<HTMLButtonElement>('button[data-history-source="codex"]')!.click())
-  const toggle = container.querySelector<HTMLButtonElement>('.ai-web-search-toggle')!
-  expect(toggle).not.toBeNull()
-  await act(async () => toggle.click())
+  expect(container.querySelector('.ai-web-search-toggle')).toBeNull()
+  expect(container.querySelector('.ai-input-toggles')).toBeNull()
   await act(async () => setInput('离线联网查一下最新 Go 版本'))
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-  expect(bridgeSendBody).toMatchObject({ thread_id: importedThread.id, content: '离线联网查一下最新 Go 版本', web_search: true })
+  expect(bridgeSendBody).toMatchObject({ thread_id: importedThread.id, content: '离线联网查一下最新 Go 版本' })
+  expect(bridgeSendBody).not.toHaveProperty('web_search')
 })

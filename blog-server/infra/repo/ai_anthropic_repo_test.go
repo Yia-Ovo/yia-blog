@@ -38,7 +38,7 @@ func TestAnthropicMessagesContractAndCompletion(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" || r.URL.RawQuery != "" || r.Header.Get("x-api-key") != "test-key" || r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("Authorization") != "" || r.Header.Get("Accept") != "application/json" || r.Header.Get("Content-Type") != "application/json" {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" || r.URL.RawQuery != "" || r.Header.Get("x-api-key") != "test-key" || r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("Authorization") != "" || !strings.Contains(r.Header.Get("Accept"), "text/event-stream") || r.Header.Get("Content-Type") != "application/json" {
 					t.Error("invalid Messages endpoint or credential placement")
 				}
 				var request struct {
@@ -48,7 +48,7 @@ func TestAnthropicMessagesContractAndCompletion(t *testing.T) {
 					MaxTokens int                  `json:"max_tokens"`
 					Stream    bool                 `json:"stream"`
 				}
-				if json.NewDecoder(r.Body).Decode(&request) != nil || request.Model != "gemini-cc-test" || request.System != "系统说明" || request.MaxTokens != consts.AIChatMaxTokens || request.Stream || len(request.Messages) != 3 {
+				if json.NewDecoder(r.Body).Decode(&request) != nil || request.Model != "gemini-cc-test" || request.System != "系统说明" || request.MaxTokens != consts.AIChatMaxTokens || !request.Stream || len(request.Messages) != 3 {
 					t.Error("invalid Messages input")
 				} else {
 					if request.Messages[0].Role != "user" || request.Messages[1].Role != "assistant" || request.Messages[2].Role != "user" {
@@ -162,5 +162,40 @@ func TestAnthropicInFlightCancellation(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("provider call remained blocked after cancellation")
+	}
+}
+
+func TestAnthropicSSEStreamingDeltasAndThinkingFilter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		flusher, _ := w.(http.Flusher)
+		events := []string{
+			`event: message_start` + "\n" + `data: {"type":"message_start","message":{"type":"message","role":"assistant"}}`,
+			`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}`,
+			`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"隐藏推理"}}`,
+			`event: content_block_stop` + "\n" + `data: {"type":"content_block_stop","index":0}`,
+			`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+			`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"流式"}}`,
+			`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"正文"}}`,
+			`event: content_block_stop` + "\n" + `data: {"type":"content_block_stop","index":1}`,
+			`event: message_delta` + "\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}`,
+			`event: message_stop` + "\n" + `data: {"type":"message_stop"}`,
+		}
+		for _, frame := range events {
+			_, _ = fmt.Fprintf(w, "%s\n\n", frame)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+
+	provider := NewAIAnthropicRepo(server.URL+"/v1", "test-key", "cc-stream")
+	var deltas []string
+	answer, err := provider.ReplyStream(context.Background(), "系统说明", []do.AIModelMessage{{Role: "user", Content: "你好"}}, func(delta string) {
+		deltas = append(deltas, delta)
+	})
+	if err != nil || answer != "流式正文" || strings.Join(deltas, "|") != "流式|正文" {
+		t.Fatalf("unexpected Anthropic SSE result: answer=%q deltas=%v err=%v", answer, deltas, err)
 	}
 }

@@ -19,10 +19,19 @@ import (
 type AIChatCompletionsRepo struct {
 	baseURL, key, model string
 	client              *http.Client
+	firstByteTimeout    time.Duration
+	idleTimeout         time.Duration
 }
 
 func NewAIChatCompletionsRepo(baseURL, key, model string) *AIChatCompletionsRepo {
-	return &AIChatCompletionsRepo{baseURL: strings.TrimRight(baseURL, "/"), key: key, model: model, client: &http.Client{Timeout: 95 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &AIChatCompletionsRepo{
+		baseURL:          strings.TrimRight(baseURL, "/"),
+		key:              key,
+		model:            model,
+		client:           newAIModelHTTPClient(consts.AIModelFirstByteTimeout),
+		firstByteTimeout: consts.AIModelFirstByteTimeout,
+		idleTimeout:      consts.AIModelStreamIdleTimeout,
+	}
 }
 
 type aiChatChoice struct {
@@ -37,6 +46,10 @@ type aiChatChoice struct {
 }
 
 func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, messages []do.AIModelMessage) (string, error) {
+	return r.ReplyStream(ctx, instructions, messages, nil)
+}
+
+func (r *AIChatCompletionsRepo) ReplyStream(ctx context.Context, instructions string, messages []do.AIModelMessage, onDelta func(string)) (string, error) {
 	input := []map[string]any{{"role": "system", "content": instructions}}
 	for _, message := range messages {
 		parts := []map[string]any{}
@@ -58,7 +71,9 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 	if err != nil {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/chat/completions", bytes.NewReader(body))
+	watchdog, reqCtx := newStreamIdleWatchdog(ctx, r.firstByteTimeout, r.idleTimeout)
+	defer watchdog.stop()
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodPost, r.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
@@ -67,24 +82,29 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", aiModelTransportFailure(ctx, err)
+		return "", watchdog.classifyTransportError(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return "", aiModelHTTPFailure(response.StatusCode)
 	}
+	watchdog.touch()
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
 		var result struct {
 			Choices []aiChatChoice `json:"choices"`
 		}
-		data, err := readAIModelResponse(ctx, response.Body)
+		data, err := readAIModelResponse(reqCtx, response.Body)
 		if err != nil {
-			return "", err
+			return "", watchdog.classifyReadError(ctx, err)
 		}
 		if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
-		return validateAIChatText(result.Choices[0].Message.Content)
+		answer, err := validateAIChatText(result.Choices[0].Message.Content)
+		if err == nil && onDelta != nil {
+			onDelta(answer)
+		}
+		return answer, err
 	}
 	reader := &io.LimitedReader{R: response.Body, N: aiModelResponseMaxBytes}
 	scanner := bufio.NewScanner(reader)
@@ -92,6 +112,7 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 	var text strings.Builder
 	completed, done := false, false
 	for scanner.Scan() {
+		watchdog.touch()
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "data:") {
 			continue
@@ -122,6 +143,9 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 			if utf8.RuneCountInString(text.String()) > consts.AIAnswerMaxRunes {
 				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 			}
+			if choice.Delta.Content != "" && onDelta != nil {
+				onDelta(choice.Delta.Content)
+			}
 			if choice.FinishReason != "" {
 				if choice.FinishReason != "stop" {
 					return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
@@ -131,7 +155,7 @@ func (r *AIChatCompletionsRepo) Reply(ctx context.Context, instructions string, 
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", aiModelReadFailure(ctx, err)
+		return "", watchdog.classifyReadError(ctx, err)
 	}
 	if !completed || !done {
 		if reader.N == 0 {

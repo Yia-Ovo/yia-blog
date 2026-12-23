@@ -13,9 +13,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type AIHandler struct{ app *service.AIAppService }
+type AIHandler struct {
+	app             *service.AIAppService
+	streamAdminAuth func(context.Context, uint64, string) error
+}
 
 func NewAIHandler(app *service.AIAppService) *AIHandler { return &AIHandler{app: app} }
+
+// ConfigureStreamAdminAuth 由 Router 注入管理员实时流只读鉴权函数，不在 Handler 实现权限规则。
+func (h *AIHandler) ConfigureStreamAdminAuth(check func(context.Context, uint64, string) error) {
+	h.streamAdminAuth = check
+}
 
 func aiRequest(c *gin.Context) (context.Context, context.CancelFunc, uint64) {
 	return aiSizedRequest(c, 32<<10)

@@ -12,7 +12,80 @@ import (
 	"unicode"
 )
 
-var webSearchSecretPattern = regexp.MustCompile(`(?i)(?:bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9_-]{12,}|(?:api[_-]?key|password|secret|token)\s*[:=]\s*["']?[a-z0-9._/-]{8,})`)
+var (
+	webSearchSecretPattern      = regexp.MustCompile(`(?i)(?:bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9_-]{12,}|(?:api[_-]?key|password|secret|token)\s*[:=]\s*["']?[a-z0-9._/-]{8,})`)
+	webSearchQuizAnswerPattern  = regexp.MustCompile(`(?i)^[\s0-9a-h对错√×、，,;；.。:/\-()（）]+$`)
+	webSearchShortNonQueries    = map[string]bool{
+		"继续": true, "下一题": true, "下一组": true, "再来一题": true, "再来一组": true,
+		"开始": true, "好的": true, "好": true, "行": true, "收到": true, "谢谢": true, "谢谢你": true,
+		"连接测试": true, "测试": true, "ok": true, "okay": true, "yes": true, "no": true, "continue": true, "next": true,
+	}
+	webSearchProjectExternalSignals = []string{
+		"http://", "https://", "联网", "网上", "搜索", "搜一下", "最新", "新闻", "公告", "发布",
+		"版本", "政策", "法规", "法律", "条文", "原文", "官网", "真题", "大纲",
+		"2025", "2026", "2027", "今年", "近期", "今天",
+	}
+)
+
+// ResolveWebSearchMode 根据显式覆盖位与领域默认规则判定本轮是否联网。
+// requested 为 nil 时启用默认智能联网（explicit=false）；非 nil 时严格按调用方覆盖（explicit=true）。
+func (s *AIDomainService) ResolveWebSearchMode(requested *bool, content, contextMode string) (shouldSearch bool, explicit bool) {
+	if requested != nil {
+		return *requested, true
+	}
+	return s.ShouldAutoWebSearch(content, contextMode), false
+}
+
+// ShouldAutoWebSearch 在未显式指定开关时决定是否自动执行公开联网搜索：
+// 跳过含凭据、极短口令/纯选项、整段粘贴代码，并在项目资料模式下仅对外部/时效问题触发，避免延迟与隐私外泄。
+func (s *AIDomainService) ShouldAutoWebSearch(content, contextMode string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	if webSearchSecretPattern.MatchString(trimmed) || strings.Contains(trimmed, "-----BEGIN ") {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if webSearchShortNonQueries[lower] {
+		return false
+	}
+	if len([]rune(trimmed)) < 4 || webSearchQuizAnswerPattern.MatchString(trimmed) {
+		return false
+	}
+	if looksLikePastedCodeOrTrace(trimmed) {
+		return false
+	}
+	if contextMode == consts.AIContextProject {
+		for _, signal := range webSearchProjectExternalSignals {
+			if strings.Contains(lower, signal) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func looksLikePastedCodeOrTrace(text string) bool {
+	if strings.Contains(text, "```") {
+		return true
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) < 5 {
+		return false
+	}
+	codeLines := 0
+	for _, line := range lines {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "func ") || strings.HasPrefix(l, "package ") || strings.HasPrefix(l, "import ") ||
+			strings.HasPrefix(l, "panic:") || strings.HasPrefix(l, "goroutine ") || strings.HasPrefix(l, "Traceback") ||
+			strings.HasPrefix(l, "at ") || strings.HasSuffix(l, "{") || strings.HasSuffix(l, "}") {
+			codeLines++
+		}
+	}
+	return codeLines >= 2
+}
 
 // PrepareWebSearchQuery 仅从当前用户问题提炼脱敏短查询词，防止将凭据或超长文本外发给搜索引擎。
 func (s *AIDomainService) PrepareWebSearchQuery(raw string) (string, error) {

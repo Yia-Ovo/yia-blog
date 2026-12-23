@@ -14,7 +14,7 @@ type AISendReq struct {
 	Attachments    []AIAttachment `json:"attachments" binding:"max=3,dive"`
 	ContextMode    string         `json:"context_mode" binding:"omitempty,oneof=general project"`
 	ImportID       string         `json:"import_id" binding:"omitempty,max=64"`
-	WebSearch      bool           `json:"web_search"`
+	WebSearch      *bool          `json:"web_search"` // nil 表示按服务端领域规则默认智能联网，显式 true/false 可覆盖。
 }
 
 // AIAttachment 不接受服务器路径、外部 URL 或账号；格式和内容由 Domain 验证。

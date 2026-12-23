@@ -38,4 +38,31 @@ describe('renderAIAnswer semantic hierarchy', () => {
     const html = renderAIAnswer('说明 ![tracker](https://example.com/pixel.png)')
     expect(html).not.toContain('<img')
   })
+
+  it('renders CJK bold spans adjacent to punctuation without touching code blocks or inline code', () => {
+    const source = [
+      '**重点方向是补AI应用能力。**纯算法、模型训练岗位目前与你已有经历距离较大。',
+      '',
+      '建议**（先做 `go test` 项目）**再投，保留 `**行内代码。**不改` 与 2**3 **重点。**继续。',
+      '',
+      '```md',
+      '**代码块里的。**不要渲染',
+      '```',
+    ].join('\n')
+
+    const host = document.createElement('div')
+    host.innerHTML = renderAIAnswer(source)
+
+    const strongs = Array.from(host.querySelectorAll('strong')).map(el => el.textContent)
+    expect(strongs).toEqual([
+      '重点方向是补AI应用能力。',
+      '（先做 go test 项目）',
+      '重点。',
+    ])
+    expect(host.querySelector('p')?.textContent).not.toContain('**')
+    expect(host.querySelectorAll('p')[1]?.textContent).toContain('2**3 重点。继续。')
+    expect(host.querySelector('pre code')?.textContent).toContain('**代码块里的。**不要渲染')
+    const inlineCodes = Array.from(host.querySelectorAll(':not(pre) > code')).map(el => el.textContent)
+    expect(inlineCodes).toEqual(['go test', '**行内代码。**不改'])
+  })
 })

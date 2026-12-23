@@ -18,14 +18,14 @@ import (
 
 func TestGeminiOnlyBecomesDefaultProvider(t *testing.T) {
 	for _, sample := range []struct {
-		name, protocol, path, response string
+		name, protocol, path, query, response string
 	}{
-		{"native", consts.AIProtocolGemini, "/v1beta/models/gemini-test:generateContent", `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Gemini reply"}]}}]}`},
-		{"chat_completions", consts.AIProtocolChatCompletions, "/v1/chat/completions", `{"choices":[{"finish_reason":"stop","message":{"content":"Gemini reply"}}]}`},
+		{"native", consts.AIProtocolGemini, "/v1beta/models/gemini-test:streamGenerateContent", "alt=sse", `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Gemini reply"}]}}]}`},
+		{"chat_completions", consts.AIProtocolChatCompletions, "/v1/chat/completions", "", `{"choices":[{"finish_reason":"stop","message":{"content":"Gemini reply"}}]}`},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodPost || r.URL.Path != sample.path || r.URL.RawQuery != "" {
+				if r.Method != http.MethodPost || r.URL.Path != sample.path || r.URL.RawQuery != sample.query {
 					t.Errorf("unexpected protocol request: %s %s", r.Method, r.URL.String())
 				}
 				var body map[string]json.RawMessage
@@ -79,8 +79,8 @@ func TestResponsesDefaultRemainsWithOptionalGemini(t *testing.T) {
 				t.Error("configured Responses default changed its model or protocol")
 			}
 			_, _ = w.Write([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Responses reply"}]}]}`))
-		case "/v1beta/models/gemini-test:generateContent":
-			if r.Header.Get("x-goog-api-key") != "gemini-test-key" || r.Header.Get("Authorization") != "" {
+		case "/v1beta/models/gemini-test:streamGenerateContent":
+			if r.Header.Get("x-goog-api-key") != "gemini-test-key" || r.Header.Get("Authorization") != "" || r.URL.RawQuery != "alt=sse" {
 				t.Error("optional Gemini did not retain its independent credentials")
 			}
 			_, _ = w.Write([]byte(`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Gemini reply"}]}}]}`))

@@ -221,7 +221,7 @@ type AIBridgeSendCommand struct {
 	AdminID                      uint64
 	RequestID, ThreadID, Content string
 	AttachmentIDs                []string
-	WebSearch                    bool
+	WebSearch                    *bool
 }
 
 func (s *AIAppService) SendBridge(ctx context.Context, id uint64, requestID, threadID, content string, attachmentIDs ...[]string) (*dto.AIBridgeJob, error) {

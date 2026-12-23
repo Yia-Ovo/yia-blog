@@ -1,4 +1,5 @@
-import { request } from './http'
+import { ApiError, request } from './http'
+import { clearSession, sessions, subscribeSessions } from '../stores/session'
 
 export interface AISource { path: string; line: number; updated_at: string; excerpt: string }
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
@@ -45,4 +46,102 @@ export const aiApi = {
   sendBridge: (id: string, thread_id: string, content: string, signal?: AbortSignal, attachment_ids?: string[], web_search?: boolean) => request<AIBridgeJob>('/admin/ai/bridge/send', { identity: 'admin', method: 'POST', body: { id, thread_id, content, ...(attachment_ids?.length ? { attachment_ids } : {}), ...(web_search ? { web_search: true } : {}) }, signal, preferServerMessage: true }),
   createJob: (id: string, prompt: string, context_mode: AIContextMode) => request<AICodeJob>('/admin/ai/job', { identity: 'admin', method: 'POST', body: { id, prompt, context_mode }, preferServerMessage: true }),
   publishJob: (id: string, review_digest: string) => request<null>('/admin/ai/job/publish', { identity: 'admin', method: 'POST', body: { id, review_digest }, preferServerMessage: true }),
+}
+
+export interface AIStreamSnapshot {
+  conversation_id: string
+  request_id?: string
+  model_key?: AIModelKey
+  content?: string
+  status?: string
+  active: boolean
+}
+
+export interface AIStreamEvent {
+  type: 'delta' | 'status' | 'done' | 'error'
+  conversation_id: string
+  request_id: string
+  model_key?: AIModelKey
+  delta?: string
+  message?: string
+  ts: string
+}
+
+export interface AIStreamHandlers {
+  snapshot?: (snapshot: AIStreamSnapshot) => void
+  event: (event: AIStreamEvent) => void
+}
+
+const aiStreamEventTypes = new Set(['delta', 'status', 'done', 'error'])
+const aiApiBase = (import.meta.env.VITE_API_BASE_URL || '/api/blog/v1').replace(/\/$/, '')
+
+// 使用 fetch + Admin-Authorization 订阅网页 AI 实时吐字流；切账号或组件卸载立即取消连接。
+export async function subscribeConversationEvents(conversationId: string, handlers: AIStreamHandlers, signal: AbortSignal): Promise<void> {
+  const token = sessions.admin?.token
+  if (!token) throw new ApiError(11009, '请先登录。')
+  const controller = new AbortController()
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  const abort = () => { controller.abort(); void reader?.cancel().catch(() => {}) }
+  signal.addEventListener('abort', abort, { once: true })
+  const unsubscribe = subscribeSessions(() => { if (sessions.admin?.token !== token) abort() })
+  if (signal.aborted) abort()
+  try {
+    const response = await fetch(aiApiBase + '/admin/ai/events?id=' + encodeURIComponent(conversationId), {
+      headers: { Accept: 'text/event-stream', 'Admin-Authorization': 'Bearer ' + token }, credentials: 'omit', signal: controller.signal,
+    })
+    if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
+      let code = response.status
+      if (response.ok) { const body = await response.json() as { code?: number }; code = body.code || 500 }
+      const error = new ApiError(code, '实时连接不可用。')
+      if (error.authExpired) clearSession('admin', token)
+      throw error
+    }
+    if (!response.body) throw new Error('实时连接不可用。')
+    reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    let buffer = '', frameType = '', data: string[] = [], frameSize = 0
+    const line = (value: string) => {
+      if (!value) {
+        if (data.length && !controller.signal.aborted && (frameType === 'snapshot' || aiStreamEventTypes.has(frameType))) {
+          const payload: unknown = JSON.parse(data.join('\n'))
+          if (frameType === 'snapshot') {
+            const snap = payload as AIStreamSnapshot
+            if (snap?.conversation_id === conversationId) handlers.snapshot?.(snap)
+          } else if (aiStreamEventTypes.has(frameType)) {
+            const event = payload as AIStreamEvent
+            if (event?.conversation_id === conversationId && event.type === frameType) handlers.event(event)
+          }
+        }
+        frameType = ''; data = []; frameSize = 0; return
+      }
+      if (value.startsWith(':')) return
+      frameSize += value.length
+      if (frameSize > 262144) throw new Error('实时事件过大。')
+      const colon = value.indexOf(':')
+      const field = colon < 0 ? value : value.slice(0, colon)
+      const body = colon < 0 ? '' : value.slice(colon + 1).replace(/^ /, '')
+      if (field === 'event') frameType = body
+      if (field === 'data') data.push(body)
+    }
+    while (!controller.signal.aborted) {
+      const chunk = await reader.read()
+      if (chunk.done) {
+        buffer += decoder.decode()
+        if (buffer.endsWith('\r')) line(buffer.slice(0, -1))
+        break
+      }
+      buffer += decoder.decode(chunk.value, { stream: true })
+      let end: number
+      while ((end = buffer.search(/[\r\n]/)) >= 0) {
+        if (buffer[end] === '\r' && end === buffer.length - 1) break
+        const width = buffer[end] === '\r' && buffer[end + 1] === '\n' ? 2 : 1
+        line(buffer.slice(0, end)); buffer = buffer.slice(end + width)
+      }
+      if (buffer.length > 262144) throw new Error('实时事件过大。')
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) throw error
+  } finally {
+    abort(); reader?.releaseLock(); unsubscribe(); signal.removeEventListener('abort', abort)
+  }
 }

@@ -3,13 +3,16 @@ package repo
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
+	domainrepo "blog-server/domain/repo"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGeminiNativeContractAndCompletion(t *testing.T) {
@@ -30,7 +33,7 @@ func TestGeminiNativeContractAndCompletion(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1beta/models/gemini-test:generateContent" || r.Header.Get("x-goog-api-key") != "test-key" || r.URL.RawQuery != "" {
+				if r.URL.Path != "/v1beta/models/gemini-test:streamGenerateContent" || r.Header.Get("x-goog-api-key") != "test-key" || r.URL.RawQuery != "alt=sse" {
 					t.Error("invalid native endpoint or credential placement")
 				}
 				var request struct {
@@ -84,5 +87,68 @@ func TestGeminiRejectsRedirectAndCanceledRequest(t *testing.T) {
 	cancel()
 	if _, err := provider.Reply(ctx, "说明", nil); err == nil {
 		t.Fatal("canceled request was sent")
+	}
+}
+
+func TestAIModelTimeoutBudgetHierarchy(t *testing.T) {
+	if !(consts.AIModelHTTPTimeout < consts.AIGenerationTimeout && consts.AIGenerationTimeout+consts.AIRequestTimeout < consts.AILeaseDuration) {
+		t.Fatalf("unexpected AI timeout hierarchy: http=%v generation=%v request=%v lease=%v",
+			consts.AIModelHTTPTimeout, consts.AIGenerationTimeout, consts.AIRequestTimeout, consts.AILeaseDuration)
+	}
+	if NewAIGeminiRepo("https://example.invalid/v1", "k", "m").client.Timeout != consts.AIModelHTTPTimeout ||
+		NewAIAnthropicRepo("https://example.invalid/v1", "k", "m").client.Timeout != consts.AIModelHTTPTimeout ||
+		NewAIChatCompletionsRepo("https://example.invalid/v1", "k", "m").client.Timeout != consts.AIModelHTTPTimeout ||
+		NewAIResponsesRepo("https://example.invalid/v1", "k", "m").client.Timeout != consts.AIModelHTTPTimeout {
+		t.Fatal("provider HTTP timeout does not match AIModelHTTPTimeout")
+	}
+}
+
+func TestGeminiSSEStreamingDeltasAndIdleTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models/gemini-stream:streamGenerateContent" || r.URL.RawQuery != "alt=sse" {
+			t.Errorf("unexpected path/query: %s?%s", r.URL.Path, r.URL.RawQuery)
+		}
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		flusher, _ := w.(http.Flusher)
+		chunks := []string{
+			`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"内部思考","thought":true}]}}]}`,
+			`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"第一段"}]}}]}`,
+			`data: {"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"第二段"}]}}]}`,
+		}
+		for _, chunk := range chunks {
+			_, _ = fmt.Fprintf(w, "%s\n\n", chunk)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+
+	provider := NewAIGeminiRepo(server.URL+"/v1beta", "test-key", "gemini-stream")
+	var deltas []string
+	answer, err := provider.ReplyStream(context.Background(), "说明", []do.AIModelMessage{{Role: "user", Content: "你好"}}, func(delta string) {
+		deltas = append(deltas, delta)
+	})
+	if err != nil || answer != "第一段第二段" || strings.Join(deltas, "|") != "第一段|第二段" {
+		t.Fatalf("unexpected SSE stream result: answer=%q deltas=%v err=%v", answer, deltas, err)
+	}
+
+	// 验证帧间空闲超时快速判死为 AIModelErrorTimeout。
+	stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"先吐一句\"}]}}]}\n\n")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer stalled.Close()
+	stallProvider := NewAIGeminiRepo(stalled.URL+"/v1beta", "test-key", "gemini-stream")
+	stallProvider.firstByteTimeout = 200 * time.Millisecond
+	stallProvider.idleTimeout = 80 * time.Millisecond
+	_, err = stallProvider.ReplyStream(context.Background(), "说明", []do.AIModelMessage{{Role: "user", Content: "卡死测试"}}, nil)
+	var modelErr *domainrepo.AIModelError
+	if !errors.As(err, &modelErr) || modelErr.Kind != domainrepo.AIModelErrorTimeout {
+		t.Fatalf("expected AIModelErrorTimeout on stalled stream, got %v", err)
 	}
 }

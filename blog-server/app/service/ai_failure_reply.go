@@ -2,13 +2,24 @@ package service
 
 import "blog-server/domain/repo"
 
-const aiFailureQuotaHint = "本次尝试已计入额度。"
-const aiGenericFailureReply = "回答暂时未完成，请稍后重新发送。" + aiFailureQuotaHint
+const (
+	aiFailureQuotaHint    = "本次尝试已计入额度。"
+	aiFailureRefundedHint = "本次未消耗每日额度。"
+	aiGenericFailureReply = "回答暂时未完成，请稍后重新发送。" + aiFailureQuotaHint
+)
 
 // aiFailureReply 只在模型调用阶段选择固定提示，原始错误内容不进入回答。
 func aiFailureReply(stage string, err error) string {
+	return aiFailureReplyWithRefund(stage, err, false)
+}
+
+func aiFailureReplyWithRefund(stage string, err error, refunded bool) string {
+	hint := aiFailureQuotaHint
+	if refunded {
+		hint = aiFailureRefundedHint
+	}
 	if stage != "model" {
-		return aiGenericFailureReply
+		return "回答暂时未完成，请稍后重新发送。" + hint
 	}
 	info := aiDiagnosticError(err)
 	var message string
@@ -32,7 +43,7 @@ func aiFailureReply(stage string, err error) string {
 		message = "模型回答未完整返回，请稍后重新发送。"
 	}
 	if message == "" {
-		return aiGenericFailureReply
+		return "回答暂时未完成，请稍后重新发送。" + hint
 	}
-	return message + aiFailureQuotaHint
+	return message + hint
 }

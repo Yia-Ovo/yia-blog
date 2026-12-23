@@ -41,18 +41,19 @@ func TestAIFailureFeedbackPersistsReasonWithoutReplayOrPrivateError(t *testing.T
 	cases := []struct {
 		name, kind, want string
 		status           int
+		retryable        bool
 	}{
-		{"timeout", repo.AIModelErrorTimeout, "等待超时", 0},
-		{"connection", repo.AIModelErrorConnection, "连接不上", 0},
-		{"rate limited", repo.AIModelErrorHTTP, "请求较多", 429},
-		{"server unavailable", repo.AIModelErrorHTTP, "暂时不可用", 503},
-		{"canceled", repo.AIModelErrorCanceled, "已中断", 0},
-		{"incomplete", repo.AIModelErrorInvalidResponse, "未完整返回", 0},
-		{"read failure", repo.AIModelErrorResponseRead, "未完整返回", 0},
-		{"response limit", repo.AIModelErrorResponseLimit, "未完整返回", 0},
-		{"unknown classification", privateMarker, "暂时未完成", 429},
-		{"invalid status", repo.AIModelErrorHTTP, "暂时未完成", 999},
-		{"credential rejection", repo.AIModelErrorHTTP, "暂时未完成", 401},
+		{"timeout", repo.AIModelErrorTimeout, "等待超时", 0, true},
+		{"connection", repo.AIModelErrorConnection, "连接不上", 0, true},
+		{"rate limited", repo.AIModelErrorHTTP, "请求较多", 429, true},
+		{"server unavailable", repo.AIModelErrorHTTP, "暂时不可用", 503, true},
+		{"canceled", repo.AIModelErrorCanceled, "已中断", 0, false},
+		{"incomplete", repo.AIModelErrorInvalidResponse, "未完整返回", 0, false},
+		{"read failure", repo.AIModelErrorResponseRead, "未完整返回", 0, true},
+		{"response limit", repo.AIModelErrorResponseLimit, "未完整返回", 0, false},
+		{"unknown classification", privateMarker, "暂时未完成", 429, false},
+		{"invalid status", repo.AIModelErrorHTTP, "暂时未完成", 999, false},
+		{"credential rejection", repo.AIModelErrorHTTP, "暂时未完成", 401, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,8 +69,16 @@ func TestAIFailureFeedbackPersistsReasonWithoutReplayOrPrivateError(t *testing.T
 			}
 			value := waitAIModelTurn(t, app, cmd)
 			answer := value.Messages[1]
-			if answer.Status != consts.AIStatusFailed || !strings.Contains(answer.Content, tc.want) || !strings.HasSuffix(answer.Content, aiFailureQuotaHint) {
-				t.Fatalf("failure feedback missing: status=%s content=%s", answer.Status, answer.Content)
+			wantHint := aiFailureQuotaHint
+			wantUsed := 1
+			wantFallbackCalls := int32(0)
+			if tc.retryable {
+				wantHint = aiFailureRefundedHint
+				wantUsed = 0
+				wantFallbackCalls = 1
+			}
+			if answer.Status != consts.AIStatusFailed || !strings.Contains(answer.Content, tc.want) || !strings.HasSuffix(answer.Content, wantHint) {
+				t.Fatalf("failure feedback missing: status=%s content=%s want=%q hint=%q", answer.Status, answer.Content, tc.want, wantHint)
 			}
 			if strings.Contains(answer.Content, "PRIVATE-FEEDBACK-MARKER") || strings.Contains(answer.Content, "example.invalid") || strings.Contains(answer.Content, "fixture") {
 				t.Fatal("private provider details entered the stored answer")
@@ -85,7 +94,7 @@ func TestAIFailureFeedbackPersistsReasonWithoutReplayOrPrivateError(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if overview == nil || overview.Used != 1 || provider.calls.Load() != 1 || fallback.calls.Load() != 0 {
+			if overview == nil || overview.Used != wantUsed || provider.calls.Load() != 1 || fallback.calls.Load() != wantFallbackCalls {
 				t.Fatalf("failure changed quota or route: overview=%+v calls=%d fallback=%d", overview, provider.calls.Load(), fallback.calls.Load())
 			}
 		})

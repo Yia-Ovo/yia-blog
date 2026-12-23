@@ -84,6 +84,8 @@ func waitAIConversationCompleted(t *testing.T, app *AIAppService, conversationID
 	}
 }
 
+func boolPtr(v bool) *bool { return &v }
+
 func TestAIWebSearchInjectsPublicSourcesDegradesGracefullyAndSupportsOfflineBridge(t *testing.T) {
 	states := infrarepo.NewAIStateFileRepo(t.TempDir())
 	imports := infrarepo.NewAIImportFileRepo(t.TempDir())
@@ -113,10 +115,10 @@ func TestAIWebSearchInjectsPublicSourcesDegradesGracefullyAndSupportsOfflineBrid
 		t.Fatal(err)
 	}
 
-	// 1. 网页聊天开启联网搜索：只发用户问题，不泄露私有记忆，保留公开来源并过滤内网链接。
+	// 1. 网页聊天默认智能联网（WebSearch 为 nil）：只发用户问题，不泄露私有记忆，保留公开来源并过滤内网链接。
 	if _, err := app.Send(context.Background(), AISendCommand{
 		AdminID: 1, ConversationID: "web-search-conv-001", RequestID: "web-search-req-0001",
-		Content: "查一下 Go 1.25 新特性", ContextMode: consts.AIContextGeneral, WebSearch: true,
+		Content: "查一下 Go 1.25 新特性", ContextMode: consts.AIContextGeneral,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +138,11 @@ func TestAIWebSearchInjectsPublicSourcesDegradesGracefullyAndSupportsOfflineBrid
 		t.Fatalf("unexpected model prompt: instr=%q ctx=%q", instr, ctxText)
 	}
 
-	// 2. 搜索失败时不中断回答，模型收到明确降级提示。
+	// 2. 显式开启联网但搜索失败时不中断回答，模型收到明确降级提示。
 	search.err = errors.New("upstream search timeout")
 	if _, err := app.Send(context.Background(), AISendCommand{
 		AdminID: 1, ConversationID: "web-search-conv-002", RequestID: "web-search-req-0002",
-		Content: "今天最新新闻是什么", ContextMode: consts.AIContextGeneral, WebSearch: true,
+		Content: "今天最新新闻是什么", ContextMode: consts.AIContextGeneral, WebSearch: boolPtr(true),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +153,26 @@ func TestAIWebSearchInjectsPublicSourcesDegradesGracefullyAndSupportsOfflineBrid
 	_, ctxText = model.snapshot()
 	if !strings.Contains(ctxText, "本轮联网检索暂不可用") {
 		t.Fatalf("missing degradation hint in context: %q", ctxText)
+	}
+
+	// 2b. 默认智能联网模式跳过极短口令（如“继续”）以及显式关闭（false），不发无效外部请求。
+	search.err = nil
+	if _, err := app.Send(context.Background(), AISendCommand{
+		AdminID: 1, ConversationID: "web-search-conv-003", RequestID: "web-search-req-0003",
+		Content: "继续", ContextMode: consts.AIContextGeneral,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitAIConversationCompleted(t, app, "web-search-conv-003", 1)
+	if _, err := app.Send(context.Background(), AISendCommand{
+		AdminID: 1, ConversationID: "web-search-conv-004", RequestID: "web-search-req-0004",
+		Content: "查一下 Go 1.25 发布说明", ContextMode: consts.AIContextGeneral, WebSearch: boolPtr(false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitAIConversationCompleted(t, app, "web-search-conv-004", 1)
+	if len(search.recordedQueries()) != 2 {
+		t.Fatalf("expected short reply and explicit false to skip search, got queries=%+v", search.recordedQueries())
 	}
 
 	// 3. PC 离线时通过 SendBridgeCommand 走云端 API 回答，也支持联网搜索。
@@ -180,7 +202,7 @@ func TestAIWebSearchInjectsPublicSourcesDegradesGracefullyAndSupportsOfflineBrid
 	}
 	job, err := app.SendBridgeCommand(ctx, AIBridgeSendCommand{
 		AdminID: 1, RequestID: "offline-web-req-0001", ThreadID: threadID,
-		Content: "联网查 Go 1.25 发布说明", WebSearch: true,
+		Content: "联网查 Go 1.25 发布说明",
 	})
 	if err != nil || job.Executor != consts.AIBridgeExecutorAPI {
 		t.Fatalf("expected offline API routing, got job=%+v err=%v", job, err)

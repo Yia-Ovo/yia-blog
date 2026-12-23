@@ -2,6 +2,132 @@ import { formatAIMathMarkdown } from './aiMath'
 import { renderMarkdown } from './markdown'
 
 const OPTION_LABEL_RE = /(^|\n)([A-H]\.)(?=\s)/g
+const WORD_OR_CJK_RE = /[\p{L}\p{N}]/u
+const PUNCT_OR_SYMBOL_RE = /[\p{P}\p{S}]/u
+
+function normalizeCJKBoldInParagraph(paragraph: string): string {
+  if (!paragraph.includes('**')) return paragraph
+  let out = ''
+  let i = 0
+  const len = paragraph.length
+  while (i < len) {
+    if (paragraph[i] === '\\' && i + 1 < len) {
+      out += paragraph.slice(i, i + 2)
+      i += 2
+      continue
+    }
+    if (paragraph[i] === '`') {
+      let ticks = 1
+      while (i + ticks < len && paragraph[i + ticks] === '`') ticks += 1
+      const marker = '`'.repeat(ticks)
+      const end = paragraph.indexOf(marker, i + ticks)
+      if (end !== -1) {
+        out += paragraph.slice(i, end + ticks)
+        i = end + ticks
+        continue
+      }
+      out += marker
+      i += ticks
+      continue
+    }
+    if (
+      paragraph[i] === '*' &&
+      paragraph[i + 1] === '*' &&
+      (i === 0 || paragraph[i - 1] !== '*') &&
+      i + 2 < len &&
+      paragraph[i + 2] !== '*' &&
+      !/\s/.test(paragraph[i + 2]!)
+    ) {
+      let j = i + 2
+      let close = -1
+      while (j < len) {
+        if (paragraph[j] === '\\' && j + 1 < len) {
+          j += 2
+          continue
+        }
+        if (paragraph[j] === '`') {
+          let ticks = 1
+          while (j + ticks < len && paragraph[j + ticks] === '`') ticks += 1
+          const end = paragraph.indexOf('`'.repeat(ticks), j + ticks)
+          if (end !== -1) {
+            j = end + ticks
+            continue
+          }
+          j += ticks
+          continue
+        }
+        if (
+          paragraph[j] === '*' &&
+          paragraph[j + 1] === '*' &&
+          paragraph[j - 1] !== '*' &&
+          (j + 2 >= len || paragraph[j + 2] !== '*')
+        ) {
+          // 遇到前导空白的 ** 说明是新的开启符，放弃当前未闭合起点以避免跨段误配。
+          if (/\s/.test(paragraph[j - 1]!)) break
+          close = j
+          break
+        }
+        j += 1
+      }
+      if (close > i + 2) {
+        const inner = paragraph.slice(i + 2, close)
+        const beforeOpen = i > 0 ? paragraph[i - 1]! : ''
+        const afterClose = close + 2 < len ? paragraph[close + 2]! : ''
+        const brokenOpen = Boolean(beforeOpen) && WORD_OR_CJK_RE.test(beforeOpen) && PUNCT_OR_SYMBOL_RE.test(inner[0]!)
+        const brokenClose = Boolean(afterClose) && PUNCT_OR_SYMBOL_RE.test(inner[inner.length - 1]!) && WORD_OR_CJK_RE.test(afterClose)
+        if (brokenOpen || brokenClose) {
+          out += `<strong>${inner}</strong>`
+          i = close + 2
+          continue
+        }
+      }
+    }
+    out += paragraph[i]!
+    i += 1
+  }
+  return out
+}
+
+// CommonMark 规定标点与文字紧邻时 ** 不构成合法边界（如「。**纯算法」或「议**（重点）**再」）；
+// 跳过代码块与行内代码，仅将命中该边界的配对 ** 转为 <strong>，其余交由 marked 原生解析。
+function normalizeCJKBoldMarkdown(source: string): string {
+  if (!source || !source.includes('**')) return source
+  const lines = source.split('\n')
+  const parts: string[] = []
+  let plain: string[] = []
+  let fenceChar = ''
+  let fenceLen = 0
+
+  const flushPlain = () => {
+    if (!plain.length) return
+    const text = plain.join('\n')
+    parts.push(text.split(/(\r?\n[ \t]*\r?\n)/).map((chunk, index) => (index % 2 === 1 ? chunk : normalizeCJKBoldInParagraph(chunk))).join(''))
+    plain = []
+  }
+
+  for (const line of lines) {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
+    if (!fenceChar && fence) {
+      flushPlain()
+      fenceChar = fence[0]!
+      fenceLen = fence.length
+      parts.push(line)
+      continue
+    }
+    if (fenceChar) {
+      parts.push(line)
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1]
+      if (close && close[0] === fenceChar && close.length >= fenceLen) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      continue
+    }
+    plain.push(line)
+  }
+  flushPlain()
+  return parts.join('\n')
+}
 
 function isStandaloneBoldParagraph(paragraph: HTMLParagraphElement): boolean {
   let strongCount = 0
@@ -80,7 +206,7 @@ function decorateOptionLabels(paragraph: HTMLParagraphElement): void {
 
 export function renderAIAnswer(source: string): string {
   const template = document.createElement('template')
-  template.innerHTML = renderMarkdown(formatAIMathMarkdown(source))
+  template.innerHTML = renderMarkdown(normalizeCJKBoldMarkdown(formatAIMathMarkdown(source)))
   // 禁止模型回复中的外链图片自动向第三方站点发起请求。
   template.content.querySelectorAll('img').forEach(image => image.remove())
   // 与 yia-chat 终端语义色同步：整行独立加粗标为小标题、行首选项 A./B. 标为选项标签。

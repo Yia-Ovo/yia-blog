@@ -55,8 +55,8 @@ func TestCCAndNeonRemainIndependentWithResponsesDefault(t *testing.T) {
 				t.Error("CC crossed protocol, model or credential")
 			}
 			_, _ = w.Write([]byte(`{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"CC reply"}]}`))
-		case "/v1beta/models/neon-test:generateContent":
-			if r.Header.Get("x-goog-api-key") != "neon-test-key" || r.Header.Get("Authorization") != "" || r.Header.Get("x-api-key") != "" {
+		case "/v1beta/models/neon-test:streamGenerateContent":
+			if r.Header.Get("x-goog-api-key") != "neon-test-key" || r.Header.Get("Authorization") != "" || r.Header.Get("x-api-key") != "" || r.URL.RawQuery != "alt=sse" {
 				t.Error("Neon crossed protocol or credential")
 			}
 			_, _ = w.Write([]byte(`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Neon reply"}]}}]}`))

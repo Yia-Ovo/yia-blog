@@ -21,13 +21,26 @@ import (
 type AIResponsesRepo struct {
 	baseURL, key, model string
 	client              *http.Client
+	firstByteTimeout    time.Duration
+	idleTimeout         time.Duration
 }
 
 func NewAIResponsesRepo(baseURL, key, model string) *AIResponsesRepo {
-	return &AIResponsesRepo{baseURL: strings.TrimRight(baseURL, "/"), key: key, model: model, client: &http.Client{Timeout: 95 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &AIResponsesRepo{
+		baseURL:          strings.TrimRight(baseURL, "/"),
+		key:              key,
+		model:            model,
+		client:           newAIModelHTTPClient(consts.AIModelFirstByteTimeout),
+		firstByteTimeout: consts.AIModelFirstByteTimeout,
+		idleTimeout:      consts.AIModelStreamIdleTimeout,
+	}
 }
 
 func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messages []do.AIModelMessage) (string, error) {
+	return r.ReplyStream(ctx, instructions, messages, nil)
+}
+
+func (r *AIResponsesRepo) ReplyStream(ctx context.Context, instructions string, messages []do.AIModelMessage, onDelta func(string)) (string, error) {
 	input := []map[string]any{}
 	for _, m := range messages {
 		contentType := "input_text"
@@ -58,7 +71,9 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 	if err != nil {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/responses", bytes.NewReader(body))
+	watchdog, reqCtx := newStreamIdleWatchdog(ctx, r.firstByteTimeout, r.idleTimeout)
+	defer watchdog.stop()
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodPost, r.baseURL+"/responses", bytes.NewReader(body))
 	if err != nil {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidRequest)
 	}
@@ -67,18 +82,23 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := r.client.Do(request)
 	if err != nil {
-		return "", aiModelTransportFailure(ctx, err)
+		return "", watchdog.classifyTransportError(ctx, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return "", aiModelHTTPFailure(response.StatusCode)
 	}
+	watchdog.touch()
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
-		data, err := readAIModelResponse(ctx, response.Body)
+		data, err := readAIModelResponse(reqCtx, response.Body)
 		if err != nil {
-			return "", err
+			return "", watchdog.classifyReadError(ctx, err)
 		}
-		return aiResponseText(data)
+		answer, err := aiResponseText(data)
+		if err == nil && onDelta != nil {
+			onDelta(answer)
+		}
+		return answer, err
 	}
 	reader := &io.LimitedReader{R: response.Body, N: aiModelResponseMaxBytes}
 	scanner := bufio.NewScanner(reader)
@@ -86,6 +106,7 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 	var output strings.Builder
 	completed := false
 	for scanner.Scan() {
+		watchdog.touch()
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "data:") {
 			continue
@@ -111,6 +132,9 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 			if utf8.RuneCountInString(output.String()) > consts.AIAnswerMaxRunes {
 				return "", aiModelFailure(domainrepo.AIModelErrorResponseLimit)
 			}
+			if event.Delta != "" && onDelta != nil {
+				onDelta(event.Delta)
+			}
 		case "response.completed":
 			text, parseErr := aiResponseText(event.Response)
 			if parseErr != nil {
@@ -125,7 +149,7 @@ func (r *AIResponsesRepo) Reply(ctx context.Context, instructions string, messag
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", aiModelReadFailure(ctx, err)
+		return "", watchdog.classifyReadError(ctx, err)
 	}
 	if !completed || strings.TrimSpace(output.String()) == "" {
 		if reader.N == 0 {

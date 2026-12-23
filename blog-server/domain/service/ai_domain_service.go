@@ -132,7 +132,8 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 				}
 				return &state.Conversations[i], false, nil
 			}
-			if message.Status == consts.AIStatusPending {
+			// 同一对话严格串行防乱序，不同对话可并行执行（受 App 层有界并发名额约束）。
+			if state.Conversations[i].ID == conversationID && message.Status == consts.AIStatusPending {
 				return nil, false, common.Errno{Code: 429, Msg: "已有问题正在回答，请稍候。"}
 			}
 		}
@@ -181,6 +182,12 @@ func (s *AIDomainService) prepareTurn(state *do.AIState, adminID uint64, convers
 
 // FinishTurn 只结束尚在租期内的任务；重复或延迟结果不能改写已有结论。
 func (s *AIDomainService) FinishTurn(state *do.AIState, adminID uint64, conversationID, requestID, answer string, failed bool, sources []do.AISource, now time.Time) error {
+	return s.FinishTurnWithOutcome(state, adminID, conversationID, requestID, answer, failed, "", false, sources, now)
+}
+
+// FinishTurnWithOutcome 在 FinishTurn 不变量基础上支持记录跨通道兜底后的实际回复模型键，
+// 以及在上游零正文瞬时失败时仅对当日扣减回滚每日额度（不破坏跨天记账）。
+func (s *AIDomainService) FinishTurnWithOutcome(state *do.AIState, adminID uint64, conversationID, requestID, answer string, failed bool, actualModelKey string, refundQuota bool, sources []do.AISource, now time.Time) error {
 	c, err := s.Conversation(state, adminID, conversationID)
 	if err != nil {
 		return err
@@ -200,6 +207,15 @@ func (s *AIDomainService) FinishTurn(state *do.AIState, adminID uint64, conversa
 		m.Status = consts.AIStatusCompleted
 		if failed {
 			m.Status = consts.AIStatusFailed
+			if refundQuota && state.Requests > 0 {
+				shanghai := time.FixedZone("Asia/Shanghai", 8*60*60)
+				msgDay := m.CreateAt.In(shanghai).Format("2006-01-02")
+				if state.Day == msgDay {
+					state.Requests--
+				}
+			}
+		} else if actualModelKey != "" {
+			m.ModelKey = actualModelKey
 		}
 		m.Content = answer
 		m.Sources = slices.Clone(sources)

@@ -11,8 +11,10 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 	if r.c.AIApp != nil {
 		g := v1.Group("/admin/ai", middleware.DefaultAdminAuth())
 		h := handler.NewAIHandler(r.c.AIApp)
+		h.ConfigureStreamAdminAuth(middleware.CheckAIAdminStream)
 		g.GET("/overview", h.Overview)
 		g.GET("/conversation", h.Conversation)
+		g.GET("/events", h.StreamEvents)
 		// HTTP 入口先检查超管，Domain 仍重新核验现行账号和资料归属。
 		private := g.Group("", middleware.AdminSuperAuth())
 		private.GET("/shared", h.Shared)
