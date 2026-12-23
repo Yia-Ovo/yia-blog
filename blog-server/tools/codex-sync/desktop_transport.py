@@ -16,6 +16,9 @@ import time
 MAX_FRAME_BYTES = 8 << 20
 PIPE_NAME = re.compile(r'\\\\\.\\pipe\\yia-codex-stdio-[a-zA-Z0-9_-]{1,120}\Z')
 REGISTRY_NAME = re.compile(r'broker-([1-9][0-9]*)\.json\Z')
+PROCESS_CLOCK_SKEW_SECONDS = 60
+ERROR_FILE_NOT_FOUND = 2
+NMPWAIT_NOWAIT = 1
 
 
 def process_alive(identity):
@@ -41,27 +44,101 @@ def process_alive(identity):
         kernel.CloseHandle(handle)
 
 
-def active_endpoint(directory, alive=process_alive):
+def process_created_at(identity):
+    """返回指定 Windows 进程的创建 Unix 时间戳；不可读或非 Windows 返回 None。"""
+    if os.name != 'nt' or not isinstance(identity, int) or isinstance(identity, bool) or identity <= 0:
+        return None
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.GetProcessTimes.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+    )
+    kernel.GetProcessTimes.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenProcess(0x1000, False, identity)
+    if not handle:
+        return None
+    try:
+        created, exited, kernel_t, user_t = (
+            wintypes.FILETIME(),
+            wintypes.FILETIME(),
+            wintypes.FILETIME(),
+            wintypes.FILETIME(),
+        )
+        if not kernel.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel_t),
+            ctypes.byref(user_t),
+        ):
+            return None
+        ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return (ticks - 116444736000000000) / 1e7
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def pipe_exists(pipe):
+    """无连接探测命名管道是否存在，识别 Windows PID 复用命中的过期注册文件。"""
+    if os.name != 'nt':
+        return True
+    if not isinstance(pipe, str) or not PIPE_NAME.fullmatch(pipe):
+        return False
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.WaitNamedPipeW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
+    kernel.WaitNamedPipeW.restype = wintypes.BOOL
+    if kernel.WaitNamedPipeW(pipe, NMPWAIT_NOWAIT):
+        return True
+    # ERROR_FILE_NOT_FOUND(2) 说明内核已无此命名管道；BUSY/TIMEOUT 等均视为管道存在。
+    return ctypes.get_last_error() != ERROR_FILE_NOT_FOUND
+
+
+def active_endpoint(directory, alive=process_alive, pipe_ready=None, created_at=None):
     """不清理其他进程的注册文件；发现活着但损坏的注册时不退回独立写入者。"""
     directory = Path(directory)
     if not directory.is_absolute():
         raise OSError('Desktop connection directory must be absolute')
     if not directory.exists():
         return None
+    if pipe_ready is None:
+        pipe_ready = pipe_exists if alive is process_alive else (lambda _pipe: True)
+    if created_at is None:
+        created_at = process_created_at if alive is process_alive else (lambda _pid: None)
     endpoints = []
     for path in directory.glob('broker-*.json'):
         matched = REGISTRY_NAME.fullmatch(path.name)
-        if not matched or not alive(int(matched[1])):
+        if not matched:
+            continue
+        broker_pid = int(matched[1])
+        if not alive(broker_pid):
             continue
         try:
-            if path.stat().st_size > 32 << 10:
+            stat_info = path.stat()
+        except OSError:
+            continue
+        # 若该 PID 的当前进程在注册文件写入之后才创建，说明发生了 OS PID 复用，文件已过期。
+        broker_created = created_at(broker_pid)
+        if broker_created is not None and broker_created > stat_info.st_mtime + PROCESS_CLOCK_SKEW_SECONDS:
+            continue
+        try:
+            if stat_info.st_size > 32 << 10:
                 raise ValueError()
             value = json.loads(path.read_text(encoding='utf-8'))
-            if not isinstance(value, dict) or type(value.get('version')) is not int or value['version'] != 1 or type(value.get('pid')) is not int or value['pid'] != int(matched[1]):
+            if not isinstance(value, dict) or type(value.get('version')) is not int or value['version'] != 1 or type(value.get('pid')) is not int or value['pid'] != broker_pid:
                 raise ValueError()
             if type(value.get('app_pid')) is not int or value['app_pid'] <= 0:
                 raise ValueError()
             if not alive(value['app_pid']):
+                continue
+            app_created = created_at(value['app_pid'])
+            if app_created is not None and app_created > stat_info.st_mtime + PROCESS_CLOCK_SKEW_SECONDS:
                 continue
             if not isinstance(value.get('pipe'), str) or not PIPE_NAME.fullmatch(value['pipe']):
                 raise ValueError()
@@ -71,6 +148,8 @@ def active_endpoint(directory, alive=process_alive):
             base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError, OSError):
             raise OSError('Desktop connection metadata is unavailable') from None
+        if not pipe_ready(value['pipe']):
+            continue
         endpoints.append(value)
     if len(endpoints) > 1:
         raise OSError('More than one desktop connection is active')

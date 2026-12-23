@@ -273,6 +273,204 @@ class DesktopTransportTests(unittest.TestCase):
                 running.rpc.close.assert_called_once()
                 self.assertEqual([call.args[0] for call in sleep.call_args_list], [5, 5])
 
+    def test_pid_reused_stale_registry_is_ignored_without_blocking_active_desktop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            live = self.endpoint(100, 200) | {'pipe': r'\\.\pipe\yia-codex-stdio-live'}
+            live_path = self.registry(folder, live)
+            base_mtime = live_path.stat().st_mtime
+
+            # 1. broker_pid 被新进程复用（创建时间晚于注册文件写入 + 时钟偏移）：即使文件内容损坏也应忽略。
+            reused_broker = Path(folder) / 'broker-101.json'
+            reused_broker.write_text('corrupted-stale-json', encoding='utf-8')
+            os.utime(reused_broker, (base_mtime - 3600, base_mtime - 3600))
+            created = {100: base_mtime - 10, 200: base_mtime - 20, 101: base_mtime}
+            self.assertEqual(
+                transport.active_endpoint(
+                    folder,
+                    alive=lambda pid: pid in (100, 200, 101),
+                    pipe_ready=lambda pipe: True,
+                    created_at=lambda pid: created.get(pid),
+                ),
+                live,
+            )
+            reused_broker.unlink()
+
+            # 2. app_pid 被新进程复用：跳过过期端点，不影响真实桌面端点。
+            stale_app = self.endpoint(102, 202) | {'pipe': r'\\.\pipe\yia-codex-stdio-stale-app'}
+            stale_app_path = self.registry(folder, stale_app)
+            os.utime(stale_app_path, (base_mtime - 3600, base_mtime - 3600))
+            created_app = {100: base_mtime - 10, 200: base_mtime - 20, 102: base_mtime - 4000, 202: base_mtime}
+            self.assertEqual(
+                transport.active_endpoint(
+                    folder,
+                    alive=lambda pid: pid in (100, 200, 102, 202),
+                    pipe_ready=lambda pipe: True,
+                    created_at=lambda pid: created_app.get(pid),
+                ),
+                live,
+            )
+            stale_app_path.unlink()
+
+            # 3. 进程创建时间不可读时，退化依赖命名管道存在探测过滤过期注册文件。
+            stale_pipe = self.endpoint(103, 203) | {'pipe': r'\\.\pipe\yia-codex-stdio-gone'}
+            self.registry(folder, stale_pipe)
+            self.assertEqual(
+                transport.active_endpoint(
+                    folder,
+                    alive=lambda pid: pid in (100, 200, 103, 203),
+                    pipe_ready=lambda pipe: pipe == live['pipe'],
+                    created_at=lambda _pid: None,
+                ),
+                live,
+            )
+
+    def test_pipe_exists_probes_with_nowait_and_distinguishes_missing_from_busy(self):
+        fake_kernel = Mock()
+        fake_kernel.WaitNamedPipeW.side_effect = [1, 0, 0]
+        with patch.object(transport.os, 'name', 'nt'), \
+                patch.object(transport.ctypes, 'WinDLL', return_value=fake_kernel, create=True), \
+                patch.object(transport.ctypes, 'get_last_error', side_effect=[121, transport.ERROR_FILE_NOT_FOUND], create=True):
+            self.assertFalse(transport.pipe_exists(r'\\remote\pipe\yia-codex-stdio-bad'))
+            self.assertEqual(fake_kernel.WaitNamedPipeW.call_count, 0)
+            self.assertTrue(transport.pipe_exists(r'\\.\pipe\yia-codex-stdio-ready'))
+            self.assertTrue(transport.pipe_exists(r'\\.\pipe\yia-codex-stdio-busy'))
+            self.assertFalse(transport.pipe_exists(r'\\.\pipe\yia-codex-stdio-missing'))
+        self.assertEqual(
+            [call.args for call in fake_kernel.WaitNamedPipeW.call_args_list],
+            [
+                (r'\\.\pipe\yia-codex-stdio-ready', transport.NMPWAIT_NOWAIT),
+                (r'\\.\pipe\yia-codex-stdio-busy', transport.NMPWAIT_NOWAIT),
+                (r'\\.\pipe\yia-codex-stdio-missing', transport.NMPWAIT_NOWAIT),
+            ],
+        )
+
+    def test_heartbeat_keeper_only_posts_when_ready(self):
+        keeper = bridge.HeartbeatKeeper('https://example.invalid', 'fake-token', interval=1)
+        keeper.http = Mock()
+        step = {'n': 0}
+
+        def wait_tick(_timeout):
+            step['n'] += 1
+            if step['n'] == 1:
+                return False  # 初始未就绪：跳过心跳
+            if step['n'] == 2:
+                keeper.set_ready(True)
+                return False  # 就绪后：发送一次心跳
+            if step['n'] == 3:
+                keeper.set_ready(False)
+                return False  # 取消就绪后：再次跳过心跳
+            return True
+
+        keeper.stop_event = SimpleNamespace(wait=wait_tick, set=lambda: None)
+        keeper._run()
+        self.assertEqual(keeper.http.post.call_count, 1)
+        self.assertEqual(keeper.http.post.call_args.args[:2], ('heartbeat', {'supports_attachments': True}))
+
+    def test_ensure_desktop_endpoint_handles_dead_rpc_and_endpoint_changes(self):
+        def make_bridge(desktop_proxy=True, proxy_dir='C:\\fake-registry', pid=10, dead=False, exit_code=None):
+            obj = object.__new__(bridge.Bridge)
+            obj.log_path = None
+            obj.settings = {'desktop_proxy': desktop_proxy, 'desktop_proxy_dir': proxy_dir}
+            ev = threading.Event()
+            if dead:
+                ev.set()
+            obj.rpc = SimpleNamespace(disconnected=ev, process=SimpleNamespace(pid=pid, poll=lambda: exit_code))
+            obj.reconnect = Mock()
+            return obj
+
+        # 1. 桌面关闭导致本地 RPC 已断开且无活跃端点 -> 抛出 BridgeError。
+        obj = make_bridge(dead=True)
+        with patch.object(bridge.desktop_transport, 'active_endpoint', return_value=None):
+            with self.assertRaises(bridge.BridgeError):
+                obj.ensure_desktop_endpoint()
+        obj.reconnect.assert_not_called()
+
+        # 2. desktop_proxy 配置缺失且 RPC 已断开 -> 抛出 BridgeError。
+        obj_bad_cfg = make_bridge(proxy_dir='', dead=True)
+        with self.assertRaises(bridge.BridgeError):
+            obj_bad_cfg.ensure_desktop_endpoint()
+
+        # 3. RPC 已断开但端点恢复（即使 PID 相同）-> 触发 reconnect。
+        obj_same_pid = make_bridge(pid=10, dead=True)
+        with patch.object(bridge.desktop_transport, 'active_endpoint', return_value=self.endpoint(10, 20)):
+            obj_same_pid.ensure_desktop_endpoint()
+        obj_same_pid.reconnect.assert_called_once()
+
+        # 4. RPC 存活但桌面重启换了新代理 PID -> 触发 reconnect。
+        obj_new_pid = make_bridge(pid=10, dead=False)
+        with patch.object(bridge.desktop_transport, 'active_endpoint', return_value=self.endpoint(11, 21)):
+            obj_new_pid.ensure_desktop_endpoint()
+        obj_new_pid.reconnect.assert_called_once()
+
+        # 5. 非共享模式下子进程已退出 -> 触发 reconnect。
+        obj_direct = make_bridge(desktop_proxy=False, exit_code=0)
+        obj_direct.ensure_desktop_endpoint()
+        obj_direct.reconnect.assert_called_once()
+
+    def test_main_toggles_heartbeat_readiness_across_desktop_disconnect_and_recovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'device.json'
+            config.write_text(json.dumps({
+                'server': 'https://example.invalid',
+                'protected_token': base64.b64encode(b'fake-ciphertext').decode(),
+            }))
+            kernel = Mock()
+            kernel.CreateMutexW.return_value = 1
+            kernel.GetLastError.return_value = 0
+
+            ready_history = []
+
+            class FakeKeeper:
+                def __init__(self, server, token, log_path=None):
+                    self.auth_revoked = threading.Event()
+                    self.stopped = False
+
+                def start(self):
+                    pass
+
+                def set_ready(self, ready):
+                    ready_history.append(ready)
+
+                def stop(self):
+                    self.stopped = True
+
+            disconnected = threading.Event()
+            running = SimpleNamespace(
+                rpc=SimpleNamespace(shared=True, disconnected=disconnected, process=SimpleNamespace(poll=lambda: None), close=Mock()),
+                ensure_desktop_endpoint=Mock(side_effect=[
+                    bridge.BridgeError('Desktop shared connection is unavailable'),
+                    None,
+                    None,
+                    None,
+                ]),
+                once=Mock(),
+            )
+
+            def once_step():
+                call_no = running.once.call_count
+                if call_no == 3:
+                    raise OSError('transient network error while rpc is alive')
+                if call_no == 4:
+                    disconnected.set()
+                    raise BrokenPipeError('local rpc pipe closed')
+
+            running.once.side_effect = once_step
+
+            with patch.object(bridge.sys, 'argv', ['bridge.py', '--config', str(config)]), \
+                    patch.object(bridge, 'protect', return_value=b'fake-device-token'), \
+                    patch.object(bridge.ctypes, 'windll', SimpleNamespace(kernel32=kernel), create=True), \
+                    patch.object(bridge, 'HeartbeatKeeper', FakeKeeper), \
+                    patch.object(bridge, 'Bridge', side_effect=[OSError('desktop not ready'), running]), \
+                    patch.object(bridge.time, 'sleep', side_effect=[None, None, None, None, None, KeyboardInterrupt]):
+                with self.assertRaises(KeyboardInterrupt):
+                    bridge.main()
+
+            # 轮次 1(启动失败)->False; 2(连上)->True; 3(ensure 失败)->False;
+            # 4(恢复)->True; 5(ensure 成功->True, once 瞬态网络报错且 RPC 存活->不置 False);
+            # 6(ensure 成功->True, once 管道断开且 RPC 已死->False)。
+            self.assertEqual(ready_history, [False, True, False, True, True, True, False])
+            running.rpc.close.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

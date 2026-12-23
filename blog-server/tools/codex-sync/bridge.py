@@ -627,23 +627,33 @@ def bridge_log(log_path, event, **fields):
 
 
 class HeartbeatKeeper:
-    """独立后台心跳线程：在主循环下载大附件或等待 RPC 时持续保活，避免服务器误判电脑离线。"""
+    """独立后台心跳线程：仅在本地 RPC 就绪期间持续保活，避免下载大附件或等待 RPC 时被误判离线，也不在桌面未连接时误报在线。"""
     def __init__(self, server, token, interval=HEARTBEAT_BACKGROUND_SECONDS, log_path=None):
         self.http = HTTP(server, token)
         self.interval = interval
         self.log_path = log_path
         self.stop_event = threading.Event()
+        self.ready_event = threading.Event()
         self.auth_revoked = threading.Event()
         self.thread = threading.Thread(target=self._run, name='yia-codex-heartbeat', daemon=True)
 
     def start(self):
         self.thread.start()
 
+    def set_ready(self, ready):
+        if ready:
+            self.ready_event.set()
+        else:
+            self.ready_event.clear()
+
     def stop(self):
+        self.ready_event.clear()
         self.stop_event.set()
 
     def _run(self):
         while not self.stop_event.wait(self.interval):
+            if not self.ready_event.is_set():
+                continue
             try:
                 self.http.post('heartbeat', {'supports_attachments': True}, deadline=time.monotonic() + 12)
             except DeviceAuthError:
@@ -652,6 +662,21 @@ class HeartbeatKeeper:
                 return
             except (BridgeError, OSError, ValueError) as exc:
                 bridge_log(self.log_path, 'heartbeat_warn', err=type(exc).__name__)
+
+
+def _is_rpc_dead(rpc):
+    """判断本地 RPC 或其底层进程/共享管道是否已经断开或退出。"""
+    if rpc is None:
+        return True
+    disconnected = getattr(rpc, 'disconnected', None)
+    if disconnected is not None and callable(getattr(disconnected, 'is_set', None)) and disconnected.is_set() is True:
+        return True
+    process = getattr(rpc, 'process', None)
+    if process is not None and callable(getattr(process, 'poll', None)):
+        code = process.poll()
+        if isinstance(code, int) and not isinstance(code, bool):
+            return True
+    return False
 
 
 class Bridge:
@@ -677,17 +702,25 @@ class Bridge:
         self.deferred_threads = {}
 
     def ensure_desktop_endpoint(self):
-        """主动感知 Codex 桌面重启后的新 stdio_proxy PID，第一时间重建共享管道连接。"""
+        """主动感知 Codex 桌面重启或本地 RPC 断开，确保连接就绪后再上报心跳与领取任务。"""
+        rpc_dead = _is_rpc_dead(self.rpc)
+        process = getattr(self.rpc, 'process', None)
         if not self.settings.get('desktop_proxy'):
+            if rpc_dead:
+                self.reconnect()
             return
         registry = self.settings.get('desktop_proxy_dir')
         if not isinstance(registry, str) or not registry:
+            if rpc_dead:
+                raise BridgeError('Desktop connection configuration is unavailable')
             return
         endpoint = desktop_transport.active_endpoint(registry)
         if endpoint is None:
+            if rpc_dead:
+                raise BridgeError('Desktop shared connection is unavailable')
             return
-        current_pid = getattr(getattr(self.rpc, 'process', None), 'pid', None)
-        if current_pid is not None and endpoint.get('pid') != current_pid:
+        current_pid = getattr(process, 'pid', None)
+        if rpc_dead or (current_pid is not None and endpoint.get('pid') != current_pid):
             bridge_log(self.log_path, 'desktop_endpoint_changed', old_pid=current_pid, new_pid=endpoint.get('pid'))
             self.reconnect()
 
@@ -1368,30 +1401,44 @@ def main():
         while True:
             if keeper is not None and keeper.auth_revoked.is_set():
                 raise DeviceAuthError('Device permission was revoked; pair again')
+            rpc_phase = True
             try:
                 # 用户登录时桌面可能稍后才打开；连接缺席不耗尽计划任务的重启次数。
                 if bridge is None:
                     bridge = Bridge(data, args.config.with_name('progress.json'), log_path=log_path)
+                    if keeper is not None:
+                        keeper.set_ready(True)
                     bridge_log(log_path, 'bridge_connected', shared=getattr(bridge.rpc, 'shared', False))
                 else:
                     bridge.ensure_desktop_endpoint()
+                    if keeper is not None:
+                        keeper.set_ready(True)
+                rpc_phase = False
                 bridge.once()
             except DeviceAuthError:
+                if keeper is not None:
+                    keeper.set_ready(False)
                 bridge_log(log_path, 'device_auth_revoked')
                 raise
             except RPCDisconnected as exc:
+                if keeper is not None:
+                    keeper.set_ready(False)
                 bridge_log(log_path, 'rpc_disconnected', err=type(exc).__name__)
                 if args.once:
                     raise
                 if bridge is not None:
                     try:
                         bridge.reconnect()
+                        if keeper is not None:
+                            keeper.set_ready(True)
                         bridge_log(log_path, 'rpc_reconnected')
                     except (BridgeError, OSError, ValueError) as rec_exc:
                         bridge_log(log_path, 'rpc_reconnect_failed', err=type(rec_exc).__name__)
             except (BridgeError, OSError, ValueError) as exc:
                 # Do not log prompts, credentials or raw Codex/provider errors.
-                bridge_log(log_path, 'loop_error', err=type(exc).__name__)
+                if keeper is not None and (rpc_phase or bridge is None or _is_rpc_dead(getattr(bridge, 'rpc', None))):
+                    keeper.set_ready(False)
+                bridge_log(log_path, 'loop_error', err=type(exc).__name__, connected=bridge is not None)
                 if args.once:
                     raise
             if args.once:
