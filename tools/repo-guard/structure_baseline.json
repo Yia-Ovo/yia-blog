@@ -18,7 +18,6 @@
     "tools/project-link/internal/ledger/ledger.go": 603,
     "tools/project-link/internal/protocol/protocol.go": 508,
     "tools/project-link/internal/terminal/hub.go": 755,
-    "tools/project-link/internal/terminal/render.go": 822,
     "tools/project-link/internal/websearch/websearch.go": 758,
     "tools/project-link/internal/worker/control.go": 705,
     "tools/project-link/internal/worker/worker.go": 1441

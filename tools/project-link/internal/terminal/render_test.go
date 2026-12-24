@@ -129,13 +129,51 @@ func TestStreamMarkdownRendererHighlightsStandaloneBoldInlineBoldAndOptions(t *t
 	if !strings.Contains(out, ansiBold+ansiOrchid+"第 116 题｜单选（程序基础：Python 字典计数读码）"+ansiReset) {
 		t.Fatalf("expected standalone bold title in orchid purple, got:\n%q", out)
 	}
-	if !strings.Contains(out, ansiBold+ansiAmber+"正确"+ansiReset) {
-		t.Fatalf("expected inline bold keyword in warm amber, got:\n%q", out)
+	if !strings.Contains(out, ansiBold+ansiTeal+"正确"+ansiReset) {
+		t.Fatalf("expected inline bold keyword in cool teal, got:\n%q", out)
 	}
-	if !strings.Contains(out, ansiBold+ansiAmber+"A"+ansiReset) || !strings.Contains(out, ansiBold+ansiAmber+"B"+ansiReset) {
-		t.Fatalf("expected multi-bold line to keep inline amber highlighting, got:\n%q", out)
+	if !strings.Contains(out, ansiBold+ansiTeal+"A"+ansiReset) || !strings.Contains(out, ansiBold+ansiTeal+"B"+ansiReset) {
+		t.Fatalf("expected multi-bold line to keep inline teal highlighting, got:\n%q", out)
 	}
 	if !strings.Contains(out, ansiBold+ansiSage+"A."+ansiReset) || !strings.Contains(out, ansiBold+ansiSage+"B."+ansiReset) {
 		t.Fatalf("expected choice labels A./B. in sage green, got:\n%q", out)
+	}
+}
+
+func TestStreamMarkdownRendererCleanStyleMode(t *testing.T) {
+	var buf bytes.Buffer
+	RenderMarkdownBlockWithStyle(&buf, true, "cc", true, "重点是**最小权限**与**零光污染**。")
+	out := buf.String()
+	if !strings.Contains(out, ansiBold+ansiWhite+ansiUnder+"最小权限"+ansiReset) {
+		t.Fatalf("expected clean style inline bold in white underline, got:\n%q", out)
+	}
+	if strings.Contains(out, ansiTeal) {
+		t.Fatalf("expected clean style to omit teal highlight, got:\n%q", out)
+	}
+
+	t.Setenv("YIA_CLI_STYLE", "clean")
+	var envBuf bytes.Buffer
+	RenderMarkdownBlock(&envBuf, true, "cc", "支持**素雅切换**。")
+	if !strings.Contains(envBuf.String(), ansiBold+ansiWhite+ansiUnder+"素雅切换"+ansiReset) {
+		t.Fatalf("expected YIA_CLI_STYLE=clean to enable clean style by default, got:\n%q", envBuf.String())
+	}
+}
+
+func TestParseStyleCommand(t *testing.T) {
+	next, ok, usage := parseStyleCommand([]string{"/style"}, false)
+	if !ok || !next || usage != "" {
+		t.Fatalf("expected toggle to clean, got next=%v ok=%v usage=%q", next, ok, usage)
+	}
+	next, ok, _ = parseStyleCommand([]string{"/style", "vivid"}, true)
+	if !ok || next {
+		t.Fatalf("expected explicit vivid, got next=%v ok=%v", next, ok)
+	}
+	next, ok, _ = parseStyleCommand([]string{"/style", "clean"}, false)
+	if !ok || !next {
+		t.Fatalf("expected explicit clean, got next=%v ok=%v", next, ok)
+	}
+	next, ok, usage = parseStyleCommand([]string{"/style", "unknown"}, true)
+	if ok || !next || !strings.Contains(usage, "/style") {
+		t.Fatalf("expected usage hint without changing state, got next=%v ok=%v usage=%q", next, ok, usage)
 	}
 }

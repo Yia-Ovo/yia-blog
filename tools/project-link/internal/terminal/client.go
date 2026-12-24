@@ -156,7 +156,8 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 	var streamingReqID string
 	var wasUncertainBlocked bool
 	color := ShouldUseColor(stdout)
-	style := StyleHelper{Color: color}
+	cleanStyle := DefaultCleanStyle()
+	style := StyleHelper{Color: color, Clean: cleanStyle}
 	var renderer *StreamMarkdownRenderer
 
 	printEvent := func(ev Event) {
@@ -173,7 +174,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			_, _ = fmt.Fprintf(stdout, "%s  %s  %s\n",
 				style.wrap(ansiMuted, "※ "+s.WorkspaceLabel),
 				style.EngineTag(s.Engine),
-				style.wrap(ansiMuted, fmt.Sprintf("· %s · 共享互通在线 · /exit 仅断开窗口", s.WriterState)))
+				style.wrap(ansiMuted, fmt.Sprintf("· %s · 共享互通在线 · /style 切配色 · /exit 仅断开窗口", s.WriterState)))
 			if s.UncertainBlocked {
 				_, _ = fmt.Fprintln(stdout, style.wrap(ansiWarn, ":: 当前存在待核对（uncertain）结果，已暂停派发；请先在网页端核对后再继续。"))
 			}
@@ -181,7 +182,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 				for _, t := range s.RecentTurns {
 					_, _ = fmt.Fprintf(stdout, "\n%s\n\n", style.UserTurnLine(t.Source, t.Sequence, t.Content))
 					if t.Answer != "" {
-						RenderMarkdownBlock(stdout, color, s.Engine, t.Answer)
+						RenderMarkdownBlockWithStyle(stdout, color, s.Engine, cleanStyle, t.Answer)
 					} else if t.Message != "" {
 						_, _ = fmt.Fprintln(stdout, style.StatusNote(t.Status, t.Message))
 					}
@@ -189,7 +190,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			}
 			if s.ActiveTurn != nil {
 				streamingReqID = s.ActiveTurn.RequestID
-				renderer = NewStreamMarkdownRenderer(stdout, color, s.Engine)
+				renderer = NewStreamMarkdownRendererWithStyle(stdout, color, s.Engine, cleanStyle)
 				_, _ = fmt.Fprintf(stdout, "\n%s\n\n", style.UserTurnLine(s.ActiveTurn.Source, s.ActiveTurn.Sequence, s.ActiveTurn.Content))
 				if s.ActiveTurn.LiveAnswer != "" {
 					renderer.WriteDelta(s.ActiveTurn.LiveAnswer)
@@ -203,7 +204,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 
 		case EventTurnStarted:
 			streamingReqID = ev.RequestID
-			renderer = NewStreamMarkdownRenderer(stdout, color, c.desc.Engine)
+			renderer = NewStreamMarkdownRendererWithStyle(stdout, color, c.desc.Engine, cleanStyle)
 			_, _ = fmt.Fprintf(stdout, "\n\n%s\n\n", style.UserTurnLine(ev.Source, ev.Sequence, ev.Content))
 
 		case EventStreamDelta:
@@ -224,7 +225,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 				wrote = renderer.WroteAny()
 			}
 			if !wrote && ev.Answer != "" {
-				RenderMarkdownBlock(stdout, color, c.desc.Engine, ev.Answer)
+				RenderMarkdownBlockWithStyle(stdout, color, c.desc.Engine, cleanStyle, ev.Answer)
 			}
 			if ev.Status != "completed" {
 				_, _ = fmt.Fprintln(stdout, style.StatusNote(ev.Status, ev.Message))
@@ -266,6 +267,25 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			if line == "" {
 				outMu.Lock()
 				_, _ = fmt.Fprint(stdout, style.Prompt())
+				outMu.Unlock()
+				continue
+			}
+			fields := strings.Fields(strings.ToLower(line))
+			if len(fields) > 0 && fields[0] == "/style" {
+				outMu.Lock()
+				nextClean, changed, usage := parseStyleCommand(fields, cleanStyle)
+				if changed {
+					cleanStyle = nextClean
+					style.Clean = cleanStyle
+					renderer.SetCleanStyle(cleanStyle)
+					label := "冰青模式（vivid）"
+					if cleanStyle {
+						label = "素雅模式（clean）"
+					}
+					_, _ = fmt.Fprintf(stdout, "%s\n%s", style.wrap(ansiMuted, "  ⎿ 已切换为 "+label), style.Prompt())
+				} else {
+					_, _ = fmt.Fprintf(stdout, "%s\n%s", style.wrap(ansiMuted, "  ⎿ "+usage), style.Prompt())
+				}
 				outMu.Unlock()
 				continue
 			}
@@ -412,6 +432,21 @@ func (c *Client) SendAndWait(ctx context.Context, content string, stdout, stderr
 	case <-runCtx.Done():
 		return runCtx.Err()
 	}
+}
+
+func parseStyleCommand(fields []string, currentClean bool) (nextClean bool, changed bool, usage string) {
+	if len(fields) == 1 {
+		return !currentClean, true, ""
+	}
+	if len(fields) == 2 {
+		switch fields[1] {
+		case "clean":
+			return true, true, ""
+		case "vivid":
+			return false, true, ""
+		}
+	}
+	return currentClean, false, "用法：/style [vivid|clean]（不带参数直接切换）"
 }
 
 func sourceLabel(source string) string {
