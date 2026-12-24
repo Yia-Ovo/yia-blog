@@ -32,8 +32,10 @@ function Invoke-Step {
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 
-Invoke-Step -Label '1/6 repo-guard structure & tests' -WorkingDirectory $RepoRoot -Action {
+Invoke-Step -Label '1/6 repo-guard structure, secrets & tests' -WorkingDirectory $RepoRoot -Action {
   python -B tools/repo-guard/check_structure.py
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  python -B tools/repo-guard/check_secrets.py
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   python -B -m unittest discover -s tools/repo-guard -p "test_*.py"
 }

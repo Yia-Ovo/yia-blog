@@ -13,3 +13,4 @@ else
 fi
 
 "$PY_BIN" -B tools/repo-guard/check_structure.py --staged
+"$PY_BIN" -B tools/repo-guard/check_secrets.py --staged
