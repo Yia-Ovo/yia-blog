@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-22 00:11:08
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 20:30:16
- * @FilePath: \yia-blog\blog-server\domain\repo\comment_repo.go
- * @Description: 评论仓储接口
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

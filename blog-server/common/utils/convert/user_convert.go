@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-14 18:30:10
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-03 14:53:43
- * @FilePath: \yia-blog\blog-server\common\utils\convert\user_convert.go
- * @Description: 用户三层实体转换 Model<->DO<->DTO
- */
 package convert
 
 import (

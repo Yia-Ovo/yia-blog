@@ -1,14 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-06 11:01:05
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-09 08:08:24
- * @FilePath: \yia-blog\blog-server\infra\model\article_model.go
- * @Description: 文章表的 GORM 持久化模型
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-
 package model
 
 import (

@@ -1,12 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 15:17:22
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-29 16:56:56
- * @FilePath: \yia-blog\blog-server\app\service\category_app_service.go
- * @Description: 分类应用服务 - 业务编排、缓存处理、流程调度
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package service
 
 import (

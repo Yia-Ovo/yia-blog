@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-07-23 19:35:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-12 12:01:14
- * @FilePath: \yia-blog\blog-server\domain\repo\errors.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import "errors"

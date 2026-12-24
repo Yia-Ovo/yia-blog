@@ -1,12 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-30 01:47:30
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-12 12:09:16
- * @FilePath: \yia-blog\blog-server\domain\repo\admin_repo.go
- * @Description: 管理员仓储层接口定义
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

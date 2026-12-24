@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-07 02:10:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-07 03:18:34
- * @FilePath: \yia-blog\blog-server\domain\repo\article_repo.go
- * @Description: 文章仓储层接口
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

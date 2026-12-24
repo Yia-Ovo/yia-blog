@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@gmail.com
- * @Date: 2026-04-30 01:46:01
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-12 12:43:17
- * @FilePath: \yia-blog\blog-server\infra\repo\admin_mysql_repo.go
- * @Description: 管理员 MySQL 仓储实现
- */
 package repo
 
 import (

@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import AICodePanel from '../src/views/AICodePanel'
+import AICodePanel from '../src/components/AICodePanel'
 import { saveSession, clearSession } from '../src/stores/session'
 import { setLocale } from '../src/i18n'
 

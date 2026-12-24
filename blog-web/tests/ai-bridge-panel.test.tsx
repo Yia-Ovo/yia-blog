@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import AIBridgePanel from '../src/views/AIBridgePanel'
+import AIBridgePanel from '../src/components/AIBridgePanel'
 import { aiApi, type AIBridgeJob } from '../src/api/ai'
 import { ApiError } from '../src/api/http'
 import { saveSession, clearSession } from '../src/stores/session'

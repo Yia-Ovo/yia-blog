@@ -1,15 +1,5 @@
 /*
  * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-14 01:14:58
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-14 01:15:43
- * @FilePath: \yia-blog\blog-server\api\dto\article_dto.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-/*
- * @Author: Yia 1372594487@qq.com
  * @Date: 2026-05-07 04:10:00
  * @LastEditors: Yia 1372594487@qq.com
  * @LastEditTime: 2026-05-14 01:15:34

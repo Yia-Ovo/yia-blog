@@ -2,16 +2,6 @@
  * @Author: Yia 1372594487@qq.com
  * @Date: 2026-04-08 20:28:25
  * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-04-15 11:43:30
- * @FilePath: \yia-blog\blog-server\common\db\redis\redis_init.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-08 20:28:25
- * @LastEditors: Yia 1372594487@qq.com
  * @LastEditTime: 2026-04-09 02:02:20
  * @FilePath: \yia-blog\blog-server\infra\redis\redis_client.go
  * @Description:

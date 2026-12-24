@@ -1,4 +1,4 @@
-import '../i18n/account-management'
+import '../i18n/accountManagement'
 import './account-management.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'

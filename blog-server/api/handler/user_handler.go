@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-02-02 03:11:10
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-05 17:03:25
- * @FilePath: \yia-blog\blog-server\api\handler\user_handler.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package handler
 
 import (

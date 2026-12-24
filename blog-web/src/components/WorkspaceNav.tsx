@@ -1,4 +1,4 @@
-import '../i18n/account-management'
+import '../i18n/accountManagement'
 import './workspace-nav.css'
 import { useI18n } from '../i18n'
 import { NavLink, useLocation } from 'react-router-dom'

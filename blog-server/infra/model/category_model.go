@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 13:47:04
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-26 16:25:05
- * @FilePath: \yia-blog\blog-server\infra\model\category_model.go
- * @Description: 分类表的 GORM 持久化模型
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package model
 
 import (

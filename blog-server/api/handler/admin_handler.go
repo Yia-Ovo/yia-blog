@@ -1,12 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-06-06 11:30:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-12 10:28:08
- * @FilePath: \yia-blog\blog-server\api\handler\admin_handler.go
- * @Description: 管理员 API 控制器层
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package handler
 
 import (

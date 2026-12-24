@@ -1,14 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-06 11:05:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 16:34:05
- * @FilePath: \yia-blog\blog-server\infra\model\comment_model.go
- * @Description: 评论模块模型
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-
 package model
 
 import (

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { aiApi, type AIBridge, type AIBridgeJob, type AIBridgePair } from '../api/ai'
 import { errorMessage } from '../api/http'
-import UiIcon from '../components/UiIcon'
+import UiIcon from './UiIcon'
 import { useI18n } from '../i18n'
 
 interface AIBridgePanelProps {

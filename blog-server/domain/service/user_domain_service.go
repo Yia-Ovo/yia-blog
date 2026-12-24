@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-02-02 02:25:51
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-05 16:57:45
- * @FilePath: \yia-blog\blog-server\domain\service\user_domain_service.go
- * @Description: 领域服务：纯业务逻辑，无外部依赖，无缓存
- */
 package service
 
 import (

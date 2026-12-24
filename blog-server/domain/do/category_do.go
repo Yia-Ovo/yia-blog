@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 16:04:25
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-04-29 08:18:56
- * @FilePath: \yia-blog\blog-server\domain\do\category_do.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package do
 
 import "time"

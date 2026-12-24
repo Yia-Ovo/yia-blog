@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { aiApi } from '../api/ai'
 import type { AICodeJob, AIContextMode, AIWorkspace } from '../api/ai'
 import { errorMessage } from '../api/http'
-import UiIcon from '../components/UiIcon'
+import UiIcon from './UiIcon'
 import { useI18n } from '../i18n'
 
 const phases: Record<string, string> = { queued: '等待执行', running: '正在修改和测试', review: '等待审核', publish_queued: '等待发布分支', publishing: '正在发布分支', completed: '分支已发布', failed: '执行失败' }

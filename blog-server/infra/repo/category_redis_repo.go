@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-06 11:26:21
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-06 11:26:46
- * @FilePath: \yia-blog\blog-server\infra\repo\category_redis_repo.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

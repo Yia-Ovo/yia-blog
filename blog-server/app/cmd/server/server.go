@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-01-26 19:58:36
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-02-17 14:40:10
- * @FilePath: \yia-blog\blog-server\app\cmd\server\server.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 // app/cmd/server/server.go  服务器生命周期管理（核心修改）
 package server
 

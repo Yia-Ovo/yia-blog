@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-07 05:30:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 19:37:20
- * @FilePath: \yia-blog\blog-server\domain\service\comment_domain_service.go
- * @Description: 评论领域服务（纯业务规则，无任何Redis/基础设施依赖）
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package service
 
 import (

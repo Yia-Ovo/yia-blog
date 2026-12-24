@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 15:34:17
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-29 00:18:17
- * @FilePath: \yia-blog\blog-server\infra\repo\category_mysql_repo.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

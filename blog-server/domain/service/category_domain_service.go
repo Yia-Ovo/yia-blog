@@ -1,14 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 15:22:25
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-26 00:00:00
- * @FilePath: \yia-blog\blog-server\domain\service\category_domain_service.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-
 package service
 
 import (

@@ -1,12 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-16 08:26:43
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-01 10:19:11
- * @FilePath: \yia-blog\blog-server\infra\repo\admin_redis_repo.go
- * @Description: 管理员 Redis 仓储实现
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package repo
 
 import (

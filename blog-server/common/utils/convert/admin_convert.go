@@ -1,12 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-15 18:39:09
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-10 15:56:45
- * @FilePath: \yia-blog\blog-server\common\utils\convert\admin_convert.go
- * @Description: 管理员实体类型转换工具
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package convert
 
 import (

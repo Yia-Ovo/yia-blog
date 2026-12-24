@@ -2,16 +2,6 @@
  * @Author: Yia 1372594487@qq.com
  * @Date: 2026-01-21 11:32:32
  * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-29 14:23:14
- * @FilePath: \yia-blog\blog-server\main.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-01-21 11:32:32
- * @LastEditors: Yia 1372594487@qq.com
  * @LastEditTime: 2026-05-27 14:47:41
  * @FilePath: \yia-blog\blog-server\main.go
  * @Description:

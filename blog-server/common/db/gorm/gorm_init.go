@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-02-02 07:04:03
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-09 07:52:05
- * @FilePath: \yia-blog\blog-server\common\db\gorm\gorm_init.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package gorm
 
 import (

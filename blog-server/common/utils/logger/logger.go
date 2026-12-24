@@ -1,14 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-01-27 12:00:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-01-27 01:37:26
- * @FilePath: \yia-blog\blog-server\common\utils\logger\logger.go
- * @Description: 基于zap+lumberjack的日志组件，适配全局配置
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-
 package logger
 
 import (

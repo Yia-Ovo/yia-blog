@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-07 03:11:41
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-09 08:17:52
- * @FilePath: \yia-blog\blog-server\common\utils\convert\article_convert.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 // convert/article_convert.go
 package convert
 

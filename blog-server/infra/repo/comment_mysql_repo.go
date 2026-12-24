@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-06 11:40:00
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 19:20:58
- * @FilePath: \yia-blog\blog-server\infra\repo\comment_mysql_repo.go
- * @Description: 评论 MySQL 仓储实现
- */
 package repo
 
 import (

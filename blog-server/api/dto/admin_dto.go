@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-01-26 07:44:28
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-08-11 11:06:19
- * @FilePath: \yia-blog\blog-server\api\dto\admin_dto.go
- * @Description: 管理员请求&出参DTO
- */
 package dto
 
 import "time"

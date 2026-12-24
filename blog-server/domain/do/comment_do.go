@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-05-22 00:18:44
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 16:33:41
- * @FilePath: \yia-blog\blog-server\domain\do\comment_do.go
- * @Description: 评论领域对象与评论查询条件
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package do
 
 import (

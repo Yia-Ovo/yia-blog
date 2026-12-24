@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 15:15:53
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-05-29 21:15:00
- * @FilePath: \yia-blog\blog-server\api\handler\category_handler.go
- * @Description: 分类接口处理函数：只处理HTTP相关逻辑
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
-
 package handler
 
 import (

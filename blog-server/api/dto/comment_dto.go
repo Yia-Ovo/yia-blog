@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-07-16 16:23:04
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-07-16 16:23:18
- * @FilePath: \yia-blog\blog-server\api\dto\comment_dto.go
- * @Description: 评论接口请求 DTO，只暴露客户端允许提交的字段
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package dto
 
 import "time"

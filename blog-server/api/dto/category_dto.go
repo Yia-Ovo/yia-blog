@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-04-17 15:10:26
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-04-17 16:50:51
- * @FilePath: \yia-blog\blog-server\api\dto\category_dto.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package dto
 
 // ---------------- 分页通用参数 ----------------

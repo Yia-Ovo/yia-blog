@@ -1,11 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-02-17 07:43:04
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-10 16:10:08
- * @FilePath: \yia-blog\blog-server\common\utils\jwt\jwt.go
- * @Description: JWT 工具包（用户/管理员双体系、与DTO对齐、安全加固）
- */
 package jwt
 
 import (

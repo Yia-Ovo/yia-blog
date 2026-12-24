@@ -1,13 +1,3 @@
-/*
- * @Author: Yia 1372594487@qq.com
- * @Date: 2026-03-30 18:08:41
- * @LastEditors: Yia 1372594487@qq.com
- * @LastEditTime: 2026-06-05 17:28:07
- * @FilePath: \yia-blog\blog-server\common\utils\password\password.go
- * @Description:
- *
- * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
- */
 package password
 
 import "regexp"
