@@ -190,6 +190,75 @@ func TestBridgeAttachmentPreviewImageBudgetsAndOriginalIdentity(t *testing.T) {
 	}
 }
 
+func TestBridgeAttachmentPreviewDisplayVariantDownscalesOpaqueAndPreservesAlpha(t *testing.T) {
+	s, _, _, _, file, _, _ := bridgePreviewFixture(t)
+	if v, err := s.ResolveBridgeAttachmentPreviewVariant("", false); err != nil || v != consts.AIBridgeAttachmentPreviewThumb {
+		t.Fatalf("default thumb variant: %q %v", v, err)
+	}
+	if v, err := s.ResolveBridgeAttachmentPreviewVariant("", true); err != nil || v != consts.AIBridgeAttachmentPreviewOriginal {
+		t.Fatalf("default original variant: %q %v", v, err)
+	}
+	if v, err := s.ResolveBridgeAttachmentPreviewVariant("display", false); err != nil || v != consts.AIBridgeAttachmentPreviewDisplay {
+		t.Fatalf("explicit display variant: %q %v", v, err)
+	}
+	if _, err := s.ResolveBridgeAttachmentPreviewVariant("invalid", false); err == nil {
+		t.Fatal("invalid variant accepted")
+	}
+
+	// 构造高分辨率不透明摄影/截屏质感 PNG（带局部平滑纹理与伪随机细节），display 档应缩至 1600px 并转 JPEG 显著减重。
+	opaque := image.NewNRGBA(image.Rect(0, 0, 2000, 1200))
+	var seed uint32 = 0x12345678
+	for y := 0; y < 1200; y++ {
+		for x := 0; x < 2000; x++ {
+			seed = seed*1664525 + 1013904223
+			noise := int((seed >> 24) & 31)
+			r := uint8(min(255, x*220/2000+noise))
+			g := uint8(min(255, y*220/1200+noise))
+			b := uint8(min(255, ((x+y)*180/3200)+noise))
+			opaque.SetNRGBA(x, y, color.NRGBA{R: r, G: g, B: b, A: 255})
+		}
+	}
+	var rawOpaque bytes.Buffer
+	if err := png.Encode(&rawOpaque, opaque); err != nil {
+		t.Fatal(err)
+	}
+	opaqueFile := file
+	opaqueFile.Size = int64(rawOpaque.Len())
+	opaqueSum := sha256.Sum256(rawOpaque.Bytes())
+	opaqueFile.SHA256 = hex.EncodeToString(opaqueSum[:])
+
+	got, err := s.BridgeAttachmentImagePreviewVariant(context.Background(), opaqueFile, rawOpaque.Bytes(), consts.AIBridgeAttachmentPreviewDisplay)
+	if err != nil {
+		t.Fatalf("opaque display preview: %v", err)
+	}
+	if got.MediaType != "image/jpeg" {
+		t.Fatalf("expected opaque PNG display preview to encode as JPEG, got %s", got.MediaType)
+	}
+	if len(got.Data) >= len(rawOpaque.Bytes())/2 {
+		t.Fatalf("expected display preview to shrink large PNG significantly: raw=%d display=%d", len(rawOpaque.Bytes()), len(got.Data))
+	}
+	cfg, fmtName, err := image.DecodeConfig(bytes.NewReader(got.Data))
+	if err != nil || fmtName != "jpeg" || cfg.Width != 1600 || cfg.Height != 960 {
+		t.Fatalf("unexpected display dimensions: %+v %s %v", cfg, fmtName, err)
+	}
+
+	// 含半透明像素的 PNG 必须保留 image/png，不丢失透明通道。
+	alphaImg := image.NewNRGBA(image.Rect(0, 0, 1800, 900))
+	alphaImg.SetNRGBA(10, 10, color.NRGBA{R: 255, G: 0, B: 0, A: 120})
+	var rawAlpha bytes.Buffer
+	if err := png.Encode(&rawAlpha, alphaImg); err != nil {
+		t.Fatal(err)
+	}
+	alphaFile := file
+	alphaFile.Size = int64(rawAlpha.Len())
+	alphaSum := sha256.Sum256(rawAlpha.Bytes())
+	alphaFile.SHA256 = hex.EncodeToString(alphaSum[:])
+	gotAlpha, err := s.BridgeAttachmentImagePreviewVariant(context.Background(), alphaFile, rawAlpha.Bytes(), consts.AIBridgeAttachmentPreviewDisplay)
+	if err != nil || gotAlpha.MediaType != "image/png" {
+		t.Fatalf("transparent PNG should stay image/png: media=%s err=%v", gotAlpha.MediaType, err)
+	}
+}
+
 func previewLegacyText(job do.AIBridgeJob, root string) string {
 	text := job.Content + "\n\n手机附件已原样保存到电脑，可按本条问题使用下列文件：\n"
 	var lines []string

@@ -20,6 +20,9 @@ type AIBridgeAttachmentCommand struct {
 
 func (s *AIAppService) ConfigureBridgeAttachments(files repo.AIBridgeAttachmentRepo) {
 	s.bridgeFiles = files
+	if files != nil && s.previewCache == nil {
+		s.previewCache = newBridgePreviewCache()
+	}
 }
 
 func (s *AIAppService) pruneBridgeAttachments(ctx context.Context, st *do.AIBridgeState, a do.AIAccess, now time.Time) error {
@@ -31,6 +34,9 @@ func (s *AIAppService) pruneBridgeAttachments(ctx context.Context, st *do.AIBrid
 		return err
 	}
 	for _, file := range removed {
+		if s.previewCache != nil {
+			s.previewCache.evictFile(a.AdminID, file.ID)
+		}
 		if err := s.bridgeFiles.Delete(ctx, a.AdminID, file.ID); err != nil {
 			return err
 		}

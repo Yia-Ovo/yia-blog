@@ -26,7 +26,7 @@ var bridgeAttachmentTemporary = regexp.MustCompile(`^\.attachment-[a-f0-9]{32}\.
 // AIBridgeAttachmentFileRepo 原样保存私人文件，Root 句柄使后续访问限定在账号目录内。
 type AIBridgeAttachmentFileRepo struct {
 	directory string
-	mu        sync.Mutex
+	mu        sync.RWMutex
 }
 
 func NewAIBridgeAttachmentFileRepo(directory string) *AIBridgeAttachmentFileRepo {
@@ -246,8 +246,8 @@ func (r *AIBridgeAttachmentFileRepo) Read(ctx context.Context, id uint64, a do.A
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	root, err := r.ownerRoot(id, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, domainrepo.ErrAIBridgeAttachmentNotFound

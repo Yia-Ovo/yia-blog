@@ -97,11 +97,13 @@ type AIBridgeAttachmentDownloadReq struct {
 	Limit        *int64 `json:"limit,omitempty"`
 }
 
-// AIBridgeAttachmentPreviewReq 只指定原会话和附件标识；身份来自管理员鉴权，默认读取缩略图。
+// AIBridgeAttachmentPreviewReq 只指定原会话和附件标识；身份来自管理员鉴权。
+// Variant 可选 thumb / display / original；省略时沿用 Original（false=thumb，true=original）。
 type AIBridgeAttachmentPreviewReq struct {
 	ThreadID     string `json:"thread_id" binding:"required,min=16,max=64"`
 	AttachmentID string `json:"attachment_id" binding:"required,min=16,max=64"`
 	Original     bool   `json:"original"`
+	Variant      string `json:"variant,omitempty"`
 }
 
 type AIBridgeReportReq struct {

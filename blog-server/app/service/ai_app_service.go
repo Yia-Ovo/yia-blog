@@ -49,6 +49,7 @@ type AIAppService struct {
 	imports          repo.AIImportRepo
 	bridge           repo.AIBridgeRepo
 	bridgeFiles      repo.AIBridgeAttachmentRepo
+	previewCache     *bridgePreviewCache
 	workspace        repo.AIWorkspaceRepo
 	workerEnabled    bool
 	workerKey        string

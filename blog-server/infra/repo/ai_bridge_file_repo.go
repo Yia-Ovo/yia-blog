@@ -16,11 +16,50 @@ import (
 
 type AIBridgeFileRepo struct {
 	directory string
-	mu        sync.Mutex
+	mu        sync.RWMutex
 }
 
 func NewAIBridgeFileRepo(directory string) *AIBridgeFileRepo {
 	return &AIBridgeFileRepo{directory: directory}
+}
+
+// Read 以共享读锁读取当前桥接状态，不执行双重 JSON 序列化且绝不写盘。
+func (r *AIBridgeFileRepo) Read(ctx context.Context, id uint64, inspect func(*do.AIBridgeState) error) error {
+	if r.directory == "" || id == 0 {
+		return errors.New("bridge storage unavailable")
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := os.Lstat(r.directory)
+	if errors.Is(err, os.ErrNotExist) {
+		st := do.AIBridgeState{AdminID: id, Threads: map[string]string{}, Jobs: []do.AIBridgeJob{}}
+		return inspect(&st)
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("invalid bridge directory")
+	}
+	path := filepath.Join(r.directory, fmt.Sprintf("admin-%d.json", id))
+	st := do.AIBridgeState{AdminID: id, Threads: map[string]string{}, Jobs: []do.AIBridgeJob{}}
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() || info.Size() > 8<<20 {
+			return errors.New("invalid bridge state")
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var v model.AIBridgeModel
+		if json.Unmarshal(data, &v) != nil || (v.Version != 1 && v.Version != 2 && v.Version != consts.AIBridgeStateVersion) || v.AdminID != id {
+			return errors.New("invalid bridge owner")
+		}
+		st = convert.AIBridgeFromModel(v)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return inspect(&st)
 }
 
 func (r *AIBridgeFileRepo) Update(ctx context.Context, id uint64, change func(*do.AIBridgeState) error) error {

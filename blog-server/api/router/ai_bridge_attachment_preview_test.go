@@ -92,7 +92,16 @@ func TestBridgeAttachmentPreviewHTTPPrivateImageAndImportMessageMetadata(t *test
 			}
 		}
 	}
-	for _, badBody := range []string{`{"thread_id":"thread-other-00001","attachment_id":"` + file.ID + `"}`, `{"thread_id":"` + threadID + `","attachment_id":"attachment-other1"}`, `{}`, `{"thread_id":"` + threadID + `","attachment_id":"` + file.ID + `","original":"yes"}`} {
+	displayBody, _ := json.Marshal(map[string]any{"thread_id": threadID, "attachment_id": file.ID, "original": false, "variant": "display"})
+	displayReq := httptest.NewRequest("POST", "/api/blog/v1/admin/ai/bridge/attachment/preview", bytes.NewReader(displayBody))
+	displayReq.Header.Set("Admin-Authorization", "Bearer "+adminToken)
+	displayReq.Header.Set("Content-Type", "application/json")
+	displayResp := httptest.NewRecorder()
+	engine.ServeHTTP(displayResp, displayReq)
+	if displayResp.Code != 200 || (displayResp.Header().Get("Content-Type") != "image/png" && displayResp.Header().Get("Content-Type") != "image/jpeg") || displayResp.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatal("HTTP display preview failed", displayResp.Code, displayResp.Header())
+	}
+	for _, badBody := range []string{`{"thread_id":"thread-other-00001","attachment_id":"` + file.ID + `"}`, `{"thread_id":"` + threadID + `","attachment_id":"attachment-other1"}`, `{}`, `{"thread_id":"` + threadID + `","attachment_id":"` + file.ID + `","original":"yes"}`, `{"thread_id":"` + threadID + `","attachment_id":"` + file.ID + `","variant":"evil"}`} {
 		w, code := managementRequest(t, engine, "POST", "/admin/ai/bridge/attachment/preview", consts.AdminTokenKey, adminToken, badBody)
 		if code == 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") || w.Header().Get("Cache-Control") != "private, no-store" {
 			t.Fatal("invalid preview did not return private safe JSON error", w.Body.String())

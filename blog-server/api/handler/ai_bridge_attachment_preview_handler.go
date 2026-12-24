@@ -18,7 +18,7 @@ func (h *AIHandler) PreviewBridgeAttachment(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	preview, err := h.app.PreviewBridgeAttachment(ctx, service.AIBridgeAttachmentPreviewCommand{AdminID: id, ThreadID: request.ThreadID, AttachmentID: request.AttachmentID, Original: request.Original})
+	preview, err := h.app.PreviewBridgeAttachment(ctx, service.AIBridgeAttachmentPreviewCommand{AdminID: id, ThreadID: request.ThreadID, AttachmentID: request.AttachmentID, Original: request.Original, Variant: request.Variant})
 	if err != nil {
 		aiWrite(c, nil, err)
 		return

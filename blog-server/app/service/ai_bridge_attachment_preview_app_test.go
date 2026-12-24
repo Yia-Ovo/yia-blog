@@ -75,6 +75,10 @@ func TestBridgeAttachmentPreviewAppRefreshPreservesRawAndQueue(t *testing.T) {
 				}
 			}
 		}
+		displayPreview, err := reloaded.PreviewBridgeAttachment(ctx, AIBridgeAttachmentPreviewCommand{AdminID: 1, ThreadID: command.ThreadID, AttachmentID: file.ID, Variant: consts.AIBridgeAttachmentPreviewDisplay})
+		if err != nil || (displayPreview.MediaType != "image/png" && displayPreview.MediaType != "image/jpeg") || len(displayPreview.Data) == 0 {
+			t.Fatalf("display preview failed: %s %d %v", displayPreview.MediaType, len(displayPreview.Data), err)
+		}
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
