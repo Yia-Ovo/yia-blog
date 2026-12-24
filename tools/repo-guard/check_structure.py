@@ -135,7 +135,63 @@ def find_empty_dirs(repo_root: Path) -> list[str]:
     return sorted(empty)
 
 
-def check_git_hygiene(repo_root: Path) -> list[str]:
+def check_naming_conventions(counts: dict[str, int]) -> list[str]:
+    """Enforce unified directory/file naming across backend DDD layers and frontend folders."""
+    errors: list[str] = []
+    rules: list[tuple[str, str, set[str], str]] = [
+        ("blog-server/api/router/", "_router.go", {"router.go", "pprof.go"}, "router files must end with _router.go"),
+        ("blog-server/domain/do/", "_do.go", set(), "domain/do files must end with _do.go"),
+        ("blog-server/domain/service/", "_domain_service.go", set(), "domain/service files must end with _domain_service.go"),
+        ("blog-server/infra/model/", "_model.go", set(), "infra/model files must end with _model.go"),
+        ("blog-server/common/utils/convert/", "_convert.go", set(), "convert files must end with _convert.go"),
+    ]
+    for rel in sorted(counts):
+        base = rel.rsplit("/", 1)[-1]
+        for prefix, suffix, allowed, hint in rules:
+            if rel.startswith(prefix) and "/" not in rel[len(prefix):] and base.endswith(".go"):
+                if base not in allowed and not base.endswith(suffix):
+                    errors.append(f"naming convention violation: {rel} ({hint})")
+        if rel.startswith("blog-web/src/views/") and "/" not in rel[len("blog-web/src/views/"):]:
+            if base.endswith(".tsx") and not base.endswith("View.tsx"):
+                errors.append(
+                    f"naming convention violation: {rel} (views/ only hosts *View.tsx pages; move subcomponents to src/components/)"
+                )
+        if rel.startswith("blog-web/src/hooks/") and "/" not in rel[len("blog-web/src/hooks/"):]:
+            if base.endswith((".ts", ".tsx")) and not base.startswith("use"):
+                errors.append(
+                    f"naming convention violation: {rel} (hooks/ files must start with 'use')"
+                )
+    return errors
+
+
+def check_forbidden_paths(paths: list[str], label: str = "tracked in git") -> list[str]:
+    errors: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        rel = raw.strip().replace("\\", "/")
+        if not rel or rel in seen:
+            continue
+        seen.add(rel)
+        for pref in FORBIDDEN_TRACKED_PREFIXES:
+            if rel.startswith(pref):
+                errors.append(f"forbidden path {label}: {rel}")
+        base = rel.rsplit("/", 1)[-1]
+        if base == ".env" or (base.startswith(".env.") and base != ".env.example"):
+            errors.append(f"secret env file {label}: {rel}")
+        if (
+            rel.startswith("blog-server/config/config.")
+            and rel.endswith(".yaml")
+            and rel != "blog-server/config/config.example.yaml"
+        ):
+            errors.append(f"local config file {label}: {rel}")
+        if "/__pycache__/" in f"/{rel}/" or rel.endswith(".pyc"):
+            errors.append(f"python bytecode {label}: {rel}")
+        if rel.endswith(".exe"):
+            errors.append(f"compiled Windows binary {label}: {rel}")
+    return sorted(errors)
+
+
+def check_git_hygiene(repo_root: Path, include_staged: bool = False) -> list[str]:
     if not (repo_root / ".git").exists():
         return []
     proc = subprocess.run(
@@ -147,35 +203,27 @@ def check_git_hygiene(repo_root: Path) -> list[str]:
     )
     if proc.returncode != 0:
         return [f"git ls-files failed (rc={proc.returncode}): {proc.stderr.strip()}"]
-
-    errors: list[str] = []
-    for raw in proc.stdout.splitlines():
-        rel = raw.strip().replace("\\", "/")
-        if not rel:
-            continue
-        for pref in FORBIDDEN_TRACKED_PREFIXES:
-            if rel.startswith(pref):
-                errors.append(f"forbidden path tracked in git: {rel}")
-        base = rel.rsplit("/", 1)[-1]
-        if base == ".env" or (base.startswith(".env.") and base != ".env.example"):
-            errors.append(f"secret env file tracked in git: {rel}")
-        if (
-            rel.startswith("blog-server/config/config.")
-            and rel.endswith(".yaml")
-            and rel != "blog-server/config/config.example.yaml"
-        ):
-            errors.append(f"local config file tracked in git: {rel}")
-        if "/__pycache__/" in f"/{rel}/" or rel.endswith(".pyc"):
-            errors.append(f"python bytecode tracked in git: {rel}")
-        if rel.endswith(".exe"):
-            errors.append(f"compiled Windows binary tracked in git: {rel}")
-    return sorted(errors)
+    errors = check_forbidden_paths(proc.stdout.splitlines(), label="tracked in git")
+    if include_staged:
+        staged = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if staged.returncode != 0:
+            errors.append(f"git diff --cached failed (rc={staged.returncode}): {staged.stderr.strip()}")
+        else:
+            errors.extend(check_forbidden_paths(staged.stdout.splitlines(), label="staged for commit"))
+    return sorted(set(errors))
 
 
 def evaluate_structure(
     repo_root: Path,
     baseline_path: Path,
     check_git: bool = True,
+    include_staged: bool = False,
 ) -> tuple[list[str], dict[str, int]]:
     counts = collect_source_line_counts(repo_root)
     errors: list[str] = []
@@ -218,8 +266,10 @@ def evaluate_structure(
     for empty_dir in find_empty_dirs(repo_root):
         errors.append(f"empty source directory found: {empty_dir}")
 
+    errors.extend(check_naming_conventions(counts))
+
     if check_git:
-        errors.extend(check_git_hygiene(repo_root))
+        errors.extend(check_git_hygiene(repo_root, include_staged=include_staged))
 
     return errors, counts
 
@@ -259,6 +309,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip git ls-files hygiene check.",
     )
+    parser.add_argument(
+        "--staged",
+        action="store_true",
+        help="Also validate git staged files (for pre-commit hooks).",
+    )
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
@@ -276,7 +331,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    errors, counts = evaluate_structure(repo_root, baseline_path, check_git=not args.skip_git)
+    errors, counts = evaluate_structure(
+        repo_root,
+        baseline_path,
+        check_git=not args.skip_git,
+        include_staged=args.staged,
+    )
     if errors:
         print(f"STRUCTURE GUARDRAIL FAILED ({len(errors)} issue(s)):", file=sys.stderr)
         for item in errors:

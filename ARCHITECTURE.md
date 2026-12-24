@@ -52,6 +52,7 @@ api/router ──▶ api/handler ──▶ app/service ──▶ domain/service 
 
 ## 4. 质量门禁与日常自检
 
-- **文件体量棘轮**（[check_structure.py](tools/repo-guard/check_structure.py)）：新增源码默认不超过 **500 行**；存量超标文件锁定在 [structure_baseline.json](tools/repo-guard/structure_baseline.json) 中只减不增；禁止空源码目录与敏感/缓存文件入库。
+- **文件体量、命名与保密棘轮**（[check_structure.py](tools/repo-guard/check_structure.py)）：新增源码默认不超过 **500 行**；存量超标文件锁定在 [structure_baseline.json](tools/repo-guard/structure_baseline.json) 中只减不增；强制锁死 `api/router/*_router.go`、`domain/do/*_do.go`、`domain/service/*_domain_service.go`、`infra/model/*_model.go`、`convert/*_convert.go`、`blog-web/src/views/*View.tsx`、`blog-web/src/hooks/use*` 命名与目录边界；禁止空源码目录与敏感/缓存文件入库。
+- **本地提交前自动拦截**：通过 `git config core.hooksPath .githooks` 启用 [.githooks/pre-commit](.githooks/pre-commit)（耗时 `<0.2s`，提交前自动校验结构与暂存区保密）。
 - **本地一键全检**：在仓库根目录运行 `powershell -ExecutionPolicy Bypass -File tools/repo-guard/check_all.ps1`。
 - **CI 护栏**（[.github/workflows/release-guards.yml](.github/workflows/release-guards.yml)）：并行执行发布合同（Linux + Windows）、前端构建与单测、后端 Go 测试与 `archtest`、`repo-guard` + `codex-sync`、以及 `tools/project-link` 测试与构建。

@@ -1,0 +1,15 @@
+#!/bin/sh
+# yia-blog 轻量 pre-commit 护栏（<0.2s）：提交前自动拦截超行文件、命名越界、空源码目录与敏感文件暂存。
+set -e
+
+PY_BIN=""
+if command -v python >/dev/null 2>&1; then
+  PY_BIN="python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY_BIN="python3"
+else
+  echo "pre-commit blocked: python/python3 not found in PATH" >&2
+  exit 1
+fi
+
+"$PY_BIN" -B tools/repo-guard/check_structure.py --staged
