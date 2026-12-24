@@ -5,11 +5,47 @@ import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from
 import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectHandoff, ProjectInput, ProjectLink, TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
+import useAIAnswerStyle from '../hooks/useAIAnswerStyle'
 import { renderAIAnswer } from '../lib/aiAnswer'
+import { getElementTopInPane } from '../lib/aiOutline'
+import AIChatNavigator from './AIChatNavigator'
+import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 import './ai-project-link.css'
 
 const ENGINE_LABELS: Record<ProjectLink['engine'], string> = { sol: 'Sol', cc: 'CC', neon: 'Neon' }
+const PROJECT_DETAIL_CACHE_MAX = 20
+let cachedTokenScope = ''
+const projectDetailCache = new Map<string, ProjectDetail>()
+
+function syncProjectCacheScope(token: string) {
+  if (!token || cachedTokenScope !== token) {
+    projectDetailCache.clear()
+    cachedTokenScope = token
+  }
+}
+
+function readCachedProjectDetail(token: string, linkId: string): ProjectDetail | null {
+  syncProjectCacheScope(token)
+  if (!token || !linkId) return null
+  return projectDetailCache.get(linkId) ?? null
+}
+
+function writeCachedProjectDetail(token: string, detail: ProjectDetail) {
+  syncProjectCacheScope(token)
+  if (!token || !detail.link.link_id) return
+  projectDetailCache.delete(detail.link.link_id)
+  projectDetailCache.set(detail.link.link_id, detail)
+  if (projectDetailCache.size > PROJECT_DETAIL_CACHE_MAX) {
+    const oldest = projectDetailCache.keys().next().value
+    if (oldest) projectDetailCache.delete(oldest)
+  }
+}
+
+export function clearProjectDetailCache() {
+  projectDetailCache.clear()
+  cachedTokenScope = ''
+}
 
 function renderAnswer(source: string) {
   return renderAIAnswer(source)
@@ -26,6 +62,7 @@ export function projectLinkStateLabel(link: ProjectLink): string {
 
 export interface AIProjectLinkChatProps {
   linkId: string
+  adminToken?: string
   initialLink?: ProjectLink | null
   readingMode?: boolean
   onToggleReading?: () => void
@@ -34,14 +71,15 @@ export interface AIProjectLinkChatProps {
   onLink?: (link: ProjectLink) => void
 }
 
-export default function AIProjectLinkChat({ linkId, initialLink, readingMode = false, onToggleReading, onContinueCloud, onDeleted, onLink }: AIProjectLinkChatProps) {
+export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, onDeleted, onLink }: AIProjectLinkChatProps) {
   const { t } = useI18n()
-  const [detail, setDetail] = useState<ProjectDetail | null>(null)
+  const [detail, setDetail] = useState<ProjectDetail | null>(() => readCachedProjectDetail(adminToken, linkId))
   const [approvals, setApprovals] = useState<Record<string, ProjectApproval>>({})
   const [streams, setStreams] = useState<Record<string, string>>({})
   const [tools, setTools] = useState<ProjectEvent[]>([])
   const [handoff, setHandoff] = useState<Partial<ProjectHandoff> | null>(null)
   const [controlsOpen, setControlsOpen] = useState(false)
+  const { answerStyle, toggleAnswerStyle } = useAIAnswerStyle()
   const [content, setContent] = useState('')
   const [error, setError] = useState('')
   const [streamError, setStreamError] = useState('')
@@ -58,12 +96,15 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
   const revision = useRef(0)
   const epoch = useRef(0)
   const composing = useRef(false)
-  const followLatest = useRef(true)
+  const scrollIntent = useRef<'bottom' | 'pin-question' | 'manual'>('bottom')
+  const lastProgrammaticTop = useRef<number | null>(null)
   const messagesPane = useRef<HTMLDivElement>(null)
+  const messageContent = useRef<HTMLDivElement>(null)
+  const chatProgress = useRef<HTMLDivElement>(null)
   const questionField = useRef<HTMLTextAreaElement>(null)
   const onLinkRef = useRef(onLink); onLinkRef.current = onLink
 
-  useEffect(() => { if (detail) onLinkRef.current?.(detail.link) }, [detail?.link])
+  useEffect(() => { if (detail) { writeCachedProjectDetail(adminToken, detail); onLinkRef.current?.(detail.link) } }, [detail, adminToken])
 
   const refresh = async (signal: AbortSignal) => {
     const version = ++revision.current
@@ -153,15 +194,35 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
   const hasPendingApproval = approvalList.some(item => item.status === 'pending')
   const orphanStreams = Object.entries(streams).filter(([id]) => !sortedInputs.some(item => item.request_id === id))
 
-  const updateScroll = () => {
+  const setPaneScrollTop = (pane: HTMLDivElement, nextTop: number) => {
+    pane.scrollTop = nextTop
+    lastProgrammaticTop.current = Math.round(pane.scrollTop)
+  }
+
+  const updateScroll = (fromUserScroll = false) => {
     const pane = messagesPane.current
     if (!pane) return
-    const away = !!pane.querySelector('.ai-message') && pane.scrollHeight - pane.clientHeight - pane.scrollTop > 100
-    followLatest.current = !away; setShowLatest(away)
+    const maximum = Math.max(0, pane.scrollHeight - pane.clientHeight)
+    if (chatProgress.current) {
+      chatProgress.current.hidden = maximum === 0
+      chatProgress.current.style.transform = `scaleX(${maximum ? Math.max(0, Math.min(1, pane.scrollTop / maximum)) : 0})`
+    }
+    const distanceFromBottom = pane.scrollHeight - pane.clientHeight - pane.scrollTop
+    const away = !!pane.querySelector('.ai-message') && distanceFromBottom > 100
+    setShowLatest(away)
+    if (fromUserScroll) {
+      if (lastProgrammaticTop.current !== null && Math.abs(pane.scrollTop - lastProgrammaticTop.current) <= 2) {
+        lastProgrammaticTop.current = null
+        return
+      }
+      lastProgrammaticTop.current = null
+      if (away) scrollIntent.current = 'manual'
+      else if (distanceFromBottom <= 32 && pane.scrollTop > 20 && pane.scrollHeight > pane.clientHeight + 120) scrollIntent.current = 'bottom'
+    }
   }
 
   const jumpToLatest = () => {
-    followLatest.current = true
+    scrollIntent.current = 'bottom'
     const pane = messagesPane.current
     if (!pane) return
     if (pane.scrollTo) pane.scrollTo({ top: pane.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
@@ -171,8 +232,17 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
   useLayoutEffect(() => {
     const pane = messagesPane.current
     if (!pane) return
-    if (followLatest.current) pane.scrollTop = pane.scrollHeight
-    updateScroll()
+    if (scrollIntent.current === 'pin-question') {
+      const users = pane.querySelectorAll<HTMLElement>('.ai-message-user')
+      const lastUser = users[users.length - 1]
+      if (lastUser && pane.scrollHeight > pane.clientHeight) {
+        const targetTop = Math.max(0, getElementTopInPane(pane, lastUser) - 12)
+        setPaneScrollTop(pane, Math.min(targetTop, Math.max(0, pane.scrollHeight - pane.clientHeight)))
+      }
+    } else if (scrollIntent.current === 'bottom') {
+      setPaneScrollTop(pane, pane.scrollHeight)
+    }
+    updateScroll(false)
   }, [sortedInputs.length, Object.values(streams).join('').length, approvalList.length, tools.length, readingMode])
 
   useLayoutEffect(() => {
@@ -186,7 +256,7 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     event?.preventDefault()
     if (!canSend || !content.trim()) return
     if (!pending.current) pending.current = createProjectInput(linkId, content)
-    followLatest.current = true
+    scrollIntent.current = 'pin-question'
     void act(async signal => {
       const input = await aiProjectLinkApi.send(pending.current!, signal)
       if (signal.aborted) return
@@ -207,7 +277,7 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     if (!window.confirm(t('删除此已关闭的项目互通记录？'))) return
     void act(async signal => {
       await aiProjectLinkApi.delete(linkId, signal)
-      if (!signal.aborted) onDeleted?.(linkId)
+      if (!signal.aborted) { projectDetailCache.delete(linkId); onDeleted?.(linkId) }
     })
   }
 
@@ -222,12 +292,15 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     stale_archived: '旧版本迟到归档',
   }[status] || status)
 
-  return <div className="ai-chat ai-project-link-chat" aria-label={t('项目互通详情')}>
+  return <div className="ai-chat ai-project-link-chat" data-answer-style={answerStyle} aria-label={t('项目互通详情')}>
     <div className="ai-chat-toolbar">
       <h2>{activeLink ? activeLink.workspace_label : t('项目双端互通')}</h2>
       {activeLink && <span className={`ai-quota${activeLink.enabled && activeLink.online ? ' ai-history-link-online' : ''}`}>
         {engineLabel} · {t(projectLinkStateLabel(activeLink))}
       </span>}
+      <button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} title={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}>
+        <span className="ai-style-dot" aria-hidden="true" /><span className="sr-only">{t(answerStyle === 'clean' ? '素雅' : '冰青')}</span>
+      </button>
       <button type="button" className="ai-tool-button" aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
         <UiIcon name="code" size={15} />{t('会话控制')}
       </button>
@@ -283,8 +356,9 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
     </section>}
 
     <div className="ai-message-area">
-      <div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={updateScroll} aria-live="polite" aria-relevant="additions text">
-        <div className="ai-message-content">
+      <div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />
+      <div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={() => updateScroll(true)} aria-live="polite" aria-relevant="additions text">
+        <div ref={messageContent} className="ai-message-content">
           {!detail && !error && <p className="ai-waiting" role="status">{t('正在读取项目…')}</p>}
 
           {detail && !sortedInputs.length && !orphanStreams.length && !approvalList.length && <div className="ai-empty">
@@ -311,6 +385,7 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
                 {waitingReply && <p className="ai-waiting" role="status">{t(item.status === 'queued' ? '等待电脑领取…' : '正在实时回答…')}</p>}
                 {answerText && <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(answerText) }} />}
                 {displayMessage && <p className={item.status === 'failed' || item.status === 'uncertain' ? 'form-error' : 'small-help'}>{displayMessage}</p>}
+                {answerText && !['queued', 'claimed', 'running'].includes(item.status) && <AIMessageActions copyText={answerText} />}
               </article>}
             </div>
           })}
@@ -344,7 +419,16 @@ export default function AIProjectLinkChat({ linkId, initialLink, readingMode = f
           })}
         </div>
       </div>
-      {showLatest && <button type="button" className="ai-jump-latest" aria-label={t('跳到最新消息')} title={t('跳到最新消息')} onClick={jumpToLatest}><UiIcon name="up" size={19} /><span>{t('最新消息')}</span></button>}
+      <AIChatNavigator
+        paneRef={messagesPane}
+        contentRef={messageContent}
+        programmaticTopRef={lastProgrammaticTop}
+        contentKey={`${linkId}:${sortedInputs.map(item => `${item.request_id}:${item.status}:${item.answer?.length || 0}`).join('|')}:${Object.entries(streams).map(([k, v]) => `${k}:${v.length}`).join('|')}`}
+        streaming={sortedInputs.some(item => item.status === 'running') || orphanStreams.length > 0}
+        showLatest={showLatest}
+        onJumpLatest={jumpToLatest}
+        onManualScroll={() => { scrollIntent.current = 'manual' }}
+      />
     </div>
 
     {unresolved.length > 0 && <div className="ai-project-link-warning ai-project-link-warning-dock" role="alert">

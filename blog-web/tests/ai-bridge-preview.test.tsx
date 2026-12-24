@@ -324,3 +324,44 @@ it('downloads non-image bridge files in verified chunks with transient chunk ret
   const downloaded = createURL.mock.calls[0]?.[0] as Blob
   expect(await readBlob(downloaded)).toEqual(Array.from(bytes))
 })
+
+it('opens large bridge images with fast HD display preview first and loads original bytes only on demand', async () => {
+  const bigImage: AIBridgeAttachment = { ...image, id: 'preview-big-img-0001', name: 'IMG_5372.png', size: 2 * 1024 * 1024 }
+  const history = { ...thread, messages: [{ ...message, client_request_id: 'native-big-preview', bridge_attachments: [bigImage] }] }
+  const requests: Array<{ thread_id: string; attachment_id: string; original: boolean; variant?: string }> = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith('/attachment/preview')) {
+      const body = JSON.parse(options?.body as string)
+      requests.push(body)
+      return raster(body.variant === 'display' ? 'image/jpeg' : 'image/png')
+    }
+    return commonReply(url, [history])
+  }))
+  await openOriginal()
+  const thumbURL = container.querySelector<HTMLImageElement>('.ai-bridge-thumbnail img')!.src
+  expect(requests).toEqual([{ thread_id: thread.id, attachment_id: bigImage.id, original: false }])
+
+  // 点击 > 300 KiB 大图时默认先拉 display 高清展示图，而不是直接拖 2 MB 原图。
+  await clickPreview()
+  const dialog = container.querySelector<HTMLDialogElement>('.ai-bridge-image-dialog')!
+  expect(dialog.open).toBe(true)
+  expect(requests[1]).toEqual({ thread_id: thread.id, attachment_id: bigImage.id, original: false, variant: 'display' })
+  const displayURL = dialog.querySelector('img')!.src
+  expect(displayURL).not.toBe(thumbURL)
+  const loadOriginalBtn = dialog.querySelector<HTMLButtonElement>('.ai-bridge-load-original')!
+  expect(loadOriginalBtn).not.toBeNull()
+  expect(loadOriginalBtn.textContent).toContain('查看原图')
+
+  // 手动点击「查看原图」才拉 original: true 原始字节，加载后隐藏按钮。
+  await act(async () => loadOriginalBtn.click())
+  expect(requests[2]).toEqual({ thread_id: thread.id, attachment_id: bigImage.id, original: true })
+  const originalURL = dialog.querySelector('img')!.src
+  expect(originalURL).not.toBe(displayURL)
+  expect(dialog.querySelector('.ai-bridge-load-original')).toBeNull()
+
+  // 关闭弹窗同时释放 display 和 original 的 Blob URL，缩略图保留。
+  await closePreview()
+  expect(revokeURL).toHaveBeenCalledWith(displayURL)
+  expect(revokeURL).toHaveBeenCalledWith(originalURL)
+  expect(revokeURL).not.toHaveBeenCalledWith(thumbURL)
+})

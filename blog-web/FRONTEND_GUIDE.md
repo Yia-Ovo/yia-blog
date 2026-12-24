@@ -71,7 +71,7 @@
 - **CLI 记录流风格**：顶栏细线底隔 + `※` 标题前缀 + 等宽胶囊；用户提问为全宽左对齐提示条（`>` 前缀与细左边框）；助手回复为 `●` 圆点 + `Y.` 徽章 + 纵向引导细线；状态/错误/参考资料用 `└` 树形连接符；输入框带 `>` 提示符（`aria-hidden`）。
 - **答案语义排版与安全渲染**（[aiAnswer.ts](src/lib/aiAnswer.ts)、[aiMath.ts](src/lib/aiMath.ts)）：
   - LaTeX 公式（`$$...$$`、`$...$`、`\[...\]`、`\(...\)`）先经 `formatAIMathMarkdown` 转为可读排版（按命令边界查表、跳过代码块/行内代码/纯货币文本、行内公式转义 Markdown 修饰符防 `_` 变斜体），再走 `marked + DOMPurify` 并剥离外链 `<img>`。
-  - 独立整行加粗标为小标题（`.ai-lead-heading` / `.ai-lead-heading-inline`）、行首选项 `A.`–`H.` 标为选项标签（`.ai-option-label`），行内加粗保持暖琥珀重点色，与 `yia-chat` 终端语义色一致。
+  - 独立整行加粗标为小标题（`.ai-lead-heading` / `.ai-lead-heading-inline`）、行首选项 `A.`–`H.` 标为选项标签（`.ai-option-label`），默认行内加粗采用清透冰青重点色（深色关灯模式下给青色加粗、紫标题、蓝行内代码与流式光标叠加极克制低透明度微光，浅色与高对比度模式自动关闭光效），与 `yia-chat` 终端冰青语义色一致；顶栏提供「冰青 / 素雅」一键切换（本地持久化并同步至项目互通），切至素雅文档风时改为亮白/墨黑微底纹标注并完全关闭光效。
 
 ### 6.2 历史、模型、联网搜索与项目双端互通
 - **统一历史列表**：桌面侧栏与手机抽屉共用单一按更新时间排序列表（以 Codex / 网页 / 项目互通标签区分），移除手动“同步本地历史”入口；归档记录自动隐藏，若当前会话被归档则停轮询、锁发送但保留草稿与请求编号。
@@ -84,7 +84,7 @@
 - **附件菜单**：独立浮层按可见视口定位，不撑高输入区；保留原图草稿点击预览弹窗（支持 Escape / 背景点击 / 焦点恢复 / 释放 Blob URL）。
 - **粘贴超 4000 字自动封装**：输入框粘贴纯文本超过 4000 个 Unicode 字符时自动封装为 `.md` 或 `.txt` 附件并保留已有草稿（网页聊天单文件 8000 字 / 64 KB、合计 12000 字、最多 3 份；8001–12000 字按换行拆分；Codex 原聊天走 5 MB 原文件上传）。
 - **PDF 客户端解析**：网页聊天本地提取正文转 `.txt` 附件（上限 5 MB / 20 页 / 8000 字，拒绝扫描件/加密/损坏 PDF，不上传原 PDF）。
-- **桥接附件（Codex 原聊天）**：兼容手机文件名英文冒号转全角冒号与长名安全截断；原图预览超时 `120s`（缩略图 `30s`）；网页端原文件下载走 `/admin/ai/bridge/attachment/download` 按 `256 KiB` 分片拉取、自动重试（含 429 退避）、校验字节长度与 SHA-256，卸载/切聊天时取消请求并立即释放全部 Blob URL。
+- **桥接附件（Codex 原聊天）**：兼容手机文件名英文冒号转全角冒号与长名安全截断；大于 `300 KiB` 的图片弹窗优先加载 `1600px` 高清展示预览（`variant: "display"`，超时 `30s`），并保留按需「查看原图」（超时 `120s`）与「下载原文件」；网页端原文件下载走 `/admin/ai/bridge/attachment/download` 按 `256 KiB` 分片拉取、自动重试（含 429 退避）、校验字节长度与 SHA-256，卸载/切聊天时取消请求并立即释放全部 Blob URL。
 - **电脑自动同步弹窗（`AIBridgePanel`）**：默认仅展示设备在线状态与待核对/已核对/近期已完成记录；安装说明、脚本命令、「生成配对码」「解除电脑配对」折叠进 `<details className="ai-bridge-setup">`（已配对默认收起、未配对默认展开）。
 
 ### 6.4 手机 AI 下拉控制面板
@@ -132,7 +132,7 @@
 | --- | --- |
 | 共用框架、主题与滚动 | [App.tsx](src/App.tsx)、[style.css](src/style.css)、[PageScrollProgress.tsx](src/components/PageScrollProgress.tsx)、[useScrollActivity.ts](src/hooks/useScrollActivity.ts) |
 | 首页、天气、一言与画作 CDN | [HomeView.tsx](src/views/HomeView.tsx)、[home-layout.css](src/views/home-layout.css)、[editorial.css](src/views/editorial.css)、[WeatherCard.tsx](src/components/WeatherCard.tsx)、[DailyQuoteCard.tsx](src/components/DailyQuoteCard.tsx) |
-| AI 工作台、排版与附件 | [AIView.tsx](src/views/AIView.tsx)、[ai.css](src/views/ai.css)、[AIBridgePanel.tsx](src/views/AIBridgePanel.tsx)、[AIProjectLinkPanel.tsx](src/components/AIProjectLinkPanel.tsx)、[aiAnswer.ts](src/lib/aiAnswer.ts)、[aiMath.ts](src/lib/aiMath.ts)、[AIBridgeMessageAttachments.tsx](src/components/AIBridgeMessageAttachments.tsx) |
+| AI 工作台、排版与附件 | [AIView.tsx](src/views/AIView.tsx)、[ai.css](src/views/ai.css)、[AIChatNavigator.tsx](src/components/AIChatNavigator.tsx)、[aiOutline.ts](src/lib/aiOutline.ts)、[AIBridgePanel.tsx](src/views/AIBridgePanel.tsx)、[AIProjectLinkPanel.tsx](src/components/AIProjectLinkPanel.tsx)、[aiAnswer.ts](src/lib/aiAnswer.ts)、[aiMath.ts](src/lib/aiMath.ts)、[AIBridgeMessageAttachments.tsx](src/components/AIBridgeMessageAttachments.tsx) |
 | 手机下拉面板与视口 | [AIMobileMenu.tsx](src/components/AIMobileMenu.tsx)、[useAIViewport.ts](src/hooks/useAIViewport.ts) |
 | 资讯、看板与流量监控 | [NewsView.tsx](src/views/NewsView.tsx)、[DashboardView.tsx](src/views/DashboardView.tsx)、[HomeUpdates.tsx](src/components/HomeUpdates.tsx)、[TrafficMonitorPanel.tsx](src/components/TrafficMonitorPanel.tsx) |
 | 账号、权限与 HTTP 客户端 | [AccountsView.tsx](src/views/AccountsView.tsx)、[AuthView.tsx](src/views/AuthView.tsx)、[http.ts](src/api/http.ts)、[session.ts](src/stores/session.ts) |
@@ -142,4 +142,5 @@
 | V1.0–V1.5 | 2026-12-05 ~ 12-10 | 确立 Journal/Studio 深浅基线、空闲滚动条、AI/登录固定外壳、手机下拉控制面板、首屏优化与公开静态 CDN 上线 |
 | V1.6–V1.9 | 2026-12-12 ~ 12-17 | 独立 CC/Neon 模型标识、统一角色（超管+普通管理员）与 420px 轻量创建弹窗、历史单列表合并、PDF 文本转换与固定快照接续 |
 | V2.0 | 2026-12-23 | 收口为无冲突 Evergreen 基线（原逐日日志归档 `.private/99-归档/`）；纳入项目双端互通、CLI 记录流与 `aiAnswer`/`aiMath` 渲染、联网搜索、粘贴封装与分片下载、顶部菜单/配对弹窗精简、以及数据看板实时并发与流量监测 |
-| V2.1 | 2026-12-24 | 移除 AI 输入栏底部「联网」按钮/标签，改为服务端默认智能联网；网页 AI 接入端到端 SSE 实时流式吐字与自动通道兜底状态展示 |
+| V2.1 | 2026-12-24 | 移除 AI 输入栏底部「联网」按钮/标签，改为服务端默认智能联网；网页 AI 接入端到端 SSE 平滑流式吐字与自动通道兜底、切会话缓存防欢迎页闪烁，并将 AI/CLI 行内加粗升级为清透冰青（深色含极微柔光） |
+| V2.2 | 2026-12-25 | 全站补齐 A1–A5（网页/Codex/项目互通/快照切换防闪烁与按 token 隔离缓存）及 B1–B4（资讯/首页/后台列表同身份平滑过渡）；AI 聊天与项目互通统一升级为「策略 Y 新提问吸顶自然生长 + 底部居中单枚回底圆钮 + 滑动渐显两级对话目录（桌面右侧极简刻度导轨 / 手机全视口 Portal 底部抽屉）+ 回答底部复制与网页安全重试」 |

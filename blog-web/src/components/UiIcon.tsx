@@ -25,6 +25,9 @@ const paths = {
   logout: ['M9 4H3v16h6', 'M9 12h12', 'm17 8 4 4-4 4'],
   sun: ['M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0', 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'],
   moon: ['M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z'],
+  list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
+  copy: ['M9 9h10v10H9Z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
+  refresh: ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'],
 } as const
 
 export default function UiIcon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {

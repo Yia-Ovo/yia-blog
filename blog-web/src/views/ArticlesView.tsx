@@ -37,7 +37,7 @@ export default function ArticlesView({ identity }: { identity: Identity }) {
   const newPath = identity === 'admin' ? '/admin/articles/new' : '/write/new'
   const editPath = (id: number) => identity === 'admin' ? `/admin/articles/${id}/edit` : `/write/${id}`
   useEffect(() => { setSearch(title) }, [title])
-  const articles = useResource(useCallback((signal) => canRead ? articleApi.managedList(identity, { page_num: page, page_size: 10, status: selected, title }, signal) : Promise.resolve(null), [identity, page, selected, title, articleAccess, canRead]))
+  const articles = useResource(useCallback((signal) => canRead ? articleApi.managedList(identity, { page_num: page, page_size: 10, status: selected, title }, signal) : Promise.resolve(null), [identity, page, selected, title, articleAccess, canRead]), { keepPreviousKey: articleAccess })
   const { busy, run } = useMutation(`${location.key}:${articleAccess}`)
 
   function canEdit() {
@@ -79,14 +79,14 @@ export default function ArticlesView({ identity }: { identity: Identity }) {
       {articles.pending ? <StatePanel kind="loading" />
         : articles.error ? <StatePanel kind="error" message={articles.error} onRetry={articles.reload} />
         : !articles.data?.list.length ? <StatePanel kind="empty" title={t('这里还没有文章')} message={t('可以换个筛选条件，也可以从一篇新草稿开始。')}>{canWrite && <Link className="button secondary small" to={newPath}>{t('写一篇文章')}</Link>}</StatePanel>
-        : <div className="table-wrap"><table className="data-table"><thead><tr><th>{t('文章')}</th><th>{t('状态')}</th><th className="date-column">{t('最后更新')}</th><th className="align-right">{t('操作')}</th></tr></thead><tbody>
+        : <div className="table-wrap" data-updating={articles.updating ? 'true' : undefined} aria-busy={articles.loading || undefined}><table className="data-table"><thead><tr><th>{t('文章')}</th><th>{t('状态')}</th><th className="date-column">{t('最后更新')}</th><th className="align-right">{t('操作')}</th></tr></thead><tbody>
           {articles.data.list.map((article) => <tr key={article.id}>
             <td>{canEdit() ? <Link className="table-title" to={editPath(article.id)}>{article.title}</Link> : <strong className="table-title">{article.title}</strong>}<p className="table-excerpt">{article.summary || t('暂未填写摘要')}</p></td>
             <td><span className={`status-pill status-${article.status}`}>{t(articleStatuses[article.status])}</span></td><td className="date-column muted">{formatDate(article.update_at)}</td>
             <td><div className="row-actions">{canEdit() && <Link to={editPath(article.id)} className="link-button">{t('编辑')}</Link>}{article.status === 1 && <Link to={`/articles/${article.id}`} className="icon-button" aria-label={t('阅读文章：{title}', { title: article.title })}><UiIcon name="eye" size={17} /></Link>}{canEdit() && <button className="icon-button danger-text" disabled={busy} aria-label={t('删除文章：{title}', { title: article.title })} onClick={() => remove(article)}><UiIcon name="trash" size={17} /></button>}</div></td>
           </tr>)}
         </tbody></table></div>}
-      {articles.data && <Pagination page={articles.data.pageNum} pages={articles.data.pages} busy={articles.pending || busy} onChange={(next) => go(next)} />}
+      {articles.data && <Pagination page={articles.data.pageNum} pages={articles.data.pages} busy={articles.loading || busy} onChange={(next) => go(next)} />}
     </section>
   </div>
 }

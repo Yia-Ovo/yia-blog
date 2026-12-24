@@ -1,0 +1,152 @@
+@media (max-width: 760px) {
+  .studio-shell[data-workspace="ai"] .site-sidebar { flex-shrink: 0; padding: 10px 16px 8px; }
+  /* 原生模态位于顶层，单独按可见窗口居中，避免键盘平移后关闭入口留在屏幕外。 */
+  .ai-bridge-dialog { position: fixed; inset-block: var(--ai-viewport-top, 0px) calc(100% - var(--ai-viewport-top, 0px) - var(--ai-viewport-height, 100dvh)); max-height: calc(var(--ai-viewport-height, 100dvh) - 40px); margin-block: auto; }
+  .studio-shell[data-workspace="ai"] .brand > span { font-size: 24px; }
+  .studio-shell[data-workspace="ai"] .brand small { font-size: 8px; }
+  .studio-shell[data-workspace="ai"] .site-sidebar .main-nav { margin-top: 6px; padding-block: 2px; gap: 4px; }
+  .studio-shell[data-workspace="ai"] .site-sidebar .main-nav a { flex: 1 0 max-content; min-height: 44px; padding: 6px; gap: 3px; font-size: 10px; }
+  .studio-shell[data-workspace="ai"] .page-breadcrumb { display: none; }
+  .ai-heading { margin-bottom: 12px; }
+  .ai-heading-title > .eyebrow { display: none; }
+  .ai-heading { padding: 0; gap: 12px; flex-wrap: wrap; }
+  .ai-heading-title, .ai-heading-actions { gap: 8px; }
+  .ai-heading h1 { margin: 0; font-size: 26px; }
+  .ai-heading .ai-mobile-history { display: grid; width: 36px; height: 36px; border: 0; }
+  .ai-tools > summary { width: 36px; height: 36px; }
+  .ai-tool-button { font-size: 11px; min-height: 32px; padding: 6px 7px; }
+  .ai-layout { grid-template-columns: minmax(0, 1fr); }
+  .ai-sidebar { display: none; }
+  .ai-chat-toolbar { padding: 6px 14px; min-height: 44px; gap: 6px 8px; flex-wrap: wrap; }
+  .ai-chat-toolbar h2 { font-size: 13px; min-width: 96px; }
+  .ai-reading-toggle { display: inline-flex; position: relative; min-height: 36px; border: 1px solid var(--border); font-size: 11px; }
+  .ai-style-toggle { position: relative; width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  .ai-style-toggle::before { content: ""; position: absolute; inset: -5px; }
+  .ai-reading-toggle::before { content: ""; position: absolute; top: 50%; right: 0; left: 0; height: 44px; transform: translateY(-50%); }
+  .ai-reading-toggle[aria-pressed="true"] { color: var(--accent-strong); background: var(--surface); border-color: var(--border-strong); }
+  .ai-quota { font-size: 9px; }
+  .ai-messages { padding: 12px 14px 10px; }
+  .ai-message { margin-bottom: 18px; }
+  .ai-message-assistant { padding-bottom: 16px; }
+  .ai-message-user { width: 100%; max-width: none; padding: 10px 12px 10px 30px; border-radius: 8px; }
+  .ai-message-user::before { left: 11px; top: 9px; }
+  .ai-message-assistant > .ai-answer,
+  .ai-message-assistant > p,
+  .ai-message-assistant > .ai-sources,
+  .ai-message-assistant > .ai-message-attachments,
+  .ai-message-assistant > .ai-message-actions { padding-left: 12px; }
+  .ai-msg-action { width: 40px; height: 40px; }
+  .ai-message > p, .ai-answer { font-size: 15px; line-height: 1.82; }
+  .ai-message-label { margin-bottom: 8px; }
+  .ai-answer h2, .ai-answer h3 { font-size: 18px; }
+  .ai-answer pre { padding: 11px 12px; font-size: 13px; line-height: 1.7; overflow-x: hidden; }
+  .ai-answer pre, .ai-answer pre code, .ai-text-attachment pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 2; }
+  .ai-answer pre code { display: block; font-size: inherit; line-height: inherit; }
+  .ai-answer :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+  .ai-composer { padding: 6px 14px max(8px, env(safe-area-inset-bottom)); flex-shrink: 1; min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+  .ai-input-box { border-radius: 10px; padding: 3px 4px; }
+  .ai-input-prompt { padding: 6px 0 0 8px; font-size: 14px; line-height: 1.65; }
+  .ai-composer textarea { min-height: 38px; max-height: 112px; padding: 5px 8px 5px 4px; font-size: 16px; line-height: 1.65; }
+  .ai-input-actions { gap: 8px; padding: 6px 4px 2px; flex-wrap: wrap; }
+  .ai-input-actions[data-has-toggles="true"] { padding-top: 8px; }
+  /* 窄屏将模式开关独立成顶行、底部主行留给附件 + 模型选择 + 发送，避免模型触发器被挤扁裁切。 */
+  .ai-input-toggles { order: -1; flex: 1 0 100%; gap: 12px 8px; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent); }
+  .ai-composer-toggle { height: 32px; min-height: 32px; padding: 0 10px; }
+  .ai-composer-toggle::before { content: ""; position: absolute; top: 50%; right: 0; left: 0; height: 44px; transform: translateY(-50%); }
+  .ai-input-submit { flex: 1 1 0; min-width: 0; gap: 8px; }
+  .ai-input-actions .ai-attach-menu > summary { width: 44px; height: 44px; border-radius: 10px; }
+  .ai-send { width: 44px; height: 44px; border-radius: 10px; }
+  .ai-composer-shortcut { display: none; }
+  .ai-page[data-reading="true"] .ai-composer { display: none; }
+  .ai-page[data-reading="true"] .ai-messages { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .ai-composer-hint { font-size: 9px; }
+  .ai-empty { padding: 4px 0 12px; }
+  .ai-empty-mark { font-size: 32px; margin-bottom: 8px; }
+  .ai-empty h2 { font-size: 26px; }
+  .ai-empty .eyebrow { font-size: 8px; }
+  .ai-empty > p:not(.eyebrow) { font-size: 11px; }
+  .ai-prompts { margin-top: 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ai-prompts button { min-height: 82px; padding: 12px 9px; }
+  .ai-prompts button > svg:first-child { margin-bottom: 8px; }
+  .ai-prompts strong { font-size: 11px; margin: 0; overflow-wrap: anywhere; }
+  .ai-prompts button > span, .ai-prompts button > svg:last-child { display: none; }
+  .ai-memory { padding: 21px 18px; }
+  .ai-memory h2 { font-size: 21px; }
+}
+/* 根据聊天窗口的实际高度收紧欢迎内容，输入区始终留在窗口底部。 */
+@container ai-messages (max-height: 440px) {
+  .ai-empty { padding-top: 0; padding-bottom: 8px; }
+  .ai-empty-mark { font-size: 32px; margin-bottom: 8px; }
+  .ai-empty .eyebrow { margin-bottom: 8px; }
+  .ai-empty h2 { font-size: 26px; margin-bottom: 8px; }
+  .ai-prompts { margin-top: 16px; }
+  .ai-prompts button { padding-block: 10px; }
+}
+@container ai-messages (max-height: 360px) {
+  .ai-empty .eyebrow { display: none; }
+  .ai-empty-mark { font-size: 28px; }
+  .ai-prompts button > span { display: none; }
+  .ai-prompts strong { margin-bottom: 0; }
+}
+@media (max-width: 760px) {
+  @container ai-viewport (max-height: 560px) {
+    .site-sidebar .brand { display: none; }
+    .studio-shell[data-workspace="ai"] .site-sidebar .main-nav { margin-top: 0; }
+    .ai-heading { margin-bottom: 8px; }
+  }
+  @container ai-viewport (max-height: 360px) {
+    .site-sidebar { display: none; }
+    .ai-input-actions { gap: 5px 8px; padding-top: 5px; }
+    .ai-input-toggles { padding-bottom: 4px; }
+  }
+  @container ai-viewport (max-height: 300px) {
+    .ai-heading { display: none; }
+    .ai-chat-toolbar { display: none; }
+    .ai-composer textarea { min-height: 32px; max-height: 48px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-messages { scroll-behavior: auto; }
+  .ai-prompts button, .ai-input-box, .ai-composer-toggle { transition: none; }
+}
+
+@container ai-layout (max-height: 640px) {
+  .ai-sidebar { padding: 18px 12px 12px; }
+  .ai-sidebar .ai-project-card { padding-bottom: 12px; }
+  .ai-sidebar .ai-rail-label { margin: 16px 8px 8px; }
+  .ai-sidebar .ai-rail-footer { margin-top: 10px; padding: 10px 8px 0; }
+  .ai-sidebar .ai-rail-footer small { font-size: 9px; line-height: 1.4; margin-top: 5px; }
+  .ai-sidebar .ai-conversation-list > button { padding: 10px 8px; }
+}
+@container ai-layout (max-height: 440px) {
+  .ai-jump-latest { left: auto; margin-left: 0; right: 14px; }
+  /* 短窗口保留消息区的操作空间，输入和说明在自身区域内滚动。 */
+  .ai-composer { flex-shrink: 1; min-height: 0; max-height: 55%; overflow-y: auto; padding: 6px 18px 8px; }
+  .ai-composer textarea { min-height: 38px; max-height: 96px; padding: 5px 8px; }
+  .ai-composer-shortcut { display: none; }
+  .ai-composer-hint { margin-top: 4px; }
+  .ai-chat-toolbar { min-height: 44px; padding: 6px 18px; }
+  .ai-sidebar { padding: 12px; }
+  .ai-sidebar .ai-project-card, .ai-sidebar .ai-rail-footer small { display: none; }
+  .ai-sidebar .ai-rail-label { margin-block: 10px 6px; }
+  .ai-sidebar .ai-rail-footer { margin-top: 8px; padding-top: 8px; }
+}
+@media (min-width: 761px) {
+  @container ai-viewport (max-height: 420px) {
+    .ai-sidebar { display: none; }
+    .ai-layout { grid-template-columns: minmax(0, 1fr); }
+    .ai-heading .ai-mobile-history { display: grid; }
+  }
+}
+@container ai-viewport (max-height: 640px) {
+  .ai-history-dialog { padding: 16px 14px 12px; }
+  .ai-history-dialog > .ai-dialog-close { margin-right: 2px; margin-bottom: 4px; }
+  .ai-history-dialog .ai-project-card, .ai-history-dialog .ai-rail-footer small { display: none; }
+  .ai-history-dialog .ai-rail-label { margin-block: 10px 6px; }
+  /* 短屏保留列表可操作高度，超出空间的说明与操作由弹窗内部滚动承接。 */
+  .ai-history-dialog .ai-conversation-list { flex: 1; min-height: 44px; max-height: none; }
+  .ai-history-dialog .ai-rail-footer { margin-top: 8px; padding-top: 8px; }
+}
+.ai-import-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.ai-import-banner p { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
+.ai-import-banner small { color: var(--muted); margin-right: auto; }

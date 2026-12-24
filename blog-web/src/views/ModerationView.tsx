@@ -18,14 +18,16 @@ import { hasAdminPermission } from '../lib/adminPermissions'
 
 export default function ModerationView() {
   const { t } = useI18n()
-  const canEditArticle = hasAdminPermission(useSessions().admin?.profile, 'article.write')
+  const adminSession = useSessions().admin
+  const canEditArticle = hasAdminPermission(adminSession?.profile, 'article.write')
+  const moderationAccess = `${adminSession?.token || ''}:${adminSession?.profile.id || 0}:${adminSession?.profile.role ?? -1}`
   const [status, setStatus] = useState('0')
   const [page, setPage] = useState(1)
   const [articleFilter, setArticleFilter] = useState('')
   const [articleID, setArticleID] = useState<number>()
   const [filterError, setFilterError] = useState('')
   const { busy, run } = useMutation(`${status}:${page}:${articleID || ''}`)
-  const comments = useResource(useCallback((signal) => commentApi.managedList({ status: status === 'all' ? undefined : Number(status), page, size: 10, articleID, orderBy: 'create_at', orderDir: 'desc' }, signal), [status, page, articleID]))
+  const comments = useResource(useCallback((signal) => commentApi.managedList({ status: status === 'all' ? undefined : Number(status), page, size: 10, articleID, orderBy: 'create_at', orderDir: 'desc' }, signal), [status, page, articleID, moderationAccess]), { keepPreviousKey: moderationAccess })
 
   function filter() {
     if (busy) return
@@ -51,7 +53,7 @@ export default function ModerationView() {
   }
 
   return <div className="container workspace-page"><WorkspaceNav identity="admin" /><section className="workspace-panel">
-    <div className="panel-heading"><div><h2>{t('评论审核')}{comments.data && <span className="count-label">{t('{count} 条', { count: comments.data.total })}</span>}</h2><p>{t('仔细读过每一条留言，再决定是否公开。')}</p></div><button className="button secondary small" disabled={comments.pending || busy} onClick={comments.reload}>{t('刷新列表')}</button></div>
+    <div className="panel-heading"><div><h2>{t('评论审核')}{comments.data && <span className="count-label">{t('{count} 条', { count: comments.data.total })}</span>}</h2><p>{t('仔细读过每一条留言，再决定是否公开。')}</p></div><button className="button secondary small" disabled={comments.loading || busy} onClick={comments.reload}>{t('刷新列表')}</button></div>
     <div className="table-toolbar">
       <div className="filter-row">{[...commentStatuses, '全部'].map((label, index) => {
         const value = index === 3 ? 'all' : String(index)
@@ -63,7 +65,7 @@ export default function ModerationView() {
     {comments.pending ? <StatePanel kind="loading" />
       : comments.error ? <StatePanel kind="error" message={comments.error} onRetry={comments.reload} />
       : !comments.data?.list.length ? <StatePanel kind="empty" title={t('当前筛选下没有评论')} message={t('新的留言会出现在待审核列表中。')} />
-      : <div className="moderation-list">{comments.data.list.map((comment) => <article key={comment.id} className="moderation-card">
+      : <div className="moderation-list" data-updating={comments.updating ? 'true' : undefined} aria-busy={comments.loading || undefined}>{comments.data.list.map((comment) => <article key={comment.id} className="moderation-card">
         <div className="moderation-top"><span className="profile-monogram small-monogram">{comment.nickname.slice(0, 1) || 'Y'}</span><div><strong>{comment.nickname}</strong><p>{formatDate(comment.create_at)}{!!comment.parent_id && <span> · {t('回复评论')}</span>}</p></div><span className={`status-pill status-${comment.status}`}>{t(commentStatuses[comment.status])}</span></div>
         <blockquote>{comment.content}</blockquote>
         <div className="moderation-bottom"><Link to={canEditArticle ? `/admin/articles/${comment.article_id}/edit` : `/articles/${comment.article_id}`} className="subtle-link">{t('查看所属文章')}<UiIcon name="arrow" size={15} /></Link><div className="row-actions">
@@ -71,6 +73,6 @@ export default function ModerationView() {
           {comment.status !== 1 && <button className="button primary small" disabled={busy} onClick={() => review(comment, 1)}><UiIcon name="check" size={16} />{t('通过审核')}</button>}
         </div></div>
       </article>)}</div>}
-    {comments.data && <Pagination page={comments.data.pageNum} pages={comments.data.pages} busy={comments.pending || busy} onChange={setPage} />}
+    {comments.data && <Pagination page={comments.data.pageNum} pages={comments.data.pages} busy={comments.loading || busy} onChange={setPage} />}
   </section></div>
 }

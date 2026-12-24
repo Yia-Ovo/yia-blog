@@ -49,9 +49,10 @@ function AccountManager({ kind, token, profile }: { kind: AccountKind; token: st
   const session = useSessions().admin
   const mobile = useMediaQuery('(max-width: 760px)')
   const [page, setPage] = useState(1)
+  const accountScope = `${kind}:${token}:${profile.id}`
   const accounts = useResource<Page<Account>>(useCallback((signal) => kind === 'users'
     ? accountsApi.listUsers({ page, pageSize: 10 }, signal)
-    : accountsApi.listAdmins({ page, pageSize: 10 }, signal), [kind, page]))
+    : accountsApi.listAdmins({ page, pageSize: 10 }, signal), [kind, page, accountScope]), { keepPreviousKey: accountScope })
   const [retained, setRetained] = useState<{ page: number; data: Page<Account> }>()
   const [operationError, setOperationError] = useState('')
   const [success, setSuccess] = useState('')
@@ -72,9 +73,9 @@ function AccountManager({ kind, token, profile }: { kind: AccountKind; token: st
   const { busy, run } = useMutation(page)
   const data = accounts.data || (retained?.page === page ? retained.data : undefined)
   const resetTarget = data?.list.find(account => account.id === resetID) as ManagedAdmin | undefined
-  const blocked = busy || accounts.pending
+  const blocked = busy || accounts.loading
 
-  useEffect(() => { if (accounts.data) setRetained({ page, data: accounts.data }) }, [accounts.data, page])
+  useEffect(() => { if (!accounts.loading && accounts.data) setRetained({ page, data: accounts.data }) }, [accounts.loading, accounts.data, page])
   useEffect(() => { if (resetID !== null) resetInput.current?.focus() }, [resetID])
 
   function can(permission: AdminPermission) { return session?.token === token && session.profile.id === profile.id && hasAdminPermission(session.profile, permission) }
@@ -226,7 +227,7 @@ function AccountManager({ kind, token, profile }: { kind: AccountKind; token: st
           <p className="small-help account-create-permissions">{t('普通管理员可管理全部文章、审核评论、管理分类和普通用户。')}</p>
           {createError && <p className="account-create-error" role="alert">{t(createError)}</p>}
         </div>
-        <footer className="account-create-footer"><button type="button" className="button secondary" aria-label={t('取消新建管理员')} disabled={busy} onClick={closeCreate}>{t('取消')}</button><button className="button primary" disabled={busy || accounts.pending}>{t(busy ? '正在提交…' : '创建管理员')}</button></footer>
+        <footer className="account-create-footer"><button type="button" className="button secondary" aria-label={t('取消新建管理员')} disabled={busy} onClick={closeCreate}>{t('取消')}</button><button className="button primary" disabled={busy || accounts.loading}>{t(busy ? '正在提交…' : '创建管理员')}</button></footer>
       </form>
     </dialog>}
     {resetTarget && can('admins.password') && !protectedReason(resetTarget) && <section className="workspace-panel account-form-panel account-reset" aria-labelledby="account-reset-title"><div className="panel-heading"><div><h2 id="account-reset-title">{t('重置密码：{name}', { name: resetTarget.admin_name })}</h2></div></div><form className="stack-form account-form" onSubmit={event => { event.preventDefault(); reset() }} aria-busy={busy}>
@@ -240,10 +241,10 @@ function AccountManager({ kind, token, profile }: { kind: AccountKind; token: st
     {operationError && <div className="account-operation-error" role="alert"><p>{t('操作未完成，请重试操作或重新加载。')} {t(operationError)}</p><button className="button secondary small" disabled={blocked} onClick={reload}>{t('重新加载')}</button></div>}
     {success && <p className="account-success" role="status">{t(success)}</p>}
     {accounts.error && data && <div className="account-operation-error" role="alert"><p>{t('列表刷新失败，以下为上次加载的记录。')} {t(accounts.error)}</p><button className="button secondary small" disabled={blocked} onClick={reload}>{t('重新加载')}</button></div>}
-    {accounts.pending && data && <p className="small-help" role="status">{t('正在刷新列表…')}</p>}
+    {accounts.loading && data && <p className="small-help" role="status">{t('正在刷新列表…')}</p>}
     {!data ? accounts.pending ? <StatePanel kind="loading" /> : <StatePanel kind="error" message={accounts.error} onRetry={reload} />
       : !data.list.length ? <StatePanel kind="empty" title={t(kind === 'users' ? '还没有用户账号' : '还没有管理员账号')} />
-      : mobile ? <div className="account-card-list" role="list" aria-label={t(kind === 'users' ? '用户账号列表' : '管理员账号列表')}>{data.list.map(account => {
+      : mobile ? <div className="account-card-list" data-updating={accounts.updating ? 'true' : undefined} aria-busy={accounts.loading || undefined} role="list" aria-label={t(kind === 'users' ? '用户账号列表' : '管理员账号列表')}>{data.list.map(account => {
         const { isAdmin, admin } = accountInfo(account)
         return <article key={account.id} className="account-card" role="listitem" aria-labelledby={`account-name-${account.id}`}>
           <div className="account-card-top">{renderIdentity(account)}{renderStatus(account)}</div>
@@ -251,7 +252,7 @@ function AccountManager({ kind, token, profile }: { kind: AccountKind; token: st
           <dl className="account-card-meta"><div><dt>{t('创建时间')}</dt><dd>{formatDate(account.create_at) || '—'}</dd></div><div><dt>{t('最后登录')}</dt><dd>{account.last_login_at ? formatDate(account.last_login_at) : t('尚未登录')}</dd></div></dl>
           <div className="account-card-actions">{renderActions(account)}</div>
         </article>
-      })}</div> : <div className="table-wrap account-table-wrap" tabIndex={0} role="region" aria-label={t(kind === 'users' ? '用户账号列表，可横向滚动' : '管理员账号列表，可横向滚动')}><table className={`data-table account-table account-table-${kind}`}><thead><tr><th scope="col">{t('账号')}</th>{kind === 'admins' && <th scope="col">{t('角色')}</th>}<th scope="col">{t('状态')}</th><th scope="col">{t('创建时间')}</th><th scope="col">{t('最后登录')}</th><th scope="col" className="align-right">{t('操作')}</th></tr></thead><tbody>{data.list.map(account => {
+      })}</div> : <div className="table-wrap account-table-wrap" data-updating={accounts.updating ? 'true' : undefined} aria-busy={accounts.loading || undefined} tabIndex={0} role="region" aria-label={t(kind === 'users' ? '用户账号列表，可横向滚动' : '管理员账号列表，可横向滚动')}><table className={`data-table account-table account-table-${kind}`}><thead><tr><th scope="col">{t('账号')}</th>{kind === 'admins' && <th scope="col">{t('角色')}</th>}<th scope="col">{t('状态')}</th><th scope="col">{t('创建时间')}</th><th scope="col">{t('最后登录')}</th><th scope="col" className="align-right">{t('操作')}</th></tr></thead><tbody>{data.list.map(account => {
         const { isAdmin, admin } = accountInfo(account)
         return <tr key={account.id}><td>{renderIdentity(account)}</td>{isAdmin && <td>{t(roleLabel(admin.role))}</td>}<td>{renderStatus(account)}</td><td className="account-date">{formatDate(account.create_at) || '—'}</td><td className="account-date">{account.last_login_at ? formatDate(account.last_login_at) : t('尚未登录')}</td><td>{renderActions(account)}</td></tr>
       })}</tbody></table></div>}

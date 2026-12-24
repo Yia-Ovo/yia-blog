@@ -1,0 +1,2 @@
+[data-updating="true"] { opacity: .58; transition: opacity 140ms ease; }
+@media (prefers-reduced-motion: reduce) { [data-updating="true"] { transition: none; } }

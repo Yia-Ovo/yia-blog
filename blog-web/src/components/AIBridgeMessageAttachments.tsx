@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { aiApi, type AIBridgeAttachment } from '../api/ai'
+import { aiApi, type AIBridgeAttachment, type AIBridgePreviewVariant } from '../api/ai'
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
 import { bridgeAttachmentSize, downloadBridgeAttachment } from '../lib/aiBridgeAttachments'
 import UiIcon from './UiIcon'
 
 const emptyPreview = { src: '', loading: false, error: '' }
+// 超过 300 KiB 的大图（如手机无损 PNG 截屏）先秒开 1600px 高清展示图，按需再切原图，避免小带宽久等。
+const BRIDGE_DISPLAY_PREVIEW_THRESHOLD = 300 * 1024
 
-function usePreviewImage(threadID: string, attachmentID: string, enabled: boolean, original: boolean) {
+function usePreviewImage(threadID: string, attachmentID: string, enabled: boolean, variant: AIBridgePreviewVariant) {
   const [preview, setPreview] = useState(emptyPreview)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -16,7 +18,8 @@ function usePreviewImage(threadID: string, attachmentID: string, enabled: boolea
     const abort = new AbortController()
     let url = ''
     setPreview({ ...emptyPreview, loading: true })
-    void aiApi.previewBridgeAttachment(threadID, attachmentID, original, abort.signal).then(blob => {
+    const requestVariant = variant === 'display' ? 'display' : undefined
+    void aiApi.previewBridgeAttachment(threadID, attachmentID, variant === 'original', abort.signal, requestVariant).then(blob => {
       if (abort.signal.aborted) return
       url = URL.createObjectURL(blob)
       setPreview({ src: url, loading: false, error: '' })
@@ -25,7 +28,7 @@ function usePreviewImage(threadID: string, attachmentID: string, enabled: boolea
     })
     // 私有图片只在当前消息组件内保留，切换账号、聊天或关闭原图都会释放对应 URL。
     return () => { abort.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [threadID, attachmentID, enabled, original, attempt])
+  }, [threadID, attachmentID, enabled, variant, attempt])
   return { ...preview, retry: () => setAttempt(current => current + 1), failed: () => setPreview({ ...emptyPreview, error: '暂时无法加载图片，请重试。' }) }
 }
 
@@ -96,8 +99,11 @@ function BridgeImage({ value, threadID, onLoad }: { value: AIBridgeAttachment; t
   const dialog = useRef<HTMLDialogElement>(null)
   const [visible, setVisible] = useState(false)
   const [opened, setOpened] = useState(false)
-  const thumbnail = usePreviewImage(threadID, value.id, visible, false)
-  const original = usePreviewImage(threadID, value.id, opened, true)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const preferDisplayFirst = value.size > BRIDGE_DISPLAY_PREVIEW_THRESHOLD
+  const thumbnail = usePreviewImage(threadID, value.id, visible, 'thumb')
+  const display = usePreviewImage(threadID, value.id, opened && preferDisplayFirst, 'display')
+  const original = usePreviewImage(threadID, value.id, opened && (!preferDisplayFirst || showOriginal), 'original')
   const download = useAttachmentDownload(threadID, value)
   useEffect(() => {
     if (!frame.current || typeof IntersectionObserver === 'undefined') { setVisible(true); return }
@@ -107,17 +113,24 @@ function BridgeImage({ value, threadID, onLoad }: { value: AIBridgeAttachment; t
     observer.observe(frame.current)
     return () => observer.disconnect()
   }, [])
-  function close() { download.cancel(); dialog.current?.close(); setOpened(false) }
+  function resetDialog() { download.cancel(); setShowOriginal(false); setOpened(false) }
+  function close() { download.cancel(); dialog.current?.close(); setShowOriginal(false); setOpened(false) }
+  const activeSrc = original.src || display.src || thumbnail.src
+  const activeFailed = original.src ? original.failed : display.src ? display.failed : thumbnail.failed
+  const showingThumbnailPlaceholder = Boolean(!original.src && !display.src && thumbnail.src && (display.loading || original.loading))
   return <><figure ref={frame} className="ai-bridge-image">
-    <button type="button" className="ai-bridge-thumbnail" aria-label={t('查看图片 {name}', { name: value.name })} aria-busy={thumbnail.loading} onClick={() => { setVisible(true); setOpened(true); dialog.current?.showModal() }}>
+    <button type="button" className="ai-bridge-thumbnail" aria-label={t('查看图片 {name}', { name: value.name })} aria-busy={thumbnail.loading} onClick={() => { setVisible(true); setShowOriginal(false); setOpened(true); dialog.current?.showModal() }}>
       {thumbnail.src ? <img src={thumbnail.src} alt={value.name} width="128" height="96" loading="lazy" onLoad={onLoad} onError={thumbnail.failed} /> : <span className="ai-bridge-image-placeholder"><UiIcon name="eye" size={23} /><small>{t(thumbnail.loading ? '正在加载图片…' : '图片')}</small></span>}
     </button>
     <figcaption>{value.name}{thumbnail.error && <><small className="ai-bridge-preview-error">{t(thumbnail.error)}</small><button type="button" className="ai-bridge-preview-retry" onClick={thumbnail.retry}>{t('重新加载图片')}</button></>}</figcaption>
   </figure>
-    <dialog ref={dialog} className="ai-memory ai-image-preview ai-bridge-image-dialog" aria-label={t('查看图片 {name}', { name: value.name })} onClose={() => { download.cancel(); setOpened(false) }} onCancel={() => { download.cancel(); setOpened(false) }}>
+    <dialog ref={dialog} className="ai-memory ai-image-preview ai-bridge-image-dialog" aria-label={t('查看图片 {name}', { name: value.name })} onClose={resetDialog} onCancel={resetDialog}>
       <header>
         <strong>{value.name}</strong>
         <div className="ai-bridge-dialog-actions">
+          {preferDisplayFirst && !original.src && <button type="button" className="ai-tool-button ai-bridge-file-download ai-bridge-load-original" disabled={original.loading} onClick={() => setShowOriginal(true)}>
+            {t(original.loading ? '正在加载原图…' : '查看原图 ({size})', { size: bridgeAttachmentSize(value.size) })}
+          </button>}
           <button type="button" className="ai-tool-button ai-bridge-file-download" disabled={download.downloading} aria-label={t('下载文件 {name}', { name: value.name })} onClick={download.start}>
             {t(download.downloading ? '正在下载 {percent}%' : '下载原文件', { percent: download.percent })}
           </button>
@@ -125,8 +138,10 @@ function BridgeImage({ value, threadID, onLoad }: { value: AIBridgeAttachment; t
         </div>
       </header>
       {opened && <>
-        {(original.src || thumbnail.src) && <img src={original.src || thumbnail.src} alt={value.name} onError={original.src ? original.failed : thumbnail.failed} />}
-        {original.loading && <p className="small-help" role="status">{t('正在加载图片…')}</p>}
+        {activeSrc && <img className={showingThumbnailPlaceholder ? 'ai-bridge-preview-upscaled' : undefined} src={activeSrc} alt={value.name} onError={activeFailed} />}
+        {preferDisplayFirst && display.loading && !original.loading && <p className="small-help" role="status">{t('正在加载高清预览…')}</p>}
+        {original.loading && <p className="small-help" role="status">{t(preferDisplayFirst ? '正在加载原图…' : '正在加载图片…')}</p>}
+        {preferDisplayFirst && display.error && !original.src && <p className="small-help" role="alert">{t(display.error)} <button type="button" className="ai-tool-button" onClick={display.retry}>{t('重新加载图片')}</button> <button type="button" className="ai-tool-button" onClick={() => setShowOriginal(true)}>{t('直接查看原图')}</button></p>}
         {original.error && <p className="small-help" role="alert">{t(original.error)} <button type="button" className="ai-tool-button" onClick={original.retry}>{t('重新加载图片')}</button></p>}
         {download.error && <p className="small-help" role="alert">{t(download.error)} <button type="button" className="ai-tool-button" onClick={download.start}>{t('重新下载')}</button></p>}
       </>}

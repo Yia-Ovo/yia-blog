@@ -11,14 +11,17 @@ import WorkspaceNav from '../components/WorkspaceNav'
 import StatePanel from '../components/StatePanel'
 import Pagination from '../components/Pagination'
 import UiIcon from '../components/UiIcon'
+import { useSessions } from '../hooks/useSessions'
 
 type CategoryForm = Omit<Category, 'id'> & { id?: number }
 const empty = (): CategoryForm => ({ name: '', sort: 0, status: 1 })
 
 export default function CategoriesView() {
   const { t } = useI18n()
+  const adminSession = useSessions().admin
+  const categoryAccess = `${adminSession?.token || ''}:${adminSession?.profile.id || 0}:${adminSession?.profile.role ?? -1}`
   const [page, setPage] = useState(1)
-  const categories = useResource(useCallback((signal) => categoryApi.list({ pageNum: page, pageSize: 10 }, signal), [page]))
+  const categories = useResource(useCallback((signal) => categoryApi.list({ pageNum: page, pageSize: 10 }, signal), [page, categoryAccess]), { keepPreviousKey: categoryAccess })
   const [form, setForm] = useState<CategoryForm>(empty)
   const [formError, setFormError] = useState('')
   const { busy, run } = useMutation(page)
@@ -51,13 +54,13 @@ export default function CategoriesView() {
       {categories.pending ? <StatePanel kind="loading" />
         : categories.error ? <StatePanel kind="error" message={categories.error} onRetry={categories.reload} />
         : !categories.data?.list.length ? <StatePanel kind="empty" title={t('还没有分类')} message={t('在分类表单中创建第一个分类。')} />
-        : <div className="table-wrap"><table className="data-table"><thead><tr><th>{t('名称')}</th><th>{t('排序')}</th><th>{t('状态')}</th><th className="align-right">{t('操作')}</th></tr></thead><tbody>
+        : <div className="table-wrap" data-updating={categories.updating ? 'true' : undefined} aria-busy={categories.loading || undefined}><table className="data-table"><thead><tr><th>{t('名称')}</th><th>{t('排序')}</th><th>{t('状态')}</th><th className="align-right">{t('操作')}</th></tr></thead><tbody>
           {categories.data.list.map((category) => <tr key={category.id}>
             <td><strong>{category.name}</strong></td><td className="muted">{category.sort}</td><td><span className={`status-pill status-${category.status === 1 ? 1 : 2}`}>{t(category.status === 1 ? '启用' : '禁用')}</span></td>
             <td><div className="row-actions"><button className="link-button" disabled={busy} onClick={() => edit(category)}>{t('编辑')}</button><button className="icon-button danger-text" disabled={busy} aria-label={t('删除分类：{name}', { name: category.name })} onClick={() => remove(category)}><UiIcon name="trash" size={17} /></button></div></td>
           </tr>)}
         </tbody></table></div>}
-      {categories.data && <Pagination page={categories.data.pageNum} pages={categories.data.pages} busy={categories.pending || busy} onChange={setPage} />}
+      {categories.data && <Pagination page={categories.data.pageNum} pages={categories.data.pages} busy={categories.loading || busy} onChange={setPage} />}
     </section>
     <section className="category-form-card"><p className="eyebrow">{t('整理你的记录')}</p><h2>{t(form.id ? '编辑分类' : '新建分类')}</h2>
       <form className="stack-form" onSubmit={(event) => { event.preventDefault(); save() }}>

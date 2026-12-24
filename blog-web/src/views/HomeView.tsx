@@ -25,7 +25,7 @@ export default function HomeView() {
   const [search, setSearch] = useState(title)
   useEffect(() => { setSearch(title) }, [title])
   // 默认文章流分离小说章节；选择分类后，以分类范围展示所有公开文章。
-  const articles = useResource(useCallback((signal) => articleApi.list({ exclude_ids: category ? undefined : novel.chapters.map((chapter) => chapter.id).join(','), page_num: page, page_size: 6, title, category_id: category || undefined }, signal), [page, title, category]))
+  const articles = useResource(useCallback((signal) => articleApi.list({ exclude_ids: category ? undefined : novel.chapters.map((chapter) => chapter.id).join(','), page_num: page, page_size: 6, title, category_id: category || undefined }, signal), [page, title, category]), { keepPreviousKey: 'public' })
   const categories = useResource(categoryApi.all)
   const categoryName = (id: number) => categories.data?.find((item) => item.id === id)?.name || t(id ? '文章' : '未分类')
 
@@ -76,7 +76,7 @@ export default function HomeView() {
           : !articles.data?.list.length ? <StatePanel kind="empty" title={t(title || category ? '还没有找到匹配的文章' : '第一篇文章，从这里开始')} message={t(title || category ? '换一个标题关键词，或试试其他分类。' : '写一篇草稿，给今天的思考留个位置。')}>
             {title || category ? <button className="button secondary small" onClick={() => go(1, 0, '')}>{t('查看全部')}</button> : <Link className="button primary small" to="/write/new">{t('开始写作')}</Link>}
           </StatePanel>
-          : <div className="article-list">{articles.data.list.map((article, index) => <article key={article.id} className={`article-card${index === 0 && page === 1 && !title && !category ? ' featured' : ''}`}>
+          : <div className="article-list" data-updating={articles.updating ? 'true' : undefined} aria-busy={articles.loading || undefined}>{articles.data.list.map((article, index) => <article key={article.id} className={`article-card${index === 0 && page === 1 && !title && !category ? ' featured' : ''}`}>
             <span className="article-index" aria-hidden="true">{String((page - 1) * 6 + index + 1).padStart(2, '0')}</span>
             <div className="article-card-copy">
               <div className="article-meta"><span className="category-tag">{categoryName(article.category_id)}</span>{article.is_top === 1 && <span className="pin-label">{t('置顶')}</span>}<span>{formatDate(article.publish_at || article.created_at || article.create_at)}</span></div>
@@ -88,7 +88,7 @@ export default function HomeView() {
               {safeImageURL(article.cover) ? <img src={safeImageURL(article.cover)} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <><span className="thumb-grid" /><UiIcon name={index % 2 === 0 ? 'code' : 'book'} size={40} /><small>YIA / NOTES</small></>}
             </Link>
           </article>)}</div>}
-        {articles.data && <Pagination page={articles.data.pageNum} pages={articles.data.pages} busy={articles.pending} onChange={(next) => go(next)} />}
+        {articles.data && <Pagination page={articles.data.pageNum} pages={articles.data.pages} busy={articles.loading} onChange={(next) => go(next)} />}
       </section>
 
       <aside className="home-sidebar">

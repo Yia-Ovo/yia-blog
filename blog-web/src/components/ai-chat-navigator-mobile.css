@@ -1,0 +1,204 @@
+@media (max-width: 760px) {
+  /* 移动端目录入口独立停靠右上角，滑动柔和出现、抽屉打开时自动卸载不挡关闭按钮 */
+  .ai-outline-mobile-trigger {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    z-index: 7;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--surface-raised) 90%, var(--bg));
+    color: var(--text);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 420ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  .ai-outline-mobile-trigger[data-visible="true"],
+  .ai-outline-mobile-trigger:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 160ms ease, border-color 140ms ease, color 140ms ease;
+  }
+
+  /* 移动端通过 Portal 挂到 document.body，按完整可见视口弹出宽敞底部抽屉（最高 68dvh），彻底告别拥挤 */
+  .ai-outline-mobile-portal {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  .ai-outline-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: rgb(0 0 0 / 42%);
+    backdrop-filter: blur(2px);
+    animation: ai-outline-backdrop-in 200ms ease both;
+  }
+
+  .ai-outline-mobile-portal[data-state="closing"] .ai-outline-backdrop {
+    animation: ai-outline-backdrop-out 150ms ease forwards;
+  }
+
+  .ai-outline-sheet-wrap {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    justify-content: center;
+    animation: ai-outline-sheet-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ai-outline-mobile-portal[data-state="closing"] .ai-outline-sheet-wrap {
+    pointer-events: none;
+    animation: ai-outline-sheet-out 160ms ease forwards;
+  }
+
+  @keyframes ai-outline-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes ai-outline-backdrop-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes ai-outline-sheet-in {
+    from { opacity: 0; transform: translateY(28px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes ai-outline-sheet-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(24px); }
+  }
+
+  .ai-outline-panel {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: 100%;
+    max-width: 560px;
+    min-height: min(260px, 45dvh);
+    max-height: min(68dvh, calc(var(--ai-viewport-height, 100dvh) - 88px));
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    background: var(--surface-raised);
+    box-shadow: 0 -10px 36px rgb(0 0 0 / 24%);
+    animation: none;
+  }
+
+  .ai-outline-panel[data-state="closing"] {
+    animation: none;
+  }
+
+  .ai-outline-sheet-handle {
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 9px auto 2px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+  }
+
+  .ai-outline-header {
+    padding: 8px 10px 10px 18px;
+  }
+
+  .ai-outline-header strong {
+    font-size: 14px;
+  }
+
+  .ai-outline-header small {
+    font-size: 11px;
+  }
+
+  /* 移动端底部抽屉无需桌面端「固定」按钮，留足清晰留白与触区 */
+  .ai-outline-pin {
+    display: none;
+  }
+
+  .ai-outline-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ai-outline-list {
+    padding: 8px 12px 14px;
+    gap: 4px;
+  }
+
+  .ai-outline-item {
+    min-height: 44px;
+    padding: 9px 10px;
+    font-size: 13.5px;
+    align-items: center;
+  }
+
+  .ai-outline-subitem {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  .ai-outline-expand {
+    min-width: 38px;
+    height: 38px;
+    font-size: 11px;
+  }
+
+  /* 移动端底部居中单枚 44px 回底圆钮 */
+  .ai-jump-icon {
+    bottom: 12px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    margin-left: -22px;
+  }
+}
+
+@media (forced-colors: active) {
+  .ai-outline-tick[data-active="true"] .ai-outline-tick-bar {
+    background: Highlight;
+  }
+  .ai-outline-panel,
+  .ai-jump-icon,
+  .ai-outline-mobile-trigger {
+    border-color: ButtonText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-outline-shell,
+  .ai-outline-tick-bar,
+  .ai-outline-mobile-trigger,
+  .ai-outline-panel,
+  .ai-outline-backdrop,
+  .ai-outline-sheet-wrap,
+  .ai-jump-icon {
+    animation: none;
+    transition: none;
+  }
+}
