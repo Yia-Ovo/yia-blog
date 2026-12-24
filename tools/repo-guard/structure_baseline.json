@@ -2,14 +2,12 @@
   "default_max_lines": 500,
   "oversized_allowlist": {
     "blog-server/app/service/ai_app_service.go": 542,
-    "blog-server/app/service/ai_project_link_app_service.go": 696,
-    "blog-server/domain/service/ai_project_link_domain_service.go": 1555,
     "blog-server/tools/codex-sync/bridge.py": 1461,
     "blog-server/tools/codex-sync/stdio_proxy.py": 1104,
     "blog-web/src/i18n/account.ts": 616,
     "blog-web/src/i18n/common.ts": 612,
     "blog-web/src/style.css": 825,
-    "blog-web/src/views/AIView.tsx": 963,
+    "blog-web/src/views/AIView.tsx": 951,
     "deploy/release_gate.py": 632,
     "tools/project-link/cmd/yia-link/main.go": 785,
     "tools/project-link/internal/engine/ndjson_runner.go": 523,
@@ -19,7 +17,6 @@
     "tools/project-link/internal/protocol/protocol.go": 508,
     "tools/project-link/internal/terminal/hub.go": 755,
     "tools/project-link/internal/websearch/websearch.go": 758,
-    "tools/project-link/internal/worker/control.go": 705,
-    "tools/project-link/internal/worker/worker.go": 1441
+    "tools/project-link/internal/worker/control.go": 705
   }
 }
