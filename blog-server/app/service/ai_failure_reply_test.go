@@ -77,6 +77,10 @@ func TestAIFailureFeedbackPersistsReasonWithoutReplayOrPrivateError(t *testing.T
 				wantUsed = 0
 				wantFallbackCalls = 1
 			}
+			// 上游认证失败只切换已配置通道，原有额度规则保持。
+			if tc.kind == repo.AIModelErrorHTTP && tc.status == 401 {
+				wantFallbackCalls = 1
+			}
 			if answer.Status != consts.AIStatusFailed || !strings.Contains(answer.Content, tc.want) || !strings.HasSuffix(answer.Content, wantHint) {
 				t.Fatalf("failure feedback missing: status=%s content=%s want=%q hint=%q", answer.Status, answer.Content, tc.want, wantHint)
 			}
@@ -146,7 +150,7 @@ func TestAIFailureFeedbackDoesNotMislabelAccessOrKnowledgeFailure(t *testing.T) 
 	}
 }
 
-func TestAIFailureFeedbackMissingModelStaysFailedWithoutFallback(t *testing.T) {
+func TestAIFailureFeedbackMissingPrimaryUsesConfiguredFallbackWithoutReplay(t *testing.T) {
 	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
 	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), aiTestKnowledge{}, nil, true, "default-fixture", 50)
 	other := &aiFailureFeedbackProvider{err: errors.New("unused model")}
@@ -156,15 +160,40 @@ func TestAIFailureFeedbackMissingModelStaysFailedWithoutFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	value := waitAIModelTurn(t, app, cmd)
-	if value.Messages[1].Status != consts.AIStatusFailed || !strings.Contains(value.Messages[1].Content, "暂时不可用") || other.calls.Load() != 0 {
-		t.Fatal("missing model was not reported or was rerouted")
+	// 失败记录保留原请求模型键；备用调用事实由调用次数验证。
+	if value.Messages[1].Status != consts.AIStatusFailed || !strings.Contains(value.Messages[1].Content, "暂时未完成") || strings.Contains(value.Messages[1].Content, "unused model") || value.Messages[1].ModelKey != consts.AIModelDefault || other.calls.Load() != 1 {
+		t.Fatal("configured fallback did not preserve the original failed request")
 	}
 	waitAIFailureFeedbackWorker(t, app)
+	if repeated, err := app.Send(context.Background(), cmd); err != nil || repeated == nil || len(repeated.Messages) != 2 || other.calls.Load() != 1 || repeated.Messages[1].Content != value.Messages[1].Content {
+		t.Fatalf("same failed request was replayed: %v", err)
+	}
 	overview, err := app.Overview(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if overview == nil || overview.Used != 1 {
 		t.Fatalf("missing model failure changed quota: %+v", overview)
+	}
+}
+
+func TestAIFailureFeedbackAllModelsMissingStaysFailed(t *testing.T) {
+	domain := domainservice.NewAIDomainService(appAITestAdminDomain(aiTestAdmins{}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 50)
+	app := NewAIAppService(domain, infrarepo.NewAIStateFileRepo(t.TempDir()), aiTestKnowledge{}, nil, true, "default-fixture", 50)
+	cmd := AISendCommand{AdminID: 1, ConversationID: "missing-model-chat", RequestID: "missing-model-request", Content: "safe question", ContextMode: consts.AIContextGeneral}
+	if _, err := app.Send(context.Background(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	value := waitAIModelTurn(t, app, cmd)
+	if value.Messages[1].Status != consts.AIStatusFailed || !strings.Contains(value.Messages[1].Content, "暂时不可用") {
+		t.Fatal("missing model was not reported")
+	}
+	waitAIFailureFeedbackWorker(t, app)
+	if repeated, err := app.Send(context.Background(), cmd); err != nil || repeated == nil || len(repeated.Messages) != 2 || repeated.Messages[1].Content != value.Messages[1].Content {
+		t.Fatalf("missing model receipt was not retained: %v", err)
+	}
+	overview, err := app.Overview(context.Background(), 1)
+	if err != nil || overview == nil || overview.Used != 1 {
+		t.Fatalf("missing model failure changed quota: %+v %v", overview, err)
 	}
 }

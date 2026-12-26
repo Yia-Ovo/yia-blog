@@ -126,6 +126,14 @@ func waitBridgeHybrid(t *testing.T, app *AIAppService, requestID, want string) {
 func TestBridgeHybridOfflineAnswerPersistsAcrossHeartbeatSnapshotAndRestart(t *testing.T) {
 	provider := &bridgeHybridProvider{input: make(chan string, 1), release: make(chan struct{})}
 	app, _, token, imported := bridgeHybridApp(t, provider, 50)
+	hub := infrarepo.NewAIStreamHub()
+	app.ConfigureStreamHub(hub)
+	streamID := bridgeAPIConversationID(imported.ID)
+	sub, _, err := hub.Subscribe(1, streamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	job, err := app.SendBridge(ctx, 1, "request-offline-01", imported.ID, "手机离线新问题")
 	cancel()
@@ -150,6 +158,35 @@ func TestBridgeHybridOfflineAnswerPersistsAcrossHeartbeatSnapshotAndRestart(t *t
 	}
 	close(provider.release)
 	waitBridgeHybrid(t, app, job.ID, consts.AIBridgeCompleted)
+	check, snapshot, err := hub.Subscribe(1, streamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check.Close()
+	if snapshot.Active || snapshot.RequestID != job.ID {
+		t.Fatalf("bridge stream used a temporary model context ID: %+v", snapshot)
+	}
+	terminal, deltas := 0, 0
+drainStream:
+	for {
+		select {
+		case event := <-sub.Events():
+			if event.ConversationID != streamID || event.RequestID != job.ID {
+				t.Fatalf("bridge stream identity changed: %+v", event)
+			}
+			if event.Type == do.AIStreamEventDone || event.Type == do.AIStreamEventError {
+				terminal++
+			}
+			if event.Type == do.AIStreamEventDelta {
+				deltas++
+			}
+		default:
+			break drainStream
+		}
+	}
+	if terminal != 1 || deltas != 1 {
+		t.Fatalf("bridge stream got terminal=%d deltas=%d", terminal, deltas)
+	}
 	imported.UpdatedAt = time.Now().Add(time.Second)
 	imported.Messages = []do.AIMessage{{ID: "new-desktop-only", Role: consts.AIRoleAssistant, Content: "替换后的电脑快照", CreateAt: imported.UpdatedAt}}
 	if err := app.SyncBridgeThread(context.Background(), token, imported); err != nil {

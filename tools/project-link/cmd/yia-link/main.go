@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -83,6 +82,7 @@ type commonFlags struct {
 	server   string
 	token    string
 	projects string
+	study    string
 }
 
 func bindCommonFlags(fs *flag.FlagSet, c *commonFlags) {
@@ -90,6 +90,7 @@ func bindCommonFlags(fs *flag.FlagSet, c *commonFlags) {
 	fs.StringVar(&c.server, "server", os.Getenv("YIA_LINK_SERVER"), "blog-server base URL (optional)")
 	fs.StringVar(&c.token, "token", os.Getenv("YIA_LINK_TOKEN"), "device Bearer token (optional)")
 	fs.StringVar(&c.projects, "projects", os.Getenv("YIA_LINK_PROJECTS"), "comma-separated trusted project whitelist")
+	fs.StringVar(&c.study, "study", os.Getenv("YIA_LINK_STUDY"), "explicit shared study topic (optional)")
 }
 
 func buildDeps(c commonFlags) (*workspace.Registry, *state.Store, *lock.Manager, *ledger.Manager, client.DeviceClient, error) {
@@ -505,29 +506,12 @@ func runLedger(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	return writeJSON(stdout, stderr, snap)
 }
 
-type stubExecutor struct{}
-
-func (stubExecutor) Execute(_ context.Context, _ worker.ExecRequest) (worker.ExecResult, error) {
-	return worker.ExecResult{}, errors.New("daemon running in stub engine mode (--engine-mode=stub)")
-}
-
-func (stubExecutor) Stop(context.Context) error { return nil }
-
-// daemonStubSolProvisioner 允许单测在 --engine-mode=stub 下注入可控 SolProvisioner；默认 nil。
-var daemonStubSolProvisioner worker.SolFactory
-
-func buildDaemonSolProvisioner(mode string, opts engine.FactoryOptions, stubProvisioner worker.SolFactory) worker.SolFactory {
-	if mode == "stub" {
-		return stubProvisioner
-	}
-	return engine.NewSolProvisioner(opts)
-}
-
 func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var cf commonFlags
 	bindCommonFlags(fs, &cf)
+	solModel := bindDaemonSolModel(fs)
 
 	var (
 		linkID             string
@@ -595,6 +579,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			Command:      engineBin,
 			AgyUseServer: agyServer,
 			SolCommand:   solBin,
+			SolModel:     *solModel,
 			SolEndpoint:  solEndpoint,
 		})
 		if err != nil {
@@ -606,6 +591,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Engine:      protocol.EngineSol,
 		WorkDir:     binding.LocalRoot,
 		SolCommand:  solBin,
+		SolModel:    *solModel,
 		SolEndpoint: solEndpoint,
 	}, daemonStubSolProvisioner)
 
@@ -703,6 +689,11 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Ledger:             ledgerMgr,
 		Executor:           execAdapter,
 		SolProvisioner:     solProvisioner,
+		InputReference:     daemonModelInputReference(cf),
+		MemoryCommand:      daemonMemoryCommand(cf),
+		StudyPrepare:       daemonStudyPrepare(cf),
+		StudyTurn:          daemonStudyTurn(cf),
+		StudyAbort:         daemonStudyAbort(cf),
 		Realtime:           tunnel,
 		ApprovalBridge:     approvalBridge,
 		TerminalHub:        termHub,
@@ -717,7 +708,6 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		return 1
 	}
 	activeWorker = w
-
 	if err := w.Run(ctx); err != nil {
 		_, _ = fmt.Fprintf(stderr, "daemon run error: %v\n", err)
 		return 1
@@ -728,21 +718,20 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 func runChat(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	var cf commonFlags
+	bindCommonFlags(fs, &cf)
 	var (
-		stateDir   string
 		linkID     string
 		sendText   string
 		statusOnly bool
 	)
-	fs.StringVar(&stateDir, "state-dir", os.Getenv("YIA_LINK_STATE_DIR"), "local state directory")
 	fs.StringVar(&linkID, "link-id", "", "optional active link_id (auto-discovers enabled binding when omitted)")
 	fs.StringVar(&sendText, "send", "", "send a single message, stream its reply, and exit")
 	fs.BoolVar(&statusOnly, "status", false, "print shared daemon status JSON and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-
-	desc, err := terminal.DiscoverDescriptor(stateDir, linkID)
+	desc, err := terminal.DiscoverDescriptor(cf.stateDir, linkID)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "无法定位运行中的共享后台：%v\n提示：请确认本机 Yia Project Link 守护进程正在运行且已开启互通。\n", err)
 		return 1
@@ -760,6 +749,7 @@ func runChat(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return writeJSON(stdout, stderr, snap)
 	}
+	refreshChatReference(ctx, cf, desc.LinkID, stderr)
 	if strings.TrimSpace(sendText) != "" {
 		if err := cli.SendAndWait(ctx, sendText, stdout, stderr); err != nil {
 			_, _ = fmt.Fprintf(stderr, "发送或接收回复失败: %v\n", err)

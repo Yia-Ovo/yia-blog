@@ -73,7 +73,7 @@ export default function AIMessageActions({ copyText = '', onRetry, retryDisabled
           className="ai-msg-action"
           data-copied={copyState === 'copied' ? 'true' : undefined}
           aria-label={copyLabel}
-          title={copyLabel}
+          data-tooltip={copyLabel}
           onClick={() => { void handleCopy() }}
         >
           <UiIcon name={copyState === 'copied' ? 'check' : 'copy'} size={15} />
@@ -84,7 +84,7 @@ export default function AIMessageActions({ copyText = '', onRetry, retryDisabled
           type="button"
           className="ai-msg-action"
           aria-label={t('重试回答')}
-          title={t('重试回答')}
+          data-tooltip={t('重试回答')}
           disabled={retryDisabled}
           onClick={onRetry}
         >

@@ -103,17 +103,17 @@ export default function TrafficMonitorPanel() {
       </div>
       <div className="traffic-monitor-actions">
         {data && <span className={`traffic-status-pill traffic-status-${data.summary.status}`}>{t(statusText[data.summary.status] || '运行中')}</span>}
-        <button type="button" className="button small" aria-pressed={live} onClick={() => setLive(v => !v)}>
+        <button type="button" className="button secondary small" aria-pressed={live} onClick={() => setLive(v => !v)}>
           {t(live ? '暂停轮询' : '恢复实时轮询')}
         </button>
-        <button type="button" className="button small" onClick={() => { void refresh() }}>
+        <button type="button" className="button secondary small" onClick={() => { void refresh() }}>
           {t('立即刷新')}
         </button>
       </div>
     </header>
 
     {loading && !data ? <p className="traffic-monitor-state" role="status">{t('正在读取实时流量指标…')}</p>
-      : error && !data ? <div className="traffic-monitor-state" role="alert"><p className="form-error">{error}</p><button type="button" className="button small" onClick={() => { void refresh() }}>{t('重试')}</button></div>
+      : error && !data ? <div className="traffic-monitor-state" role="alert"><p className="form-error">{error}</p><button type="button" className="button secondary small" onClick={() => { void refresh() }}>{t('重试')}</button></div>
       : data && <>
         {error && <p className="form-error traffic-inline-error" role="alert">{error}</p>}
         <div className="traffic-kpi-grid">
@@ -155,9 +155,8 @@ export default function TrafficMonitorPanel() {
               const x = idx * 10 + 1
               const y = 92 - height
               const cls = bucket.status_5xx > 0 || bucket.shed > 0 ? 'bar-error' : bucket.rate_limited > 0 ? 'bar-warn' : bucket.requests > 0 ? 'bar-active' : 'bar-idle'
-              return <rect key={bucket.epoch_second} x={x} y={y} width={8} height={height} rx={2} className={cls}>
-                <title>{`${bucket.requests} req · 5xx:${bucket.status_5xx} · 429:${bucket.rate_limited + bucket.shed}`}</title>
-              </rect>
+              const description = `${bucket.requests} req · 5xx:${bucket.status_5xx} · 429:${bucket.rate_limited + bucket.shed}`
+              return <rect key={bucket.epoch_second} x={x} y={y} width={8} height={height} rx={2} className={cls} data-tooltip={description} aria-label={description} />
             })}
           </svg>
         </div>

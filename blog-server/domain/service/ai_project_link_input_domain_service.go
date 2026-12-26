@@ -141,7 +141,8 @@ func (s *AIProjectLinkDomainService) MirrorTerminalInput(
 		status = consts.AIProjectLinkInputCompleted
 	}
 	switch status {
-	case consts.AIProjectLinkInputRunning,
+	case consts.AIProjectLinkInputQueued,
+		consts.AIProjectLinkInputRunning,
 		consts.AIProjectLinkInputCompleted,
 		consts.AIProjectLinkInputFailed,
 		consts.AIProjectLinkInputUncertain,
@@ -209,6 +210,7 @@ func (s *AIProjectLinkDomainService) MirrorTerminalInput(
 	if !link.Enabled {
 		return nil, common.PermissionErr.WithMsg("双端互通已关闭。")
 	}
+	if err := ensureTerminalInputAdmission(state, link, status); err != nil { return nil, err }
 	if err := ensureInputCapacity(state); err != nil {
 		return nil, err
 	}

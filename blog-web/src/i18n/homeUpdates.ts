@@ -1,5 +1,10 @@
 import { registerMessages } from './index'
 export const homeUpdatesMessages = {
+  '查看服务可用性详情': { en: 'View service availability details', ja: 'サービス稼働状況の詳細を表示', vi: 'Xem chi tiết tình trạng dịch vụ' },
+  '返回数据看板': { en: 'Back to dashboard', ja: 'ダッシュボードに戻る', vi: 'Quay lại bảng điều khiển' },
+  '查看服务运行状态与实时流量。': { en: 'View service status and live traffic.', ja: 'サービスの稼働状況とリアルタイムのトラフィックを確認できます。', vi: 'Xem trạng thái dịch vụ và lưu lượng trực tiếp.' },
+  '管理员登录后可查看详细并发、延迟和接口指标。': { en: 'Sign in as an administrator to view detailed concurrency, latency, and endpoint metrics.', ja: '管理者としてログインすると、同時処理数、遅延、エンドポイントの詳細指標を確認できます。', vi: 'Đăng nhập bằng tài khoản quản trị để xem chỉ số chi tiết về xử lý đồng thời, độ trễ và API.' },
+  '登录查看详细指标': { en: 'Sign in to view detailed metrics', ja: 'ログインして詳細指標を見る', vi: 'Đăng nhập để xem chỉ số chi tiết' },
   '手机聊天阅读体验更新': { en: 'Mobile chat reading update', ja: 'スマートフォンのチャット閲覧を改善', vi: 'Cập nhật trải nghiệm đọc trò chuyện trên điện thoại' },
   '完成的同步记录已默认收起，聊天区更清爽。点击 AI 助手顶部的“电脑在线 / 电脑离线”可查看最近同步记录。': { en: 'Completed sync records are now collapsed by default, leaving more room for the chat. Tap “PC online / PC offline” at the top of AI Assistant to view recent sync records.', ja: '完了した同期履歴を初期状態で折りたたみ、チャットを読みやすくしました。AI アシスタント上部の「PC オンライン / PC オフライン」をタップすると、最近の同期履歴を確認できます。', vi: 'Các bản ghi đồng bộ đã hoàn tất giờ được thu gọn mặc định để dành thêm chỗ cho trò chuyện. Nhấn “PC trực tuyến / PC ngoại tuyến” ở đầu Trợ lý AI để xem lịch sử đồng bộ gần đây.' },
   '原聊天同步提示收起': { en: 'Original chat sync notices collapsed', ja: '元の会話の同期通知を折りたたみ', vi: 'Thu gọn thông báo đồng bộ hội thoại gốc' },

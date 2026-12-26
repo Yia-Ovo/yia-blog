@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { renderMarkdown, safeImageURL } from '../src/lib/markdown'
 
 describe('untrusted Markdown', () => {
+  it('keeps full link descriptions in the shared tooltip without native title or executable markup', () => {
+    const html = renderMarkdown('[原文](https://example.com "完整来源说明")\n\n<span title="&lt;img onerror=alert(1)&gt;">资料</span>')
+    const node = document.createElement('div'); node.innerHTML = html
+    expect(node.querySelector('[title]')).toBeNull()
+    expect(node.querySelector('a')?.getAttribute('data-tooltip')).toBe('完整来源说明')
+    expect(node.querySelector('span')?.getAttribute('data-tooltip')).toBe('<img onerror=alert(1)>')
+    expect(node.querySelector('img')).toBeNull()
+  })
   it('removes executable HTML, event handlers and page-overlay styles', () => {
     const html = renderMarkdown('<script>alert(1)</script><img src="https://example.com/a.png" onerror="alert(1)"><p style="position:fixed;inset:0">hello</p><iframe src="https://example.com"></iframe>')
     expect(html).toContain('hello')

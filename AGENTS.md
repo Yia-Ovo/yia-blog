@@ -11,7 +11,7 @@ At the start of every session—including non-code discussions—read [CLAUDE.md
 | Every session (architecture, DDD, commands, workspace protection) | [CLAUDE.md](CLAUDE.md) |
 | Any change under `blog-web/` (UI, CSS, i18n, interaction, tests) | [blog-web/FRONTEND_GUIDE.md](blog-web/FRONTEND_GUIDE.md) |
 | Packaging, CDN upload, production deployment, or live verification | [deploy/RELEASE_GUIDE.md](deploy/RELEASE_GUIDE.md) |
-| Mock interviews, career/resume continuation, review-record loop (local only) | `.private/AI-面试与文档协作规范.md` (if present on disk) |
+| Every session: local collaboration preferences (optional, local only) | `.private/AI-协作入口.md` (if present on disk; load its references by task) |
 
 ## 2. Four Non-Negotiable Agent Invariants
 

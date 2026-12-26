@@ -8,9 +8,15 @@ import (
 	"time"
 	"yia-link/internal/protocol"
 	"yia-link/internal/realtime"
+	"yia-link/internal/state"
+	"yia-link/internal/studymemory"
 )
 
 func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
+	source := task.input.Source
+	if source == "" {
+		source = protocol.SourceMobile
+	}
 	// 第一步：上报 claimed -> running，确保服务端记录进入 running 态并刷新执行租约。
 	w.mu.Lock()
 	b := w.binding
@@ -34,7 +40,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		return
 	}
 	if w.cfg.TerminalHub != nil {
-		w.cfg.TerminalHub.PublishTurnStarted("mobile", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content)
+		w.cfg.TerminalHub.PublishTurnStarted(source, task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content)
 	}
 
 	// 第二步：启动 running -> running 定时续租协程，支撑长耗时任务。
@@ -67,83 +73,122 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		}
 	}()
 
-	// 第三步：派生独立超时上下文，受锁读取当前执行器与一次性接力前缀，锁外执行。
+	// 第三步：派生独立超时上下文，先在锁外准备训练版本，再消费即将执行的接力前缀。
 	execCtx, execCancel := context.WithTimeout(runCtx, w.cfg.ExecTimeout)
 	content := task.input.Content
+	memoryCommand := w.cfg.MemoryCommand != nil && strings.TrimSpace(task.input.Content) == "长期记忆化" && len(task.input.AttachmentIDs) == 0
 	w.mu.Lock()
 	w.execCancel = execCancel
 	exec := w.executor
 	b = w.binding
-	if w.pendingHandoffPrefix != "" {
-		if b.Engine == protocol.EngineSol && task.epoch == w.pendingHandoffEpoch {
-			content = w.pendingHandoffPrefix + "\n\n[USER INPUT]\n" + content
-			w.pendingHandoffPrefix = ""
-			w.pendingHandoffEpoch = 0
-		} else if task.epoch > w.pendingHandoffEpoch {
-			w.pendingHandoffPrefix = ""
-			w.pendingHandoffEpoch = 0
-		}
-	}
 	w.mu.Unlock()
 
 	var (
-		res     ExecResult
-		execErr error
+		res           ExecResult
+		execErr       error
+		sentReference bool
 	)
-	if exec == nil {
+	handled := false
+	if memoryCommand {
+		res, handled, execErr = w.cfg.MemoryCommand(execCtx, b, task.input)
+	}
+	if handled {
+		// 口令只保存共享训练状态，不启动模型，不消费接力前缀。
+	} else if exec == nil {
 		execErr = errors.New("worker has nil engine executor")
 	} else {
-		res, execErr = exec.Execute(execCtx, ExecRequest{
-			LinkID:          b.LinkID,
-			RequestID:       task.input.RequestID,
-			SwitchEpoch:     task.epoch,
-			Sequence:        task.input.Sequence,
-			Engine:          b.Engine,
-			NativeSessionID: b.NativeSessionID,
-			Content:         content,
-			AttachmentIDs:   task.input.AttachmentIDs,
-			OnDelta: func(delta string) {
-				clean := realtime.SanitizeDelta(delta)
-				if clean == "" {
-					return
-				}
-				if w.cfg.TerminalHub != nil {
-					w.cfg.TerminalHub.PublishDelta(task.input.RequestID, clean)
-				}
-				if w.cfg.Realtime == nil {
-					return
-				}
-				w.cfg.Realtime.SendBestEffort(realtime.Event{
-					Type:        realtime.EventStreamDelta,
-					LinkID:      b.LinkID,
-					SwitchEpoch: task.epoch,
-					TS:          time.Now().UTC(),
-					RequestID:   task.input.RequestID,
-					Delta:       clean,
+		studyReference := ""
+		var prepareErr error
+		if w.cfg.StudyPrepare != nil {
+			studyReference, prepareErr = w.cfg.StudyPrepare(execCtx, b, task.input)
+		}
+		if prepareErr == nil {
+			prepareErr = execCtx.Err()
+		}
+		if prepareErr != nil {
+			res = ExecResult{Status: protocol.InputFailed, Message: "训练记忆准备失败，模型未启动：" + prepareErr.Error()}
+		} else {
+			reference := w.prepareInputReference(execCtx, b, task.epoch)
+			sentReference = reference != ""
+			content, prepareErr = w.preparedExecutionContent(execCtx, task, b, reference, studyReference, memoryCommand)
+			if prepareErr != nil {
+				res = ExecResult{Status: protocol.InputFailed, Message: "执行准备已变化，模型未启动：" + prepareErr.Error()}
+			} else {
+				res, execErr = exec.Execute(execCtx, ExecRequest{
+					LinkID:          b.LinkID,
+					RequestID:       task.input.RequestID,
+					SwitchEpoch:     task.epoch,
+					Sequence:        task.input.Sequence,
+					Engine:          b.Engine,
+					NativeSessionID: b.NativeSessionID,
+					Content:         content,
+					AttachmentIDs:   task.input.AttachmentIDs,
+					OnDelta: func(delta string) {
+						clean := realtime.SanitizeDelta(delta)
+						if clean == "" {
+							return
+						}
+						if w.cfg.TerminalHub != nil {
+							w.cfg.TerminalHub.PublishDelta(task.input.RequestID, clean)
+						}
+						if w.cfg.Realtime == nil {
+							return
+						}
+						w.cfg.Realtime.SendBestEffort(realtime.Event{
+							Type:        realtime.EventStreamDelta,
+							LinkID:      b.LinkID,
+							SwitchEpoch: task.epoch,
+							TS:          time.Now().UTC(),
+							RequestID:   task.input.RequestID,
+							Delta:       clean,
+						})
+					},
+					OnToolEvent: func(toolName, toolSummary string) {
+						cleanName := realtime.SanitizeToolName(toolName)
+						cleanSummary := realtime.SanitizeToolSummary(toolSummary)
+						if w.cfg.TerminalHub != nil {
+							w.cfg.TerminalHub.PublishToolEvent(task.input.RequestID, cleanName, cleanSummary)
+						}
+						if w.cfg.Realtime == nil {
+							return
+						}
+						w.cfg.Realtime.SendBestEffort(realtime.Event{
+							Type:        realtime.EventToolEvent,
+							LinkID:      b.LinkID,
+							SwitchEpoch: task.epoch,
+							TS:          time.Now().UTC(),
+							RequestID:   task.input.RequestID,
+							ToolName:    cleanName,
+							ToolSummary: cleanSummary,
+						})
+					},
 				})
-			},
-			OnToolEvent: func(toolName, toolSummary string) {
-				cleanName := realtime.SanitizeToolName(toolName)
-				cleanSummary := realtime.SanitizeToolSummary(toolSummary)
-				if w.cfg.TerminalHub != nil {
-					w.cfg.TerminalHub.PublishToolEvent(task.input.RequestID, cleanName, cleanSummary)
-				}
-				if w.cfg.Realtime == nil {
-					return
-				}
-				w.cfg.Realtime.SendBestEffort(realtime.Event{
-					Type:        realtime.EventToolEvent,
-					LinkID:      b.LinkID,
-					SwitchEpoch: task.epoch,
-					TS:          time.Now().UTC(),
-					RequestID:   task.input.RequestID,
-					ToolName:    cleanName,
-					ToolSummary: cleanSummary,
-				})
-			},
-		})
+			}
+		}
 	}
 
+	if !handled && execErr == nil && res.Status == protocol.InputCompleted && w.cfg.StudyTurn != nil {
+		if err := w.cfg.StudyTurn(execCtx, b, task.input, res.Answer); err != nil {
+			var archived *studymemory.ArchiveOnlyError
+			var persisted *studymemory.PersistedError
+			if errors.As(err, &archived) || errors.As(err, &persisted) {
+				res.Message = err.Error()
+				w.cfg.Logf("study memory already persisted: %v", err)
+			} else {
+				res.Message = "回答已完成，长期记忆同步待重连后补传；不重复执行本轮模型。"
+				w.cfg.Logf("study memory synchronization pending: %v", err)
+			}
+		}
+	}
+	if !handled && execErr == nil && res.Answer == "" && (res.Status == protocol.InputFailed || res.Status == protocol.InputCancelled) && w.cfg.StudyAbort != nil {
+		if err := w.cfg.StudyAbort(execCtx, b, task.input); err != nil {
+			res.Message += "；本机训练准备记录清理未完成。"
+			w.cfg.Logf("study preparation cleanup warning: %v", err)
+		}
+	}
+	if sentReference && (execErr != nil || res.Status != protocol.InputCompleted) {
+		w.forgetUnacceptedReference(task.epoch)
+	}
 	execCancel()
 	w.mu.Lock()
 	w.execCancel = nil
@@ -154,9 +199,12 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	<-renewDone
 
 	phase, turnID, answer, message, isUncertain := classifyOutcome(res, execErr)
-	w.reportFinal(task, phase, turnID, answer, message)
+	reportErr := w.reportFinal(task, phase, turnID, answer, message)
+	if reportErr != nil {
+		isUncertain = true
+	}
 	if w.cfg.TerminalHub != nil {
-		w.cfg.TerminalHub.PublishTurnFinished("mobile", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content, phase, answer, message, isUncertain)
+		w.cfg.TerminalHub.PublishTurnFinished(source, task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content, phase, answer, message, isUncertain)
 	}
 	if isUncertain {
 		w.mu.Lock()
@@ -166,202 +214,45 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	w.finishInFlight(isUncertain)
 }
 
-func (w *Worker) executeTerminalTask(runCtx context.Context, task claimedTask) {
+// preparedExecutionContent 仅在模型即将执行时消费前缀；共享训练版本置于其他历史之后。
+func (w *Worker) preparedExecutionContent(ctx context.Context, task claimedTask, binding state.Binding, reference, studyReference string, memoryCommand bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	w.mu.Lock()
-	b := w.binding
-	w.mu.Unlock()
-
-	// 第一步：向服务端登记终端运行态（MirrorInput status=running），取得全局单调序号，保证手机/网页同步看到。
-	startCtx, startCancel := context.WithTimeout(context.Background(), w.cfg.ReportTimeout)
-	mirrored, startErr := w.cfg.Client.MirrorInput(startCtx, protocol.MirrorInputReq{
-		LinkID:      b.LinkID,
-		RequestID:   task.input.RequestID,
-		InstanceID:  b.InstanceID,
-		SwitchEpoch: task.epoch,
-		Content:     task.input.Content,
-		Status:      protocol.InputRunning,
-		Message:     "terminal execution started",
-	})
-	startCancel()
-	if startErr != nil {
-		errMsg := fmt.Sprintf("failed to mirror terminal turn start: %v", startErr)
-		w.cfg.Logf("%s", errMsg)
-		if w.cfg.TerminalHub != nil {
-			w.cfg.TerminalHub.PublishTurnFinished("terminal", task.input.RequestID, 0, task.epoch, task.input.Content, protocol.InputFailed, "", errMsg, false)
-		}
-		w.finishInFlight(false)
-		return
-	}
-	if mirrored != nil {
-		task.input.Sequence = mirrored.Sequence
-	}
-
-	if w.cfg.TerminalHub != nil {
-		w.cfg.TerminalHub.PublishTurnStarted("terminal", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content)
-	}
-	if w.cfg.Realtime != nil {
-		w.cfg.Realtime.SendBestEffort(realtime.Event{
-			Type:        realtime.EventWriterState,
-			LinkID:      b.LinkID,
-			SwitchEpoch: task.epoch,
-			TS:          time.Now().UTC(),
-			WriterState: protocol.WriterRunning,
-		})
-	}
-
-	// 第二步：长耗时任务定时续租（running -> running）。
-	renewCtx, renewCancel := context.WithCancel(context.Background())
-	renewDone := make(chan struct{})
-	go func() {
-		defer close(renewDone)
-		ticker := time.NewTicker(w.cfg.LeaseRenewInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-renewCtx.Done():
-				return
-			case <-ticker.C:
-				rCtx, rCancel := context.WithTimeout(renewCtx, w.cfg.ReportTimeout)
-				_, err := w.cfg.Client.MirrorInput(rCtx, protocol.MirrorInputReq{
-					LinkID:      b.LinkID,
-					RequestID:   task.input.RequestID,
-					InstanceID:  b.InstanceID,
-					SwitchEpoch: task.epoch,
-					Content:     task.input.Content,
-					Status:      protocol.InputRunning,
-					Message:     "lease renewed",
-				})
-				rCancel()
-				if err != nil && renewCtx.Err() == nil {
-					w.cfg.Logf("terminal lease renew warning: %v", err)
-				}
-			}
-		}
-	}()
-
-	// 第三步：使用与手机端完全相同的常驻 EngineExecutor 执行并双端同步流式输出。
-	execCtx, execCancel := context.WithTimeout(runCtx, w.cfg.ExecTimeout)
-	content := task.input.Content
-	w.mu.Lock()
-	w.execCancel = execCancel
-	exec := w.executor
-	b = w.binding
-	if w.pendingHandoffPrefix != "" {
-		if b.Engine == protocol.EngineSol && task.epoch == w.pendingHandoffEpoch {
-			content = w.pendingHandoffPrefix + "\n\n[USER INPUT]\n" + content
-			w.pendingHandoffPrefix = ""
-			w.pendingHandoffEpoch = 0
-		} else if task.epoch > w.pendingHandoffEpoch {
-			w.pendingHandoffPrefix = ""
-			w.pendingHandoffEpoch = 0
-		}
-	}
-	w.mu.Unlock()
-
-	var (
-		res     ExecResult
-		execErr error
-	)
-	if exec == nil {
-		execErr = errors.New("worker has nil engine executor")
-	} else {
-		res, execErr = exec.Execute(execCtx, ExecRequest{
-			LinkID:          b.LinkID,
-			RequestID:       task.input.RequestID,
-			SwitchEpoch:     task.epoch,
-			Sequence:        task.input.Sequence,
-			Engine:          b.Engine,
-			NativeSessionID: b.NativeSessionID,
-			Content:         content,
-			OnDelta: func(delta string) {
-				clean := realtime.SanitizeDelta(delta)
-				if clean == "" {
-					return
-				}
-				if w.cfg.TerminalHub != nil {
-					w.cfg.TerminalHub.PublishDelta(task.input.RequestID, clean)
-				}
-				if w.cfg.Realtime == nil {
-					return
-				}
-				w.cfg.Realtime.SendBestEffort(realtime.Event{
-					Type:        realtime.EventStreamDelta,
-					LinkID:      b.LinkID,
-					SwitchEpoch: task.epoch,
-					TS:          time.Now().UTC(),
-					RequestID:   task.input.RequestID,
-					Delta:       clean,
-				})
-			},
-			OnToolEvent: func(toolName, toolSummary string) {
-				cleanName := realtime.SanitizeToolName(toolName)
-				cleanSummary := realtime.SanitizeToolSummary(toolSummary)
-				if w.cfg.TerminalHub != nil {
-					w.cfg.TerminalHub.PublishToolEvent(task.input.RequestID, cleanName, cleanSummary)
-				}
-				if w.cfg.Realtime == nil {
-					return
-				}
-				w.cfg.Realtime.SendBestEffort(realtime.Event{
-					Type:        realtime.EventToolEvent,
-					LinkID:      b.LinkID,
-					SwitchEpoch: task.epoch,
-					TS:          time.Now().UTC(),
-					RequestID:   task.input.RequestID,
-					ToolName:    cleanName,
-					ToolSummary: cleanSummary,
-				})
-			},
-		})
-	}
-
-	execCancel()
-	w.mu.Lock()
-	w.execCancel = nil
-	w.mu.Unlock()
-
-	renewCancel()
-	<-renewDone
-
-	phase, turnID, answer, message, isUncertain := classifyOutcome(res, execErr)
-	finalCtx, finalCancel := context.WithTimeout(context.Background(), w.cfg.ReportTimeout)
-	_, finalErr := w.cfg.Client.MirrorInput(finalCtx, protocol.MirrorInputReq{
-		LinkID:      b.LinkID,
-		RequestID:   task.input.RequestID,
-		InstanceID:  b.InstanceID,
-		SwitchEpoch: task.epoch,
-		Content:     task.input.Content,
-		Status:      phase,
-		TurnID:      turnID,
-		Answer:      answer,
-		Message:     message,
-	})
-	finalCancel()
-	if finalErr != nil {
-		w.cfg.Logf("final terminal mirror (%s) failed: %v", phase, finalErr)
-	}
-	if w.cfg.Realtime != nil {
-		ws := protocol.WriterIdle
-		if isUncertain {
-			ws = protocol.WriterUncertain
-		}
-		w.cfg.Realtime.SendBestEffort(realtime.Event{
-			Type:        realtime.EventWriterState,
-			LinkID:      b.LinkID,
-			SwitchEpoch: task.epoch,
-			TS:          time.Now().UTC(),
-			WriterState: ws,
-		})
-	}
-	if w.cfg.TerminalHub != nil {
-		w.cfg.TerminalHub.PublishTurnFinished("terminal", task.input.RequestID, task.input.Sequence, task.epoch, task.input.Content, phase, answer, message, isUncertain)
-	}
-	if isUncertain {
-		w.mu.Lock()
-		w.lastUncertainItem = fmt.Sprintf("%s: %s", task.input.RequestID, strings.TrimSpace(message))
+	if task.epoch != w.binding.SwitchEpoch || w.stopping || w.uncertainBlocked {
 		w.mu.Unlock()
+		return "", errors.New("worker binding is no longer executable")
 	}
-	w.finishInFlight(isUncertain)
+	handoff := ""
+	if !memoryCommand && w.pendingHandoffPrefix != "" {
+		if binding.Engine == protocol.EngineSol && task.epoch == w.pendingHandoffEpoch {
+			handoff = w.pendingHandoffPrefix
+			w.pendingHandoffPrefix, w.pendingHandoffEpoch = "", 0
+		} else if task.epoch > w.pendingHandoffEpoch {
+			w.pendingHandoffPrefix, w.pendingHandoffEpoch = "", 0
+		}
+	}
+	w.mu.Unlock()
+	content := task.input.Content
+	if studyReference == "" {
+		if handoff != "" {
+			content = handoff + "\n\n[USER INPUT]\n" + content
+		}
+		if reference != "" {
+			content = reference + "\n\n[CURRENT USER INPUT]\n" + content
+		}
+		return content, nil
+	}
+	parts := []string{}
+	if reference != "" {
+		parts = append(parts, reference)
+	}
+	if handoff != "" {
+		parts = append(parts, handoff)
+	}
+	parts = append(parts, "【本轮训练记忆，以这个准备版本为准】\n"+studyReference)
+	return strings.Join(parts, "\n\n") + "\n\n[CURRENT USER INPUT]\n" + content, nil
 }
 
 // classifyOutcome 执行“未知结果禁重放”不变量：
@@ -388,7 +279,9 @@ func classifyOutcome(res ExecResult, execErr error) (phase, turnID, answer, mess
 	}
 }
 
-func (w *Worker) reportFinal(task claimedTask, phase, turnID, answer, message string) {
+func (w *Worker) reportFinal(task claimedTask, phase, turnID, answer, message string) error {
+	w.recoveryMu.Lock()
+	defer w.recoveryMu.Unlock()
 	w.mu.Lock()
 	b := w.binding
 	w.mu.Unlock()
@@ -396,7 +289,7 @@ func (w *Worker) reportFinal(task claimedTask, phase, turnID, answer, message st
 	ctx, cancel := context.WithTimeout(context.Background(), w.cfg.ReportTimeout)
 	defer cancel()
 
-	_, err := w.cfg.Client.Report(ctx, protocol.ReportReq{
+	req := protocol.ReportReq{
 		LinkID:      b.LinkID,
 		RequestID:   task.input.RequestID,
 		InstanceID:  b.InstanceID,
@@ -406,10 +299,20 @@ func (w *Worker) reportFinal(task claimedTask, phase, turnID, answer, message st
 		TurnID:      turnID,
 		Answer:      answer,
 		Message:     message,
-	})
+	}
+	if err := w.setRecovery(&req); err != nil {
+		w.cfg.Logf("persist final report failed: %v", err)
+		return err
+	}
+	_, err := w.cfg.Client.Report(ctx, req)
 	if err != nil {
 		w.cfg.Logf("final report (%s) failed: %v", phase, err)
+		return err
 	}
+	if phase != protocol.InputUncertain {
+		return w.clearRecovery()
+	}
+	return w.setRecoveryReported()
 }
 
 func (w *Worker) finishInFlight(isUncertain bool) {

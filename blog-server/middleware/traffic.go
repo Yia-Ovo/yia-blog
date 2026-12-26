@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"blog-server/common"
+	"blog-server/common/consts"
 	"blog-server/common/gin/response"
 	"blog-server/domain/do"
 	domainRepo "blog-server/domain/repo"
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -17,17 +18,24 @@ import (
 // TrafficMiddleware 在热路径上完成：1) 并发舱壁快速失败 2) 分片 IP 令牌桶限流 3) 无锁滑动窗流量采集。
 // 当容器或监控仓储未初始化时透明放行，不影响精简测试引擎。
 func TrafficMiddleware() gin.HandlerFunc {
+	var once sync.Once
+	var configured gin.HandlerFunc
 	return func(c *gin.Context) {
 		if ioc.AppContainer == nil || ioc.AppContainer.TrafficMonitor == nil {
 			c.Next()
 			return
 		}
-		TrafficMiddlewareWith(ioc.AppContainer.TrafficMonitor, ioc.AppContainer.TrafficGuard)(c)
+		// 同一个引擎共享长连接名额，不能每次请求重新创建信号量。
+		once.Do(func() {
+			configured = TrafficMiddlewareWith(ioc.AppContainer.TrafficMonitor, ioc.AppContainer.TrafficGuard)
+		})
+		configured(c)
 	}
 }
 
 // TrafficMiddlewareWith 允许独立注入监控与门控仓储，便于并发压测和单测隔离验证。
 func TrafficMiddlewareWith(monitor domainRepo.TrafficMonitorRepo, guard domainRepo.TrafficGuardRepo) gin.HandlerFunc {
+	streamSlots := make(chan struct{}, consts.TrafficDefaultMaxStreams)
 	return func(c *gin.Context) {
 		if monitor == nil {
 			c.Next()
@@ -41,16 +49,24 @@ func TrafficMiddlewareWith(monitor domainRepo.TrafficMonitorRepo, guard domainRe
 		}
 
 		begin := time.Now()
-		longLived := isLongLivedStream(c.Request)
+		longLived := isLongLivedStream(c)
 
 		// 1. 并发舱壁：防止上游慢依赖或突刺流量拖垮整个进程。
 		var release func()
-		if guard != nil && !longLived {
+		if guard != nil {
 			var ok bool
-			release, ok = guard.AcquireInFlight()
+			if longLived {
+				select {
+				case streamSlots <- struct{}{}:
+					release, ok = func() { <-streamSlots }, true
+				default:
+				}
+			} else {
+				release, ok = guard.AcquireInFlight()
+			}
 			if !ok {
 				c.Header("Retry-After", "2")
-				response.WriteResp(c, nil, common.Errno{Code: http.StatusTooManyRequests, Msg: "系统当前并发较高，请稍后重试。"})
+				writeTrafficLimit(c, "系统当前并发较高，请稍后重试。")
 				c.Abort()
 				monitor.Record(do.TrafficSample{
 					Method:   method,
@@ -66,11 +82,11 @@ func TrafficMiddlewareWith(monitor domainRepo.TrafficMonitorRepo, guard domainRe
 		}
 
 		// 2. 分片 IP 令牌桶限流：按客户端地址平抑突刺，不影响正常阅读与后台轮询。
-		if guard != nil && !longLived {
+		if guard != nil {
 			allowed, retryAfter := guard.AllowClient(c.ClientIP(), begin)
 			if !allowed {
 				c.Header("Retry-After", strconv.Itoa(retryAfter))
-				response.WriteResp(c, nil, common.Errno{Code: http.StatusTooManyRequests, Msg: "请求过于频繁，请稍后再试。"})
+				writeTrafficLimit(c, "请求过于频繁，请稍后再试。")
 				c.Abort()
 				monitor.Record(do.TrafficSample{
 					Method:      method,
@@ -104,17 +120,31 @@ func TrafficMiddlewareWith(monitor domainRepo.TrafficMonitorRepo, guard domainRe
 	}
 }
 
-func isLongLivedStream(r *http.Request) bool {
-	if r == nil {
+func isLongLivedStream(c *gin.Context) bool {
+	if c == nil || c.Request == nil || c.Request.Method != http.MethodGet {
 		return false
 	}
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+	// SSE 路由本身返回流，无须依赖客户端可伪造的 Accept；未知路由始终按普通请求门控。
+	switch c.FullPath() {
+	case "/api/blog/v1/admin/ai/events", "/api/blog/v1/admin/ai/link/events":
 		return true
-	}
-	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
-		return true
+	case "/api/blog/v1/device/ai/link/ws":
+		if !strings.EqualFold(c.Request.Header.Get("Upgrade"), "websocket") {
+			return false
+		}
+		for _, token := range strings.Split(c.Request.Header.Get("Connection"), ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
 	}
 	return false
+}
+
+func writeTrafficLimit(c *gin.Context, message string) {
+	c.Set(consts.TrafficBizCodeContextKey, http.StatusTooManyRequests)
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusTooManyRequests, response.Resp{Code: http.StatusTooManyRequests, Msg: message})
 }
 
 func normalizedRoute(c *gin.Context) string {

@@ -15,8 +15,8 @@ import (
 	"unicode"
 )
 
-// AIKnowledgeRoots 同时用于本机检索和独立资料导出；运维、简历和历史归档不在范围内。
-var AIKnowledgeRoots = []string{".private/01-项目文档", ".private/02-面试资料", ".private/03-学习笔记", ".private/07-算法刷题", "blog-server/api", "blog-server/app", "blog-server/domain", "blog-server/infra", "blog-server/common", "blog-server/middleware", "blog-server/ioc", "blog-web/src"}
+// AIKnowledgeRoots 同时用于本机检索和独立资料导出；仅纳入授权备考子目录，运维、简历和历史归档保持排除。
+var AIKnowledgeRoots = []string{".private/01-项目文档", ".private/02-面试资料", ".private/03-学习笔记", ".private/06-求职简历/广西公安AI职位备考", ".private/07-算法刷题", "blog-server/api", "blog-server/app", "blog-server/domain", "blog-server/infra", "blog-server/common", "blog-server/middleware", "blog-server/ioc", "blog-web/src"}
 
 var aiSecretPattern = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{12,}|(?:api[_-]?key|password|secret|authorization)\s*[:=]\s*["']?[a-z0-9_/-]{16,})`)
 
@@ -36,6 +36,14 @@ func NewAIKnowledgeFileRepo(root string) *AIKnowledgeFileRepo {
 func AIKnowledgeFiles(root string) ([]string, error) {
 	var paths []string
 	for _, directory := range AIKnowledgeRoots {
+		// 深层授权目录不能借祖先链接跳到其他私有资料或工作区之外。
+		allowed, err := realKnowledgeParents(root, directory)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
 		full := filepath.Join(root, filepath.FromSlash(directory))
 		info, err := os.Lstat(full)
 		if errors.Is(err, os.ErrNotExist) {
@@ -75,6 +83,24 @@ func AIKnowledgeFiles(root string) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+func realKnowledgeParents(root, directory string) (bool, error) {
+	current := root
+	for _, part := range strings.Split(directory, "/") {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // RedactAIKnowledge 对资料副本做凭据脱敏，不改写原笔记和原代码。
@@ -183,6 +209,10 @@ func (r *AIKnowledgeFileRepo) Search(ctx context.Context, query string) ([]do.AI
 		return nil, err
 	}
 	terms := aiTerms(query)
+	entry := ".private/02-面试资料/README.md"
+	if strings.Contains(query, "公考") || strings.Contains(query, "公务训练") || strings.Contains(query, "备考") || strings.Contains(query, "广西公安") {
+		entry = ".private/06-求职简历/广西公安AI职位备考/公考长期记忆.md"
+	}
 	type match struct {
 		source do.AISource
 		score  int
@@ -200,7 +230,7 @@ func (r *AIKnowledgeFileRepo) Search(ctx context.Context, query string) ([]do.AI
 				score += 3
 			}
 		}
-		if chunk.Path == ".private/02-面试资料/README.md" && chunk.Line == 1 {
+		if chunk.Path == entry && chunk.Line == 1 {
 			score += 3
 		}
 		if score > 0 {
@@ -211,9 +241,17 @@ func (r *AIKnowledgeFileRepo) Search(ctx context.Context, query string) ([]do.AI
 	result := []do.AISource{}
 	perFile := map[string]int{}
 	// 学习入口记录当前进度，优先纳入，避免新对话重新从第一题开始。
-	for _, chunk := range r.chunks { if chunk.Path == ".private/02-面试资料/README.md" && chunk.Line == 1 { result = append(result, chunk); perFile[chunk.Path]++; break } }
+	for _, chunk := range r.chunks {
+		if chunk.Path == entry && chunk.Line == 1 {
+			result = append(result, chunk)
+			perFile[chunk.Path]++
+			break
+		}
+	}
 	for _, m := range matches {
-		if m.source.Path == ".private/02-面试资料/README.md" && m.source.Line == 1 && perFile[m.source.Path] > 0 { continue }
+		if m.source.Path == entry && m.source.Line == 1 && perFile[m.source.Path] > 0 {
+			continue
+		}
 		if perFile[m.source.Path] >= 2 {
 			continue
 		}

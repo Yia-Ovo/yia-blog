@@ -73,7 +73,8 @@ func (h *AIHandler) Send(c *gin.Context) {
 		aiWrite(c, nil, common.ParamErr)
 		return
 	}
-	cmd := service.AISendCommand{ForkSnapshotID: req.ForkSnapshotID, ForkNotes: req.ForkNotes, AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ModelKey: req.ModelKey, ImportID: req.ImportID, SharedRecordID: req.SharedRecordID, WebSearch: req.WebSearch}
+	cmd := service.AISendCommand{OriginLinkID: req.OriginLinkID, ForkSnapshotID: req.ForkSnapshotID, ForkNotes: req.ForkNotes, AdminID: id, ConversationID: req.ConversationID, RequestID: req.RequestID, Content: req.Content, ContextMode: req.ContextMode, ModelKey: req.ModelKey, ImportID: req.ImportID, SharedRecordID: req.SharedRecordID, WebSearch: req.WebSearch}
+	cmd.StudyID = req.StudyID
 	for _, a := range req.Attachments {
 		cmd.Attachments = append(cmd.Attachments, do.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
 	}

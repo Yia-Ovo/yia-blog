@@ -277,7 +277,7 @@ it('shows offline cloud continuation button when computer is offline and invokes
   state.link.online = false
   const onCloud = vi.fn()
   render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onContinueCloud={onCloud} />)
-  const btn = await screen.findByRole('button', { name: '切到云端模型继续' })
+  const btn = await screen.findByRole('button', { name: '云端继续刷题' })
   fireEvent.click(btn)
   expect(onCloud).toHaveBeenCalledOnce()
 })

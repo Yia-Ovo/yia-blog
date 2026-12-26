@@ -1,6 +1,7 @@
 package ioc
 
 import (
+	"blog-server/api/dto"
 	appSrv "blog-server/app/service"
 	"blog-server/common/consts"
 	"blog-server/config"
@@ -95,6 +96,9 @@ func TestResponsesDefaultRemainsWithOptionalGemini(t *testing.T) {
 	if providers.defaultProvider == nil || providers.geminiProvider == nil {
 		t.Fatal("configured providers were not both assembled")
 	}
+	if sol := newAISolProvider(cfg); sol == nil || sol == providers.defaultProvider || sol == providers.geminiProvider {
+		t.Fatal("main Responses configuration did not assemble an independent Sol provider")
+	}
 	for _, sample := range []struct {
 		provider domainRepo.AIModelRepo
 		answer   string
@@ -108,9 +112,29 @@ func TestResponsesDefaultRemainsWithOptionalGemini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overview.Model != "responses-test" || len(overview.Models) != 2 || overview.Models[0].ID != consts.AIModelDefault || overview.Models[0].Model != "responses-test" || overview.Models[1].ID != consts.AIModelGemini || overview.Models[1].Model != "gemini-test" {
+	defaultModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelDefault)
+	geminiModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelGemini)
+	solModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelSol)
+	if overview.Model != "responses-test" || len(overview.Models) != 3 || defaultModel.Model != "responses-test" || geminiModel.Model != "gemini-test" || geminiModel.Name != "Neon" || solModel.Name != "Sol" || solModel.Model != appSrv.AISolModelName {
 		t.Fatalf("configured Responses default or optional Gemini changed: %+v", overview.Models)
 	}
+}
+
+// aiProviderTestModelByID 校验唯一模型身份，不将通道能力绑定到列表位置。
+func aiProviderTestModelByID(t *testing.T, options []dto.AIModelOption, id string) dto.AIModelOption {
+	t.Helper()
+	var result dto.AIModelOption
+	count := 0
+	for _, option := range options {
+		if option.ID == id {
+			result = option
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("model %q appeared %d times: %+v", id, count, options)
+	}
+	return result
 }
 
 func TestUnconfiguredOrInvalidGeminiDoesNotEnableAssistant(t *testing.T) {

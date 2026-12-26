@@ -21,6 +21,7 @@ type FactoryOptions struct {
 	SolEnv       []string
 	SolEndpoint  string // 可选 Codex app-server ws:// 端点
 	SolToken     string
+	SolModel     string // 非空时显式传给Sol，空值保留app-server既有默认。
 }
 
 // NewExecutor 按绑定引擎装配对应的真实 worker.EngineExecutor：
@@ -55,6 +56,7 @@ func NewExecutor(opts FactoryOptions) (worker.EngineExecutor, error) {
 			PreArgs:     append([]string(nil), opts.SolPreArgs...),
 			Env:         append([]string(nil), opts.SolEnv...),
 			WorkDir:     opts.WorkDir,
+			Model:       strings.TrimSpace(opts.SolModel),
 			Endpoint:    strings.TrimSpace(opts.SolEndpoint),
 			BearerToken: strings.TrimSpace(opts.SolToken),
 		}), nil
@@ -78,6 +80,7 @@ func NewSolProvisioner(opts FactoryOptions) worker.SolFactory {
 			PreArgs:     append([]string(nil), opts.SolPreArgs...),
 			Env:         append([]string(nil), opts.SolEnv...),
 			WorkDir:     workDir,
+			Model:       strings.TrimSpace(opts.SolModel),
 			Endpoint:    strings.TrimSpace(opts.SolEndpoint),
 			BearerToken: strings.TrimSpace(opts.SolToken),
 		})

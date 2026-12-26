@@ -76,6 +76,6 @@ api/handler ─▶ app/service ─▶ domain/service ─▶ domain/repo (接口)
 - [ ] 涉及新增首页公开 API / 配置 / Nginx / 协议时已同步 [RELEASE_GUIDE.md](deploy/RELEASE_GUIDE.md) 变更影响矩阵（含 `check_release_live.mjs`）
 - [ ] 对应模块 `go vet` / `go test` / `npm test` / `npm run build` / `deploy` 测试全部通过，无调试代码与密钥残留
 
-## 本地私有协作规范（按需加载，不进公开 Git）
+## 本地私有协作入口（可选）
 
-当本机存在 `.private/AI-面试与文档协作规范.md` 时，凡涉及**模拟面试、求职与转岗接续、交付讲解深度、Review 记录/面试素材沉淀、以及代码跳转链接格式**，均按该私有规范执行。
+每次会话读取本指南后，若本机存在 [.private/AI-协作入口.md](.private/AI-协作入口.md)，读取该入口并按当前任务加载其引用资料。个人规范与长期上下文只在本机私有目录维护；不存在该入口时继续遵守本指南。用户当前指令优先，历史记录不替代当前源码与验证证据。

@@ -1,7 +1,9 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import DashboardView from '../src/views/DashboardView'
+import TrafficMonitorView from '../src/views/TrafficMonitorView'
 import { clearSession, saveSession } from '../src/stores/session'
 import { setLocale } from '../src/i18n'
 
@@ -66,7 +68,7 @@ it('shows live public availability metrics without requesting admin metrics when
     if (url.endsWith('/traffic/summary')) return reply(publicSummary)
     throw new Error('Unexpected fetch: ' + url)
   }))
-  await act(async () => root.render(<DashboardView />))
+  await act(async () => root.render(<MemoryRouter><DashboardView /></MemoryRouter>))
   expect(container.textContent).toContain('运行正常')
   expect(container.textContent).toContain('99.17%')
   expect(container.textContent).toContain('50 ms')
@@ -79,19 +81,20 @@ it('shows idle availability honestly without fabricating 100% uptime when window
     if (url.endsWith('/traffic/summary')) return reply({ ...publicSummary, status: 'idle', window_requests: 0, current_rps: 0, success_rate: null, p95_latency_ms: 0 })
     throw new Error('Unexpected fetch: ' + url)
   }))
-  await act(async () => root.render(<DashboardView />))
+  await act(async () => root.render(<MemoryRouter><DashboardView /></MemoryRouter>))
   expect(container.textContent).toContain('运行中 · 暂无近期流量')
   expect(container.textContent).not.toContain('100.00%')
 })
 
-it('renders admin concurrency and traffic monitor panel with percentiles, sparkline, and top routes', async () => {
+it('renders admin concurrency and traffic monitor in its separate details page with verified admin profile', async () => {
   saveSession('admin', { token: 'admin-traffic-token', expire: '', data: { id: 1, role: 0, status: 1, avatar: '' } })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.endsWith('/traffic/summary')) return reply(publicSummary)
     if (url.endsWith('/admin/traffic/metrics')) return reply(adminMetrics)
+    if (url.endsWith('/admin/getInfo')) return reply({ id: 1, role: 0, status: 1, avatar: '' })
     throw new Error('Unexpected fetch: ' + url)
   }))
-  await act(async () => root.render(<DashboardView />))
+  await act(async () => root.render(<MemoryRouter initialEntries={['/dashboard/traffic']}><TrafficMonitorView /></MemoryRouter>))
   const panel = container.querySelector('.traffic-monitor-panel')!
   expect(panel).not.toBeNull()
   expect(panel.textContent).toContain('实时并发与流量监测')

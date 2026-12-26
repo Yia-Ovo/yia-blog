@@ -8,6 +8,8 @@ import {
   scrollElementInPane,
   type ChatOutlineTurn,
 } from '../lib/aiOutline'
+import '../i18n/aiWorkspace'
+import { clampOutlineOffset } from '../lib/aiInteraction'
 import UiIcon from './UiIcon'
 import './ai-chat-navigator.css'
 import './ai-chat-navigator-mobile.css'
@@ -55,6 +57,9 @@ export default function AIChatNavigator({
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelRendered, setPanelRendered] = useState(false)
   const [pinned, setPinned] = useState(false)
+  const [verticalOffset, setVerticalOffset] = useState(0)
+  const drag = useRef<{ pointer: number; y: number; offset: number } | null>(null)
+  useEffect(() => { setVerticalOffset(value => clampOutlineOffset(value, paneMetrics.clientHeight)) }, [paneMetrics.clientHeight])
   const [expandedTurnId, setExpandedTurnId] = useState<string | null>(null)
   const hideTimer = useRef(0)
   const hoverOpenTimer = useRef(0)
@@ -272,10 +277,18 @@ export default function AIChatNavigator({
   const railVisible = hasOutline && (scrollingVisible || hovering || panelOpen || pinned)
   const effectiveExpandedTurnId = expandedTurnId ?? activeTurnId
 
+  const moveOutline = (offset: number) => setVerticalOffset(clampOutlineOffset(offset, paneMetrics.clientHeight))
   const outlineNav = (
     <nav className="ai-outline-panel scrollbar-on-scroll" data-state={panelOpen ? 'open' : 'closing'} aria-label={t('对话目录')}>
       <span className="ai-outline-sheet-handle" aria-hidden="true" />
       <header className="ai-outline-header">
+        {!isMobile && <button type="button" className="ai-outline-drag" aria-label={t('上下移动目录')} data-tooltip={t('用方向键上下移动目录')}
+          onPointerDown={event => { drag.current = { pointer: event.pointerId, y: event.clientY, offset: verticalOffset }; event.currentTarget.setPointerCapture?.(event.pointerId); setPinned(true) }}
+          onPointerMove={event => { if (drag.current?.pointer === event.pointerId) moveOutline(drag.current.offset + event.clientY - drag.current.y) }}
+          onPointerUp={event => { if (drag.current?.pointer === event.pointerId) { drag.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId) } }}
+          onPointerCancel={() => { drag.current = null }}
+          onKeyDown={event => { if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); setPinned(true); moveOutline(verticalOffset + (event.key === 'ArrowUp' ? -20 : 20)) } }}
+        >↕</button>}
         <strong>{t('对话目录')}</strong>
         <small>{t('{count} 轮', { count: turns.length })}</small>
         <button
@@ -283,7 +296,7 @@ export default function AIChatNavigator({
           className="ai-outline-pin"
           aria-pressed={pinned}
           aria-label={t(pinned ? '取消固定目录' : '固定目录')}
-          title={t(pinned ? '取消固定目录' : '固定目录')}
+          data-tooltip={t(pinned ? '取消固定目录' : '固定目录')}
           onClick={() => setPinned(current => !current)}
         >
           {t(pinned ? '已固定' : '固定')}
@@ -361,7 +374,7 @@ export default function AIChatNavigator({
         aria-expanded={panelOpen}
         aria-hidden={panelOpen || undefined}
         tabIndex={panelOpen ? -1 : 0}
-        title={t('对话目录')}
+        data-tooltip={t('对话目录')}
         onClick={() => setPanelOpen(true)}
       >
         <UiIcon name="list" size={17} />
@@ -381,6 +394,7 @@ export default function AIChatNavigator({
       <div
         ref={containerRef}
         className="ai-outline-shell"
+        style={{ top: 16 + verticalOffset }}
         data-visible={railVisible ? 'true' : undefined}
         data-open={panelOpen ? 'true' : undefined}
         onMouseEnter={handleShellEnter}
@@ -397,7 +411,7 @@ export default function AIChatNavigator({
                 className="ai-outline-tick"
                 data-active={active ? 'true' : undefined}
                 aria-label={`#${turn.index} ${turn.label}`}
-                title={`#${turn.index} ${turn.label}`}
+                data-tooltip={`#${turn.index} ${turn.label}`}
                 onFocus={() => setPanelOpen(true)}
                 onClick={() => {
                   setPanelOpen(true)
@@ -421,7 +435,7 @@ export default function AIChatNavigator({
         type="button"
         className="ai-jump-icon ai-jump-latest"
         aria-label={t('跳到最新消息')}
-        title={t('跳到最新消息')}
+        data-tooltip={t('跳到最新消息')}
         onClick={onJumpLatest}
       >
         <UiIcon name="up" size={17} />

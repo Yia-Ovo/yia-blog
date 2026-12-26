@@ -11,6 +11,8 @@ import { useDailyAppearance } from './hooks/useDailyAppearance'
 import useScrollActivity from './hooks/useScrollActivity'
 import useMediaQuery from './hooks/useMediaQuery'
 import useAuthViewport from './hooks/useAuthViewport'
+import useDashboardViewport from './hooks/useDashboardViewport'
+import './styles/dashboard-workspace.css'
 import { logConsoleEasterEgg } from './lib/consoleEasterEgg'
 import { clearSession } from './stores/session'
 import { dismissNotice, getNotice, notify, subscribeNotice } from './stores/notice'
@@ -21,6 +23,7 @@ import Avatar from './components/Avatar'
 import LanguageSwitcher from './components/LanguageSwitcher'
 import PageScrollProgress from './components/PageScrollProgress'
 import AIMobileMenu from './components/AIMobileMenu'
+import GlobalTooltip from './components/GlobalTooltip'
 import { adminWorkspace, hasAdminPermission } from './lib/adminPermissions'
 
 export default function App() {
@@ -103,7 +106,9 @@ export default function App() {
   const aiRoute = location.pathname === '/admin/ai' || location.pathname === '/admin/ai/'
   const aiWorkspace = Boolean(sessions.admin && aiRoute)
   const authWorkspace = ['/login', '/register', '/admin/login', '/me/profile', '/admin/profile'].includes(location.pathname.replace(/\/+$/, ''))
+  const dashboardWorkspace = ['/dashboard', '/dashboard/traffic'].includes(location.pathname.replace(/\/+$/, ''))
   useAuthViewport(authWorkspace)
+  useDashboardViewport(dashboardWorkspace)
   const mobileViewport = useMediaQuery('(max-width: 760px)')
   const mobileAI = aiWorkspace && mobileViewport
   const mainNavigation = <nav ref={mobileAI ? undefined : sidebarScroll} className="main-nav scrollbar-on-scroll" tabIndex={mobileAI ? undefined : 0} aria-label={t('主导航')}>
@@ -117,7 +122,7 @@ export default function App() {
   </nav>
   const headerControls = <>
     <LanguageSwitcher />
-    <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} title={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} onClick={toggleTheme}><UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
+    <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} data-tooltip={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} onClick={toggleTheme}><UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
     {activeIdentity === 'admin' && sessions.admin ? <>
       <Link className="account-profile" to="/admin/profile" aria-label={t('管理员个人资料')}><Avatar url={sessions.admin.profile.avatar} name={sessions.admin.profile.admin_name} /><span className="account-name">{sessions.admin.profile.admin_name}</span></Link>
       <button className="icon-button" disabled={busy} aria-label={t('退出管理员登录')} onClick={() => logout('admin')}><UiIcon name="logout" /></button>
@@ -129,7 +134,7 @@ export default function App() {
   </>
   return <LeaveGuardContext.Provider value={registerLeaveGuard}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
-    <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined}>
+    <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : dashboardWorkspace ? 'dashboard' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined}>
     {mobileAI && <AIMobileMenu navigation={mainNavigation} controls={headerControls} pathname={location.pathname} />}
     {!mobileAI && <aside className="site-sidebar" aria-label={t('你的记录空间')}>
       <Link className="brand" to="/" aria-label={t("Yia 博客首页")}><span>Yia<span className="brand-dot">.</span></span><small>JOURNAL</small></Link>
@@ -152,7 +157,7 @@ export default function App() {
     </header>}
     <main id="main" tabIndex={-1}>
       <div className="page-transition" key={location.pathname}>
-        <Suspense fallback={<div className={aiWorkspace ? 'container workspace-page ai-page' : 'container'} style={aiWorkspace ? { justifyContent: 'center' } : undefined}><StatePanel kind="loading" /></div>}>
+        <Suspense fallback={<div className={aiWorkspace ? 'container workspace-page ai-page' : dashboardWorkspace ? 'container workspace-page dashboard-workspace-page' : 'container'} style={aiWorkspace || dashboardWorkspace ? { justifyContent: 'center' } : undefined}><StatePanel kind="loading" /></div>}>
           <Outlet />
         </Suspense>
       </div>
@@ -165,6 +170,7 @@ export default function App() {
       <button className="icon-button" aria-label={t("关闭提示")} onClick={dismissNotice}><UiIcon name="close" size={16} /></button>
     </div>}
     <PageScrollProgress />
+    <GlobalTooltip scope={location.key} />
     <ScrollRestoration />
   </LeaveGuardContext.Provider>
 }

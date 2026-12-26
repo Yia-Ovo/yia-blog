@@ -523,6 +523,24 @@ func (h *Hub) PublishTurnFinished(source, requestID string, sequence, epoch uint
 func (h *Hub) snapshot() StatusSnapshot {
 	h.mu.Lock()
 	statusFn := h.cfg.Status
+	snap := h.snapshotLocked()
+	h.mu.Unlock()
+	if statusFn != nil {
+		liveB, liveWS, liveUnc, liveDepth := statusFn()
+		if liveB.LinkID != "" {
+			snap.LinkID, snap.ProjectID, snap.WorkspaceLabel = liveB.LinkID, liveB.ProjectID, liveB.WorkspaceLabel
+			snap.Engine, snap.NativeSessionID, snap.SwitchEpoch = liveB.Engine, liveB.NativeSessionID, liveB.SwitchEpoch
+		}
+		if liveWS != "" {
+			snap.WriterState = liveWS
+		}
+		snap.UncertainBlocked, snap.QueueDepth = liveUnc, liveDepth
+	}
+	return snap
+}
+
+// snapshotLocked shares the same event boundary as subscriber registration.
+func (h *Hub) snapshotLocked() StatusSnapshot {
 	b := h.binding
 	ws := h.writerState
 	unc := h.uncertain
@@ -533,20 +551,6 @@ func (h *Hub) snapshot() StatusSnapshot {
 		cp := *h.active
 		active = &cp
 	}
-	h.mu.Unlock()
-
-	queueDepth := 0
-	if statusFn != nil {
-		liveB, liveWS, liveUnc, liveDepth := statusFn()
-		if liveB.LinkID != "" {
-			b = liveB
-		}
-		if liveWS != "" {
-			ws = liveWS
-		}
-		unc = liveUnc
-		queueDepth = liveDepth
-	}
 	return StatusSnapshot{
 		LinkID:           b.LinkID,
 		ProjectID:        b.ProjectID,
@@ -556,19 +560,8 @@ func (h *Hub) snapshot() StatusSnapshot {
 		SwitchEpoch:      b.SwitchEpoch,
 		WriterState:      ws,
 		UncertainBlocked: unc,
-		QueueDepth:       queueDepth,
 		RecentTurns:      recent,
 		ActiveTurn:       active,
-	}
-}
-
-func (h *Hub) broadcastLocked(ev Event) {
-	for ch := range h.subscribers {
-		select {
-		case ch <- ev:
-		default:
-			// 慢终端不阻塞守护进程与引擎；丢弃积压事件时仅影响该慢终端显示。
-		}
 	}
 }
 
@@ -670,6 +663,7 @@ func (h *Hub) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.subscribers[ch] = struct{}{}
+	snap := h.snapshotLocked()
 	h.mu.Unlock()
 
 	defer func() {
@@ -685,7 +679,6 @@ func (h *Hub) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	snap := h.snapshot()
 	if err := writeSSEFrame(w, Event{
 		Type:     EventSnapshot,
 		TS:       h.cfg.Now().UTC(),

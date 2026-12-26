@@ -175,7 +175,10 @@ func readTestClientFrame(r *bufio.Reader) (byte, []byte, error) {
 func TestHookToIPCToDaemonToWSEndToEndApprovalLifecycle(t *testing.T) {
 	stateDir := t.TempDir()
 	wsDir := t.TempDir()
-	canonicalWS, _ := workspace.CanonicalizeDir(wsDir)
+	canonicalWS, err := workspace.CanonicalizeDir(wsDir)
+	if err != nil {
+		t.Fatalf("CanonicalizeDir fixture: %v", err)
+	}
 	wsID := workspace.ComputeWorkspaceID(canonicalWS)
 
 	const (
@@ -360,7 +363,10 @@ func mustJSON(s string) string {
 func TestAutoAllowWhitelistAndStrictWriteBoundaries(t *testing.T) {
 	stateDir := t.TempDir()
 	wsDir := t.TempDir()
-	canonicalWS, _ := workspace.CanonicalizeDir(wsDir)
+	canonicalWS, err := workspace.CanonicalizeDir(wsDir)
+	if err != nil {
+		t.Fatalf("CanonicalizeDir fixture: %v", err)
+	}
 	wsID := workspace.ComputeWorkspaceID(canonicalWS)
 
 	const (

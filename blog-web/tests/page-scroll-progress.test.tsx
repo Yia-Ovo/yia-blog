@@ -160,3 +160,42 @@ it('tracks the fixed login content instead of the document and returns that cont
   observers[0]!.callback([], {} as ResizeObserver); await flushFrame()
   expect(progress().hidden).toBe(true)
 })
+
+it('tracks the dashboard body, updates after async content and returns focus to that body', async () => {
+  await act(async () => root.render(<MemoryRouter><div className="studio-shell" data-workspace="dashboard"><main id="main" tabIndex={-1}><header>标题</header><div className="dashboard-content" tabIndex={0}><article>详情正文</article></div></main><footer>页脚</footer></div><PageScrollProgress /></MemoryRouter>))
+  const body = container.querySelector<HTMLElement>('.dashboard-content')!
+  let bodyHeight = 1400, bodyTop = 500
+  Object.defineProperties(body, { scrollHeight: { configurable: true, get: () => bodyHeight }, clientHeight: { configurable: true, value: 400 }, scrollTop: { configurable: true, get: () => bodyTop } })
+  const scroll = vi.fn(() => { bodyTop = 0; body.dispatchEvent(new Event('scroll')) })
+  body.scrollTo = scroll
+  await flushFrame()
+  expect(progress().style.transform).toBe('scaleX(0.5)')
+  expect(observers[0]!.observe).toHaveBeenCalledWith(body.firstElementChild)
+  bodyHeight = 2000
+  await act(async () => { body.firstElementChild!.append(document.createElement('p')); await Promise.resolve() })
+  await flushFrame()
+  expect(progress().style.transform).toBe('scaleX(0.3125)')
+  await act(async () => container.querySelector<HTMLButtonElement>('.page-back-top')!.click())
+  await flushFrame()
+  expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+  expect(document.activeElement).toBe(body); expect(scrollTo).not.toHaveBeenCalled()
+  expect(progress().style.transform).toBe('scaleX(0)')
+})
+
+it.each(['/dashboard/traffic', '/dashboard/traffic/'])('omits detail scroll controls and restores them on the dashboard: %s', async route => {
+  await act(async () => root.render(<MemoryRouter initialEntries={[route]}><div className="studio-shell" data-workspace="dashboard"><main id="main"><div className="dashboard-content" tabIndex={0}><article>监测正文</article></div></main></div><Link to="/dashboard">返回看板</Link><PageScrollProgress /></MemoryRouter>))
+  const body = container.querySelector<HTMLElement>('.dashboard-content')!
+  Object.defineProperties(body, { scrollHeight: { configurable: true, value: 1400 }, clientHeight: { configurable: true, value: 400 }, scrollTop: { configurable: true, get: () => top } })
+  body.scrollTo = vi.fn()
+  top = 500
+  body.dispatchEvent(new Event('scroll')); await flushFrame()
+  expect(container.querySelector('.page-scroll-progress')).toBeNull()
+  expect(container.querySelector('.page-back-top')).toBeNull()
+  expect(observers).toHaveLength(0)
+  expect(body.scrollTo).not.toHaveBeenCalled()
+  expect(scrollTo).not.toHaveBeenCalled()
+  await act(async () => container.querySelector<HTMLAnchorElement>('a')!.click())
+  await flushFrame()
+  expect(progress().style.transform).toBe('scaleX(0.5)')
+  expect(container.querySelector('.page-back-top')).not.toBeNull()
+})

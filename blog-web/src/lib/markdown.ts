@@ -13,6 +13,10 @@ export function renderMarkdown(source: string): string {
   })
   const template = document.createElement('template')
   template.innerHTML = clean
+  template.content.querySelectorAll('[title]').forEach((element) => {
+    element.setAttribute('data-tooltip', element.getAttribute('title') || '')
+    element.removeAttribute('title')
+  })
   template.content.querySelectorAll('a[href]').forEach((link) => {
     try {
       const url = new URL(link.getAttribute('href') || '', window.location.origin)

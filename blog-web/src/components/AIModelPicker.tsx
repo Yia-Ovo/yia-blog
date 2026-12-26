@@ -105,7 +105,7 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
     if (option) reveal(option)
   }
   return <span className="ai-model-picker">
-    <button ref={trigger} type="button" className="ai-model-picker-trigger" data-model-key={value} aria-label={label} title={selected ? `${title}\n${aiModelName(selected)} · ${selected.model}` : title} aria-haspopup="listbox" aria-expanded={open && !unavailable} aria-controls={open && !unavailable ? menuID : undefined} disabled={unavailable} onClick={() => open ? close(true) : show()} onKeyDown={event => {
+    <button ref={trigger} type="button" className="ai-model-picker-trigger" data-model-key={value} aria-label={label} data-tooltip={open ? undefined : selected ? `${title}\n${aiModelName(selected)} · ${selected.model}` : title} aria-haspopup="listbox" aria-expanded={open && !unavailable} aria-controls={open && !unavailable ? menuID : undefined} disabled={unavailable} onClick={() => open ? close(true) : show()} onKeyDown={event => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show() }
       else if (event.key === 'Escape' && open) { event.preventDefault(); close(true) }
     }}>

@@ -26,7 +26,7 @@
 | 工作区标题与面板 | 复用 `.workspace-page` / `.workspace-heading` / `.workspace-panel`（`16px` 圆角、细边框、桌面内边距 `26px`） |
 | 字体与图标 | 复用 `--serif` / `--sans` / `--mono`；纯图标按钮必须带可访问名称 |
 | 主题变量 | 使用 `--bg` / `--bg-elevated` / `--surface` / `--surface-soft` / `--text` / `--muted` / `--accent` / `--border`；禁止写死纯黑/纯白绕开每日外观配色（封面反白文字与真实语义状态色除外） |
-| 固定外壳页 | AI、登录/注册/管理员登录、用户与管理员个人资料页保留共用页头与页脚并在固定视口内滚动；退出后恢复普通整页滚动 |
+| 固定外壳页 | AI、数据看板及服务可用性详情、登录/注册/管理员登录、用户与管理员个人资料页保留共用页头与页脚并在固定视口内滚动；退出后恢复普通整页滚动 |
 
 ---
 
@@ -47,11 +47,12 @@
 
 | 滚动区域 | 规则 | 实现入口 |
 | --- | --- | --- |
-| 普通整页 & 固定外壳正文 | 顶部 `3px` 主题色横向阅读进度线；常规主题隐藏原生竖条，保留原生滚动与锚点 | `PageScrollProgress`、`style.css` |
+| 普通整页 & 固定外壳正文（服务可用性详情除外） | 顶部 `3px` 主题色横向阅读进度线；常规主题隐藏原生竖条，保留原生滚动与锚点 | `PageScrollProgress`、`style.css` |
 | AI 消息区 | 窗口顶部 `2px` 进度线，隐藏原生竖条；加载旧消息保留阅读位置，保留「跳到最新」入口 | `AIView.tsx`、`ai.css` |
 | 左侧菜单 & 看板公告 | 实际滚动时 `160ms` 淡入细滑块，停止约 `1200ms` 后 `420ms` 淡出；hover/focus 不常亮、显隐不引起内容横移 | `useScrollActivity`、`.scrollbar-on-scroll` |
 
 - 禁止靠改 `overflow` 伪装隐藏滚动条或局部覆盖 `scrollbar-width: thin` 暴露系统灰条；回顶按钮维持 `44px` 并归还焦点；高对比模式保留系统滚动条；遵守 `prefers-reduced-motion`。
+- 服务可用性详情 `/dashboard/traffic`（含尾斜杠）不显示顶部横向阅读进度线与悬浮回顶，保留正文内部滚动；数据看板及其他页面继续显示原进度与回顶。
 
 ---
 
@@ -61,6 +62,7 @@
 - 资讯阅读模式条与管理文章状态筛选使用柔和分段样式（不覆盖导航 `active` 边框）。
 - **触区与字号**：手机端（`≤760px`）输入字号保持 `16px`（防 iOS 自动放大），主要操作按钮/入口保持 `≥44px` 触区（模型/模式紧凑触发器可见 `32px` 时须保留 `44px` 可点击区）。
 - **四语同步**：所有界面新增文案必须同步 `zh-CN` / `en` / `ja` / `vi` 并保持占位参数一致；页面专属词条随懒模块注册，公共壳词条随首屏加载。用户文章、评论和 AI 回复不作为词条翻译。
+- **全站文字提示与禁用光标**：可见提示使用 `data-tooltip` 与 `GlobalTooltip`，不恢复原生 `title` 白框；保留组件语义标题、页面 `document.title` 和 iframe 可访问名称。Markdown 净化后的链接标题同步为主题提示，原文不改写。提示通过 Portal/顶层浮层显示，限制在实际可见视口内，支持悬停、聚焦与 Escape，触摸点击不遗留提示；不吞菜单键盘事件，不改变原生 disabled。禁用按钮、输入控件与 `aria-disabled` 控件使用普通箭头，通过控件样式表示不可用。
 
 ---
 
@@ -75,13 +77,14 @@
 
 ### 6.2 历史、模型、联网搜索与项目双端互通
 - **统一历史列表**：桌面侧栏与手机抽屉共用单一按更新时间排序列表（以 Codex / 网页 / 项目互通标签区分），移除手动“同步本地历史”入口；归档记录自动隐藏，若当前会话被归档则停轮询、锁发送但保留草稿与请求编号。
-- **新建与模式切换**：「新建对话」默认进入通用聊天；仅私有资料超管在底部输入栏左侧展示紧凑「项目资料」切换开关（Codex 原聊天不展示）。
+- **新建与模式切换**：「新建对话」默认进入通用聊天；仅私有资料超管在底部输入栏左侧展示紧凑「项目资料」查看入口（Codex 原聊天不展示）。查看资料以独立弹窗展开，打开/关闭不改当前会话、草稿、附件或阅读位置；后续提问的模式切换收纳在弹窗折叠区，用户明确切换才进入新对话。
 - **模型选择**：支持默认通道 / Neon（`gemini`）/ CC（`cc`，显示实际模型 ID）；同网页会话切换模型保留历史与草稿；Codex 原聊天切网站模型时优先走服务端固定快照接续（含可编辑接续说明与原文分页弹窗），未确认发送或持有原文件草稿时禁止切换。
 - **受控默认智能联网与端到端实时流式输出**：不再在输入框底部展示「联网」开关按钮/标签；服务端启用搜索仓储后，由后端 Domain 层按默认规则智能触发公开网页检索（通用模式默认联网，跳过极短口令/选项、含凭据或整段粘贴代码；项目资料模式仅对外部/时效问题触发），检索失败静默降级；参考资料区仍将 `http(s)://` 渲染为 `noopener noreferrer` 安全外链。网页对话发送后通过 `GET /admin/ai/events` 订阅 SSE 实时渲染模型增量吐字与自动切通道状态，SSE 不可用时自动平滑回退 2 秒轮询。
 - **项目双端互通（`CC`/`Neon`/`Sol`）**：直接并入左侧统一历史列表与主聊天区；`Sol 接力`、`SessionLedger`、`关闭互通`、`重连实时流` 收纳于顶部折叠「会话控制」；远程审批卡内联展示（超时禁用、断流暂停）；`uncertain` 待核对告警卡**底部停靠在输入区正上方**（短屏内部滚动），核对仅解除门禁不重放。
 
 ### 6.3 附件、PDF、粘贴自动封装与桥接原文件
 - **附件菜单**：独立浮层按可见视口定位，不撑高输入区；保留原图草稿点击预览弹窗（支持 Escape / 背景点击 / 焦点恢复 / 释放 Blob URL）。
+- **图片粘贴**：合并剪贴板 `files` 与 `items` 的图片并去重，复用现有网页/桥接附件验证、容量限制和预览；保持已有文字草稿，普通短文字保留原生粘贴行为。
 - **粘贴超 4000 字自动封装**：输入框粘贴纯文本超过 4000 个 Unicode 字符时自动封装为 `.md` 或 `.txt` 附件并保留已有草稿（网页聊天单文件 8000 字 / 64 KB、合计 12000 字、最多 3 份；8001–12000 字按换行拆分；Codex 原聊天走 5 MB 原文件上传）。
 - **PDF 客户端解析**：网页聊天本地提取正文转 `.txt` 附件（上限 5 MB / 20 页 / 8000 字，拒绝扫描件/加密/损坏 PDF，不上传原 PDF）。
 - **桥接附件（Codex 原聊天）**：兼容手机文件名英文冒号转全角冒号与长名安全截断；大于 `300 KiB` 的图片弹窗优先加载 `1600px` 高清展示预览（`variant: "display"`，超时 `30s`），并保留按需「查看原图」（超时 `120s`）与「下载原文件」；网页端原文件下载走 `/admin/ai/bridge/attachment/download` 按 `256 KiB` 分片拉取、自动重试（含 429 退避）、校验字节长度与 SHA-256，卸载/切聊天时取消请求并立即释放全部 Blob URL。
@@ -94,7 +97,19 @@
 
 | 保留项 | 禁止擅自恢复项 |
 | --- | --- |
-| 合并历史单列表、底部「项目资料」开关、默认智能联网（无按钮）、模型菜单、附件浮层、原图预览/分片下载、专注阅读、项目双端互通、折叠配对面板、共用页脚 | 顶栏右上角 `.ai-tools` 六点下拉中的「代码任务」「模拟面试」入口、手动「同步本地历史」按钮、「长期记忆」按钮与弹窗、「保存当前结论」、顶部独立「通用聊天」说明条、「返回管理」按钮、底部「联网」开关按钮/标签 |
+| 合并历史单列表、底部「项目资料」查看入口、默认智能联网（无按钮）、模型菜单、附件浮层、原图预览/分片下载、专注阅读、项目双端互通、折叠配对面板、共用页脚 | 顶栏右上角 `.ai-tools` 六点下拉中的「代码任务」「模拟面试」入口、手动「同步本地历史」按钮、「长期记忆」按钮与弹窗、「保存当前结论」、顶部独立「通用聊天」说明条、「返回管理」按钮、底部「联网」开关按钮/标签 |
+
+### 6.6 消息动作、资料与可见反馈（本地候选，尚未上线）
+
+- **删除与会话切换**：删除按发起时的会话 ID 处理。等待删除 A 时允许继续切到 B；A 的迟到回执仅移除 A 的列表/缓存，只有当前仍选中 A 才退出选择，不清 B 的文字或附件草稿。卸载/切身份取消请求。
+- **回底与目录**：回底按钮在消息区预留的 `56px` 控件带内，触区 `44px`，不盖正文；显隐使用不同距离阈值，避免轻微滑动反复闪现。桌面目录可用拖动或方向键纵向移动并受可见高度约束；手机仍采用可关闭底部抽屉。
+- **预览与状态**：关闭图片弹窗只清预览内选区并归还触发控件焦点。桥接状态提示可查看任务详情、手动收起；终态错误提示可延时收起，收起不修改或核对任务状态。
+- **消息动作**：网页会话支持将原提问重新编辑为新提问，取消编辑恢复原草稿/附件，保留原历史；撤回仅面向未开始的提问，停止面向当前未完成回复。动作请求按目标会话/消息 ID 绑定，切会话丢弃迟到响应；停止不自动回滚已执行工具效果。
+- **资料与记忆**：项目资料弹窗只保留「资料 / 记忆」两个页签，标题与页签固定、正文独立滚动；桌面最高 `640px / 80dvh`，手机 `85dvh`，并受实际可见视口约束。引用每页 6 条，默认显示域名/文件名，展开后保留完整路径与原文，不显示无效 `:0`；资料总量与本会话引用数分别展示。切页签不改当前会话、输入草稿或附件，关闭/切身份取消请求。
+- **自动训练记忆**：记忆页签只读展示服务器确认的训练版本与完整近期问答，取消手填记忆、范围和保存/清空按钮。已绑定训练问答由服务器自动保存；未绑定会话明确提示未关联，当前会话原文不能冒称共享保存。摘要、进度及旧版合成截短参考不作为原文展示，打开窗口不发写请求。不恢复独立学习导航。
+- **已移除的手动学习入口**：项目资料弹窗不再提供「学习」页签和手动记题、评分、纠错、复测表单，打开弹窗不调用手动学习接口。已有学习记录、后端能力及 [AILearningPanel.tsx](src/components/AILearningPanel.tsx) 等兼容源码与测试保留，不删除历史数据；当前候选的生产界面不再挂载该入口。云端自动训练与长期记忆仍按下方规则运行，不恢复手动学习 UI。
+- **发送按钮与提示**：无法发送时使用柔和底色、边框和弱化箭头区分，保留原生禁用语义，光标为普通箭头。网页聊天、项目互通和模型选择等控件使用第5节的全站主题提示，不恢复默认白框；模型菜单打开时暂停其提示，不改变发送与菜单规则。
+- **云端接续与发送**：从项目互通转入云端时保留只读来源 `origin_link_id`，重试保持同一来源和请求身份。输入区明确显示提交中、已接受等待、结果待确认和重新编辑状态。云端训练按账号、项目与 `study_id` 主题共用长期记忆（默认 `gx-police-ai-exam`），来源 Link 不作为记忆主键；同主题复用已有云端历史并保留其可信来源，首次新建默认 Sol，之后可切模型共用同份记忆。普通项目代码聊天必须显式传训练主题才参与训练记忆。电脑离线的新训练草稿不进入电脑队列；会话控制区和离线提示提供「云端继续刷题」，不改电脑原任务。整条无附件「长期记忆化」由服务器完成存档并返回回执，浏览器不伪造电脑私有原档；未发送或保存失败保留草稿与请求编号，训练状态按身份取消且丢弃迟到响应。
 
 ---
 
@@ -102,8 +117,10 @@
 
 - **资讯页**：复用工作区外壳，保留精选发现、GitHub 发现、全部动态、分类/来源筛选、分页与原文链接。
 - **数据看板**：复用 `.workspace-panel` 外壳（不加全宽覆盖）；宽屏 `2:1:1` 三栏，`≤1000px` 公告整行 + 双卡并列，`≤700px` 单列。
-  - **「服务可用性」卡片**（[HomeUpdates.tsx](src/components/HomeUpdates.tsx)）：已接入真实 `GET /api/blog/v1/traffic/summary`（10 秒轮询，页面隐藏自动暂停）；无样本时如实展示 `idle`（`运行中 · 暂无近期流量`，**绝不伪造 100%**），接口异常显示错误与重试。
-  - **「实时并发与流量监测」面板**（[TrafficMonitorPanel.tsx](src/components/TrafficMonitorPanel.tsx)）：仅管理员登录时在看板下方展示，请求 `GET /api/blog/v1/admin/traffic/metrics`（3 秒轮询，支持暂停/恢复且暂停不多发请求、切后台自动暂停、切换账号取消请求），展示 RPS、在途/峰值并发、P50/P95/P99、4xx/5xx/429、Go 运行时、60 秒 SVG 趋势与 Top 归一化路由。
+  - **固定高度与页脚**：`/dashboard` 与 `/dashboard/traffic`（含尾斜杠）由独立 `dashboard-workspace.css` 固定于实际可见视口，保留共用页头、页脚与页面标题；正文 `.dashboard-content` 独立滚动，看板进度与回顶读取此容器，详情页不显示顶部横向进度线与悬浮回顶。宽屏卡片适应内容区高度、卡内长内容滚动；小屏卡片保持原排列，正文纵向滚动。手机短屏压缩品牌/原导航与非关键留白，保留44px触区、原AI下拉导航与完整内容；离开路由恢复自身视口变量和普通页面滚动。
+  - **监测详情密度**：压缩标题、指标卡、图表和表格间距，长内容在正文内滚动；暂停/恢复与立即刷新统一使用 `button secondary small`，不改轮询、取消和权限规则。新页正文自然归顶，不宣称已实现浏览器Back的内部位置恢复。
+  - **「服务可用性」卡片**（[HomeUpdates.tsx](src/components/HomeUpdates.tsx)）：接入真实 `GET /api/blog/v1/traffic/summary`（10 秒轮询，页面隐藏自动暂停）；卡片链接进入 `/dashboard/traffic` 独立详情页，键盘可达，错误重试是独立按钮且不误触导航。无样本时如实展示 `idle`（`运行中 · 暂无近期流量`，**绝不伪造 100%**），接口异常隐藏此前健康徽章和旧指标、显示错误与重试；新鲜请求成功后恢复指标。
+  - **「实时并发与流量监测」详情**（[TrafficMonitorView.tsx](src/views/TrafficMonitorView.tsx)、[TrafficMonitorPanel.tsx](src/components/TrafficMonitorPanel.tsx)）：看板不再常驻完整面板；详情页经当前管理员会话与资料校验后请求 `GET /api/blog/v1/admin/traffic/metrics`（3 秒轮询，支持暂停/恢复且暂停不多发请求、切后台自动暂停、切换账号取消请求），展示 RPS、在途/峰值并发、P50/P95/P99、4xx/5xx/429、Go 运行时、60 秒 SVG 趋势与 Top 归一化路由。未登录管理员只读公开概览并提供登录入口，不调用私有指标。图表统计也使用全站主题提示，不恢复 SVG 原生白框。
 - **已移除模块**：独立「学习资料」模块已移除，不得恢复导航、路由或接口调用（不删真实私有文件）。
 
 ---
@@ -132,7 +149,7 @@
 | --- | --- |
 | 共用框架、主题与滚动 | [App.tsx](src/App.tsx)、[style.css](src/style.css)、[PageScrollProgress.tsx](src/components/PageScrollProgress.tsx)、[useScrollActivity.ts](src/hooks/useScrollActivity.ts) |
 | 首页、天气、一言与画作 CDN | [HomeView.tsx](src/views/HomeView.tsx)、[home-layout.css](src/views/home-layout.css)、[editorial.css](src/views/editorial.css)、[WeatherCard.tsx](src/components/WeatherCard.tsx)、[DailyQuoteCard.tsx](src/components/DailyQuoteCard.tsx) |
-| AI 工作台、排版与附件 | [AIView.tsx](src/views/AIView.tsx)、[ai.css](src/views/ai.css)、[AIChatNavigator.tsx](src/components/AIChatNavigator.tsx)、[aiOutline.ts](src/lib/aiOutline.ts)、[AIBridgePanel.tsx](src/components/AIBridgePanel.tsx)、[AIProjectLinkPanel.tsx](src/components/AIProjectLinkPanel.tsx)、[aiAnswer.ts](src/lib/aiAnswer.ts)、[aiMath.ts](src/lib/aiMath.ts)、[AIBridgeMessageAttachments.tsx](src/components/AIBridgeMessageAttachments.tsx) |
+| AI 工作台、排版与附件 | [AIView.tsx](src/views/AIView.tsx)、[ai.css](src/views/ai.css)、[AIChatNavigator.tsx](src/components/AIChatNavigator.tsx)、[aiOutline.ts](src/lib/aiOutline.ts)、[AIBridgePanel.tsx](src/components/AIBridgePanel.tsx)、[AIProjectLinkPanel.tsx](src/components/AIProjectLinkPanel.tsx)、[aiAnswer.ts](src/lib/aiAnswer.ts)、[aiMath.ts](src/lib/aiMath.ts)、[AIBridgeMessageAttachments.tsx](src/components/AIBridgeMessageAttachments.tsx)、[AIProjectResourcesDialog.tsx](src/components/AIProjectResourcesDialog.tsx)、[AIResourceMemoryPanel.tsx](src/components/AIResourceMemoryPanel.tsx)、[AIActionHint.tsx](src/components/AIActionHint.tsx)、[useAIConversationActions.ts](src/hooks/useAIConversationActions.ts) |
 | 手机下拉面板与视口 | [AIMobileMenu.tsx](src/components/AIMobileMenu.tsx)、[useAIViewport.ts](src/hooks/useAIViewport.ts) |
 | 资讯、看板与流量监控 | [NewsView.tsx](src/views/NewsView.tsx)、[DashboardView.tsx](src/views/DashboardView.tsx)、[HomeUpdates.tsx](src/components/HomeUpdates.tsx)、[TrafficMonitorPanel.tsx](src/components/TrafficMonitorPanel.tsx) |
 | 账号、权限与 HTTP 客户端 | [AccountsView.tsx](src/views/AccountsView.tsx)、[AuthView.tsx](src/views/AuthView.tsx)、[http.ts](src/api/http.ts)、[session.ts](src/stores/session.ts) |
@@ -144,3 +161,9 @@
 | V2.0 | 2026-12-23 | 收口为无冲突 Evergreen 基线（原逐日日志归档 `.private/99-归档/`）；纳入项目双端互通、CLI 记录流与 `aiAnswer`/`aiMath` 渲染、联网搜索、粘贴封装与分片下载、顶部菜单/配对弹窗精简、以及数据看板实时并发与流量监测 |
 | V2.1 | 2026-12-24 | 移除 AI 输入栏底部「联网」按钮/标签，改为服务端默认智能联网；网页 AI 接入端到端 SSE 平滑流式吐字与自动通道兜底、切会话缓存防欢迎页闪烁，并将 AI/CLI 行内加粗升级为清透冰青（深色含极微柔光） |
 | V2.2 | 2026-12-25 | 全站补齐 A1–A5（网页/Codex/项目互通/快照切换防闪烁与按 token 隔离缓存）及 B1–B4（资讯/首页/后台列表同身份平滑过渡）；AI 聊天与项目互通统一升级为「策略 Y 新提问吸顶自然生长 + 底部居中单枚回底圆钮 + 滑动渐显两级对话目录（桌面右侧极简刻度导轨 / 手机全视口 Portal 底部抽屉）+ 回答底部复制与网页安全重试」 |
+| V2.3 | 2026-12-26 | 修复会话删除竞态与监控旧健康指标；资料改为保留会话的查看弹窗，补图片粘贴、预览焦点、目录移动、回底控件带、状态详情、消息动作与手动学习/记忆管理；云端接续保留来源，输入区显示发送反馈（本地候选，验证与上线另行记录） |
+| V2.4 | 2026-12-27 | 资料弹窗改为三页签、限高与引用分页；取消手填记忆，展示服务器确认的自动训练记忆和问答原文（本地候选，验证与上线另行记录） |
+| V2.5 | 2026-12-27 | 移除手动「学习」页签，只保留「资料 / 记忆」；已有记录和兼容能力保留。发送禁用状态改用按钮样式，发送提示跟随页面主题（当前本地候选，不提交、不上线） |
+| V2.6 | 2026-12-27 | 全站可见文字提示统一为主题浮层，包含模型选择与净化后Markdown链接；禁用控件使用普通光标；服务可用性卡片进入独立监测详情（当前本地候选，不提交、不上线） |
+| V2.7 | 2026-12-27 | 数据看板与监测详情固定可见高度和共用页脚，正文内部滚动；详情间距紧凑，轮询/刷新按钮统一（当前本地候选，不提交、不上线） |
+| V2.8 | 2026-12-27 | 服务可用性详情取消顶部横向阅读进度线和悬浮回顶，保留内部滚动（发布结果另行记录） |

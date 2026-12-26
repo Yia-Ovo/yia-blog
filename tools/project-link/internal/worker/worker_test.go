@@ -127,6 +127,16 @@ func (f *fakeM1Server) handler() http.Handler {
 		defer f.mu.Unlock()
 
 		switch r.URL.Path {
+		case "/api/blog/v1/device/ai/link/input/status":
+			var req protocol.InputStatusReq
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			for _, input := range f.inputs {
+				if input.LinkID == req.LinkID && input.RequestID == req.RequestID && input.SwitchEpoch == req.SwitchEpoch {
+					writeEnv(protocol.CodeOK, "OK", input)
+					return
+				}
+			}
+			writeEnv(400, "input not found", nil)
 		case "/api/blog/v1/device/ai/link/heartbeat":
 			var req protocol.HeartbeatReq
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -508,10 +518,13 @@ func TestWorkerInterruptTransitionsToUncertainAndForbidsReplay(t *testing.T) {
 	}
 	fakeSrv.reviewUncertain("req_uncertain_00001")
 
+	// 服务端完成回执先于本机收尾，必须同时等待两侧完成，避免把正常短暂running误报为失败。
 	waitUntil(t, 2*time.Second, func() bool {
 		fakeSrv.mu.Lock()
-		defer fakeSrv.mu.Unlock()
-		return fakeSrv.inputs[1].Status == protocol.InputCompleted
+		completed := fakeSrv.inputs[1].Status == protocol.InputCompleted
+		fakeSrv.mu.Unlock()
+		_, localState, localBlocked := w.Snapshot()
+		return completed && localState == protocol.WriterIdle && !localBlocked
 	})
 	if calls := exec.callCount(); calls != 2 {
 		t.Fatalf("expected exactly 2 calls (1 uncertain + 1 subsequent after review, never replaying uncertain), got %d", calls)

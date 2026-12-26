@@ -3,6 +3,7 @@ import { aiApi, type AIBridgeAttachment, type AIBridgePreviewVariant } from '../
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
 import { bridgeAttachmentSize, downloadBridgeAttachment } from '../lib/aiBridgeAttachments'
+import { restorePreviewFocus } from '../lib/aiInteraction'
 import UiIcon from './UiIcon'
 
 const emptyPreview = { src: '', loading: false, error: '' }
@@ -97,6 +98,7 @@ function BridgeImage({ value, threadID, onLoad }: { value: AIBridgeAttachment; t
   const { t } = useI18n()
   const frame = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLElement | null>(null)
   const [visible, setVisible] = useState(false)
   const [opened, setOpened] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
@@ -113,13 +115,13 @@ function BridgeImage({ value, threadID, onLoad }: { value: AIBridgeAttachment; t
     observer.observe(frame.current)
     return () => observer.disconnect()
   }, [])
-  function resetDialog() { download.cancel(); setShowOriginal(false); setOpened(false) }
+  function resetDialog() { download.cancel(); setShowOriginal(false); setOpened(false); restorePreviewFocus(dialog.current, trigger.current); trigger.current = null }
   function close() { download.cancel(); dialog.current?.close(); setShowOriginal(false); setOpened(false) }
   const activeSrc = original.src || display.src || thumbnail.src
   const activeFailed = original.src ? original.failed : display.src ? display.failed : thumbnail.failed
   const showingThumbnailPlaceholder = Boolean(!original.src && !display.src && thumbnail.src && (display.loading || original.loading))
   return <><figure ref={frame} className="ai-bridge-image">
-    <button type="button" className="ai-bridge-thumbnail" aria-label={t('查看图片 {name}', { name: value.name })} aria-busy={thumbnail.loading} onClick={() => { setVisible(true); setShowOriginal(false); setOpened(true); dialog.current?.showModal() }}>
+    <button type="button" className="ai-bridge-thumbnail" aria-label={t('查看图片 {name}', { name: value.name })} aria-busy={thumbnail.loading} onClick={event => { trigger.current = event.currentTarget; setVisible(true); setShowOriginal(false); setOpened(true); dialog.current?.showModal() }}>
       {thumbnail.src ? <img src={thumbnail.src} alt={value.name} width="128" height="96" loading="lazy" onLoad={onLoad} onError={thumbnail.failed} /> : <span className="ai-bridge-image-placeholder"><UiIcon name="eye" size={23} /><small>{t(thumbnail.loading ? '正在加载图片…' : '图片')}</small></span>}
     </button>
     <figcaption>{value.name}{thumbnail.error && <><small className="ai-bridge-preview-error">{t(thumbnail.error)}</small><button type="button" className="ai-bridge-preview-retry" onClick={thumbnail.retry}>{t('重新加载图片')}</button></>}</figcaption>

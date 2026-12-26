@@ -26,6 +26,7 @@ docs/golang/
 blog-server/uploads/
 
 # Local build and verification artifacts
+/.tmp/
 /.review-commit-prep/
 /.wrangler/
 /blog-web/cdn-dist/

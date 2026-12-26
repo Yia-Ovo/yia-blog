@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -40,7 +41,7 @@ func (a *ArticleDomainService) CreateArticle(ctx context.Context, articleDO *do.
 		logger.Warn("创建文章失败：标题不能为空", zap.String("title", articleDO.Title))
 		return common.ErrArticleTitleEmpty
 	}
-	if len(articleDO.Title) > 128 {
+	if utf8.RuneCountInString(articleDO.Title) > 128 {
 		logger.Warn("创建文章失败：标题超长", zap.String("title", articleDO.Title))
 		return common.ErrArticleTitleTooLong
 	}
@@ -261,7 +262,7 @@ func validateArticleUpdate(articleDO *do.ArticleDO) error {
 		logger.Warn("更新文章失败：标题不能为空", zap.Uint64("article_id", articleDO.ID))
 		return common.ParamErr
 	}
-	if len(articleDO.Title) > 128 {
+	if utf8.RuneCountInString(articleDO.Title) > 128 {
 		logger.Warn("更新文章失败：标题超长", zap.Uint64("article_id", articleDO.ID))
 		return common.ParamErr
 	}

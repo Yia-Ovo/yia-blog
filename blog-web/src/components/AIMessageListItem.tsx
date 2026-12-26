@@ -1,3 +1,4 @@
+import '../i18n/aiWorkspace'
 import type { AIAttachment, AIMessage } from '../api/ai'
 import type { LiveAIStreamState } from '../hooks/useAIConversationStream'
 import { useI18n } from '../i18n'
@@ -19,6 +20,10 @@ interface Props {
   onPreviewImage: (attachment: AIAttachment) => void
   onAttachmentLoad: () => void
   onRetry?: () => void
+  onEdit?: () => void
+  onWithdraw?: () => void
+  onStop?: () => void
+  operationDisabled?: boolean
 }
 
 export default function AIMessageListItem({
@@ -32,6 +37,10 @@ export default function AIMessageListItem({
   onPreviewImage,
   onAttachmentLoad,
   onRetry,
+  onEdit,
+  onWithdraw,
+  onStop,
+  operationDisabled = false,
 }: Props) {
   const { t } = useI18n()
   return <article className={`ai-message ai-message-${message.role}`}>
@@ -56,6 +65,11 @@ export default function AIMessageListItem({
         return <details key={index}><summary>{isWeb ? <a href={source.path} target="_blank" rel="noopener noreferrer">{source.path}</a> : `${source.path}:${source.line}`}<span>{t(isWeb ? '检索于' : '资料更新于')} {new Date(source.updated_at).toLocaleString()}</span></summary><pre>{source.excerpt}</pre></details>
       })}
     </details>}
+    {(onEdit || onWithdraw || onStop) && <div className="ai-message-operation">
+      {onEdit && <button type="button" className="ai-tool-button" disabled={operationDisabled} onClick={onEdit}>{t('重新编辑')}</button>}
+      {onWithdraw && <button type="button" className="ai-tool-button" disabled={operationDisabled} onClick={onWithdraw}>{t('撤回未开始提问')}</button>}
+      {onStop && <button type="button" className="ai-tool-button" disabled={operationDisabled} data-tooltip={t('操作不会自动回滚已执行的命令。')} onClick={onStop}>{t('停止本次回复')}</button>}
+    </div>}
     {message.role === 'assistant' && message.status !== 'pending' && (
       <AIMessageActions
         copyText={message.status === 'failed' ? '' : message.content}

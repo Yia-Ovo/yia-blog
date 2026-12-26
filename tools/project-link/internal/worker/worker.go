@@ -26,7 +26,6 @@ const (
 	defaultLeaseRenewInterval = 5 * time.Minute
 	defaultExecTimeout        = 15 * time.Minute
 	defaultReportTimeout      = 5 * time.Second
-	maxLocalTerminalQueue     = 16
 	maxTerminalContentRunes   = 4000
 )
 
@@ -92,6 +91,16 @@ type Config struct {
 	ApprovalBridge     *approval.Bridge
 	TerminalHub        *terminal.Hub
 	OnHandoffRequested func(ctx context.Context, handoffID, toSessionID string)
+	// InputReference 在锁外刷新并读取可信本机资料；不得提交或重放用户任务。
+	InputReference func(ctx context.Context, binding state.Binding) (text, digest string, err error)
+	// MemoryCommand 只处理本轮显式保存口令；成功回执必须来自持久化结果。
+	MemoryCommand func(ctx context.Context, binding state.Binding, input protocol.InputView) (ExecResult, bool, error)
+	// StudyPrepare 在模型启动前固定这一轮的共享训练版本，失败时不得执行模型。
+	StudyPrepare func(ctx context.Context, binding state.Binding, input protocol.InputView) (reference string, err error)
+	// StudyTurn 只补传已完成问答，不得再次执行模型或工具。
+	StudyTurn func(ctx context.Context, binding state.Binding, input protocol.InputView, answer string) error
+	// StudyAbort 只清理明确失败且无回答的准备记录，未知结果必须保留。
+	StudyAbort         func(ctx context.Context, binding state.Binding, input protocol.InputView) error
 	PollInterval       time.Duration
 	HeartbeatInterval  time.Duration
 	LeaseRenewInterval time.Duration
@@ -107,11 +116,6 @@ type claimedTask struct {
 	isTerminal bool
 }
 
-type terminalTask struct {
-	requestID string
-	content   string
-}
-
 // HandoffStopRequest 描述停写交接与两段式 Sol 激活参数。
 type HandoffStopRequest struct {
 	HandoffID   string
@@ -125,7 +129,8 @@ type HandoffStopRequest struct {
 type Worker struct {
 	cfg Config
 
-	handoffMu sync.Mutex
+	handoffMu  sync.Mutex
+	recoveryMu sync.Mutex
 
 	mu                   sync.Mutex
 	executor             EngineExecutor
@@ -139,11 +144,14 @@ type Worker struct {
 	execCancel           context.CancelFunc
 	lockHandle           *lock.Handle
 	wakeClaimCh          chan struct{}
-	terminalQueue        []terminalTask
 	handoffRunning       bool
 	pendingHandoff       *PendingHandoff
 	pendingHandoffPrefix string
 	pendingHandoffEpoch  uint64
+	referenceText        string
+	referenceDigest      string
+	referenceSentDigest  string
+	referenceSentEpoch   uint64
 }
 
 // New 创建 Worker 实例。
@@ -189,6 +197,10 @@ func New(cfg Config) (*Worker, error) {
 		binding:     cfg.Binding,
 		writerState: ws,
 		wakeClaimCh: make(chan struct{}, 1),
+	}
+	if cfg.Binding.RecoveryRequestID != "" || cfg.Binding.PendingFinalReport != nil {
+		w.uncertainBlocked = true
+		w.writerState = protocol.WriterUncertain
 	}
 	if cfg.Binding.PendingHandoffStage == protocol.HandoffWaitingSol && protocol.IsValidProjectLinkID(cfg.Binding.PendingHandoffID) {
 		w.stopping = true
@@ -286,8 +298,7 @@ func (w *Worker) HandleRealtimeEvent(ctx context.Context, ev realtime.Event) {
 			blocked := w.uncertainBlocked
 			w.mu.Unlock()
 			if blocked {
-				w.ClearUncertainBlock()
-				w.WakeClaim()
+				w.reconcileRecovery(ctx)
 			}
 		}
 
@@ -352,7 +363,7 @@ func (w *Worker) Snapshot() (state.Binding, string, bool) {
 func (w *Worker) TerminalStatus() (state.Binding, string, bool, int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	depth := len(w.terminalQueue)
+	depth := 0
 	if w.inFlight != nil {
 		depth++
 	}
@@ -360,7 +371,7 @@ func (w *Worker) TerminalStatus() (state.Binding, string, bool, int) {
 }
 
 // SubmitTerminalInput 接收来自本机终端客户端（yia-link chat）的输入，加入与手机共享的统一串行队列。
-func (w *Worker) SubmitTerminalInput(_ context.Context, rawContent string) (terminal.SendResponse, error) {
+func (w *Worker) SubmitTerminalInput(ctx context.Context, rawContent string) (terminal.SendResponse, error) {
 	content := strings.TrimSpace(rawContent)
 	if content == "" || !utf8.ValidString(content) || utf8.RuneCountInString(content) > maxTerminalContentRunes {
 		return terminal.SendResponse{}, fmt.Errorf("%w: content must be 1..%d valid UTF-8 runes", terminal.ErrInvalidInput, maxTerminalContentRunes)
@@ -384,28 +395,30 @@ func (w *Worker) SubmitTerminalInput(_ context.Context, rawContent string) (term
 		w.mu.Unlock()
 		return terminal.SendResponse{}, errors.New("execution blocked by unreviewed uncertain turn; review on web first")
 	}
-	if len(w.terminalQueue) >= maxLocalTerminalQueue {
-		w.mu.Unlock()
-		return terminal.SendResponse{}, terminal.ErrQueueFull
-	}
-	w.terminalQueue = append(w.terminalQueue, terminalTask{
-		requestID: reqID,
-		content:   content,
-	})
-	depth := len(w.terminalQueue)
-	if w.inFlight != nil {
-		depth++
-	}
+	b := w.binding
 	w.mu.Unlock()
+	// Both sources receive their sequence at server acceptance, then use the same Claim path.
+	requestCtx, cancel := context.WithTimeout(ctx, w.cfg.ReportTimeout)
+	defer cancel()
+	input, err := w.cfg.Client.MirrorInput(requestCtx, protocol.MirrorInputReq{
+		LinkID: b.LinkID, RequestID: reqID, InstanceID: b.InstanceID, SwitchEpoch: b.SwitchEpoch,
+		Content: content, Status: protocol.InputQueued,
+	})
+	if err != nil {
+		return terminal.SendResponse{}, err
+	}
+	if input == nil || input.RequestID != reqID || input.SwitchEpoch != b.SwitchEpoch {
+		return terminal.SendResponse{}, errors.New("terminal queue receipt could not be verified")
+	}
 
 	if w.cfg.TerminalHub != nil {
-		w.cfg.TerminalHub.PublishInputQueued("terminal", reqID, content, depth)
+		w.cfg.TerminalHub.PublishInputQueued("terminal", reqID, content, 0)
 	}
 	w.WakeClaim()
 	return terminal.SendResponse{
 		RequestID:  reqID,
 		Status:     protocol.InputQueued,
-		QueueDepth: depth,
+		QueueDepth: 0,
 	}, nil
 }
 

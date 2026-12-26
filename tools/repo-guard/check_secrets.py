@@ -196,40 +196,39 @@ def decode_text_bytes(raw: bytes) -> str | None:
 def scan_repository(repo_root: Path, staged_only: bool = False) -> tuple[list[str], int]:
     if staged_only:
         proc = subprocess.run(
-            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+            ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
             cwd=repo_root,
             capture_output=True,
-            text=True,
             check=False,
         )
     else:
         proc = subprocess.run(
-            ["git", "ls-files"],
+            ["git", "ls-files", "-z"],
             cwd=repo_root,
             capture_output=True,
-            text=True,
             check=False,
         )
     if proc.returncode != 0:
-        return [f"git file listing failed (rc={proc.returncode}): {proc.stderr.strip()}"], 0
+        return [f"git file listing failed (rc={proc.returncode})"], 0
 
     findings: list[str] = []
     scanned = 0
-    for raw_rel in proc.stdout.splitlines():
-        rel = raw_rel.strip().replace("\\", "/")
+    # -z 保留中文、空格与换行文件名，不会产生 Git 的 C 风格引号转义。
+    for raw_rel in proc.stdout.split(b"\0"):
+        rel = os.fsdecode(raw_rel)
         if not rel or should_skip_path(rel):
             continue
         if staged_only:
             raw = read_staged_blob(repo_root, rel)
             if raw is None:
+                findings.append(f"{rel}: cannot read staged file")
                 continue
         else:
             full = repo_root / rel
-            if not full.is_file():
-                continue
             try:
                 raw = full.read_bytes()
             except OSError:
+                findings.append(f"{rel}: cannot read tracked file")
                 continue
         text = decode_text_bytes(raw)
         if text is None:

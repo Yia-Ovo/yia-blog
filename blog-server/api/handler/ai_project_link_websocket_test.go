@@ -46,7 +46,7 @@ func projectLinkSocketPipe(t *testing.T, frames []byte) *projectLinkWebSocket {
 	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
 	go func() {
 		_, _ = client.Write(frames)
-		_ = client.Close()
+		// 保持对端到测试清理，避免缓冲读完后协议控制帧遇到提前关闭的管道。
 	}()
 	return &projectLinkWebSocket{conn: server, reader: bufio.NewReader(server)}
 }

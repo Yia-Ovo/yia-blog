@@ -9,6 +9,7 @@ const NovelView = lazy(() => import('./views/NovelView'))
 const NewsView = lazy(() => import('./views/NewsView'))
 // 首页随入口加载，避免主脚本执行后再串行下载首页模块；其他页面保持按需加载。
 const DashboardView = lazy(() => import('./views/DashboardView'))
+const TrafficMonitorView = lazy(() => import('./views/TrafficMonitorView'))
 const ArticleView = lazy(() => import('./views/ArticleView'))
 const AuthView = lazy(() => import('./views/AuthView'))
 const ArticlesView = lazy(() => import('./views/ArticlesView'))
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([{
   children: [
     { path: '/', element: <HomeView />, handle: { title: '文章' } },
     { path: '/dashboard', element: <DashboardView />, handle: { title: '数据看板' } },
+    { path: '/dashboard/traffic', element: <TrafficMonitorView />, handle: { title: '服务可用性' } },
     { path: '/novels', element: <NovelView />, handle: { title: '小说' } },
     { path: '/news', element: <NewsView />, handle: { title: '技术资讯' } },
     { path: '/articles/:id', element: <ArticleView />, handle: { title: '阅读' } },

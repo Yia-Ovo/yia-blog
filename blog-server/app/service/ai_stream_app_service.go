@@ -16,6 +16,8 @@ func (s *AIAppService) ConfigureStreamHub(hub repo.AIStreamHub) {
 
 func (s *AIAppService) providerByKey(key string) (repo.AIModelRepo, string) {
 	switch key {
+	case consts.AIModelSol:
+		return s.solProvider, s.solModel
 	case consts.AIModelGemini:
 		return s.geminiProvider, s.geminiModel
 	case consts.AIModelCC:
@@ -87,95 +89,88 @@ func (s *AIAppService) CheckConversationStreamAccess(ctx context.Context, adminI
 	}))
 }
 
-// generateModelReply 编排上游流式调用、零正文瞬时故障的跨通道自动 Failover 或单通道短退避重试，
-// 并将实时文本增量与通道状态推送至有界内存 streamHub。
+// generateModelReply 按有界健康缓存编排云通道；冷却期间跳过，到期由新问答单次探测。
+// 仅零正文且已分类的通道故障可以切换；内容拒绝、取消和已输出正文均停止切换。
 func (s *AIAppService) generateModelReply(
 	ctx context.Context,
 	adminID uint64,
 	conversationID, requestID, primaryKey, instructions string,
 	messages []do.AIModelMessage,
 ) (answer string, actualModelKey string, emittedAny bool, err error) {
+	if primaryKey == "" {
+		primaryKey = consts.AIModelDefault
+	}
 	actualModelKey = primaryKey
-	provider, _ := s.providerByKey(primaryKey)
-	if provider == nil {
+	// 兼容旧 Overview 默认项，但不向 nil Provider 发起调用。
+	available := make([]do.AIModelOption, 0, consts.AIModelHealthChannelCount)
+	for _, option := range s.modelOptions() {
+		if provider, _ := s.providerByKey(option.ID); provider != nil {
+			available = append(available, option)
+		}
+	}
+	plan := s.domain.BuildModelAttemptPlan(primaryKey, available)
+	if len(plan) == 0 {
 		return "", actualModelKey, false, errAIModelUnavailable
 	}
-	callProvider := func(target repo.AIModelRepo, key string) (string, error) {
-		if streamer, ok := target.(repo.AIStreamingModelRepo); ok {
-			return streamer.ReplyStream(ctx, instructions, messages, func(delta string) {
-				if delta == "" {
-					return
-				}
-				emittedAny = true
-				if s.streamHub != nil {
-					s.streamHub.PublishDelta(adminID, conversationID, requestID, key, delta)
-				}
-			})
+	cache := s.getModelHealthCache()
+	// 保留单通道瞬时故障的一次短退避；半开探测失败后会冷却，不能立即重试。
+	attempts := append([]string(nil), plan...)
+	if len(plan) == 1 {
+		attempts = append(attempts, plan[0])
+	}
+	var firstErr error
+	allowSingleRetry := false
+	for i, key := range attempts {
+		if ctx.Err() != nil {
+			return "", actualModelKey, emittedAny, ctx.Err()
 		}
-		ans, callErr := target.Reply(ctx, instructions, messages)
-		if callErr == nil && ans != "" {
-			emittedAny = true
-			if s.streamHub != nil {
-				s.streamHub.PublishDelta(adminID, conversationID, requestID, key, ans)
-			}
-		}
-		return ans, callErr
-	}
-
-	plan := s.domain.BuildModelAttemptPlan(primaryKey, s.modelOptions())
-	answer, err = callProvider(provider, primaryKey)
-	primaryErr := err
-	if err == nil || emittedAny || !s.domain.IsRetryableModelError(err) || ctx.Err() != nil {
-		return answer, actualModelKey, emittedAny, err
-	}
-
-	hasRemainingBudget := func() bool {
-		deadline, ok := ctx.Deadline()
-		return !ok || time.Until(deadline) > 10*time.Second
-	}
-	if len(plan) > 1 {
-		for _, fallbackKey := range plan[1:] {
-			if !hasRemainingBudget() {
+		if len(plan) == 1 && i == 1 {
+			if !allowSingleRetry {
 				break
 			}
-			fbProvider, _ := s.providerByKey(fallbackKey)
-			if fbProvider == nil {
-				continue
+			retryTimer := time.NewTimer(500 * time.Millisecond)
+			select {
+			case <-retryTimer.C:
+			case <-ctx.Done():
+				retryTimer.Stop()
+				return "", actualModelKey, emittedAny, ctx.Err()
 			}
+		}
+		lease, ok := cache.acquire(key)
+		if !ok {
 			if s.streamHub != nil {
-				s.streamHub.PublishStatus(adminID, conversationID, requestID, fallbackKey, "主通道响应超时，正在自动切换备用通道…")
+				s.streamHub.PublishStatus(adminID, conversationID, requestID, key, "模型通道正在冷却或恢复探测，本轮先跳过…")
 			}
-			fbAnswer, fbErr := callProvider(fbProvider, fallbackKey)
-			if fbErr == nil {
-				return fbAnswer, fallbackKey, emittedAny, nil
-			}
-			if emittedAny {
-				return "", fallbackKey, emittedAny, fbErr
-			}
-			// 所有备用通道也零输出失败时，保留主通道的明确可重试诊断与退额度判定。
-			err = primaryErr
+			continue
 		}
-		return "", actualModelKey, emittedAny, err
-	}
-
-	if hasRemainingBudget() {
-		if s.streamHub != nil {
-			s.streamHub.PublishStatus(adminID, conversationID, requestID, primaryKey, "上游短暂超时，正在自动重试…")
+		if key != primaryKey || i > 0 {
+			if s.streamHub != nil {
+				s.streamHub.PublishStatus(adminID, conversationID, requestID, key, "正在使用可用的备用模型通道…")
+			}
 		}
-		retryTimer := time.NewTimer(500 * time.Millisecond)
-		select {
-		case <-retryTimer.C:
-			retryAns, retryErr := callProvider(provider, primaryKey)
-			if retryErr == nil {
-				return retryAns, primaryKey, emittedAny, nil
+		actualModelKey = key
+		provider, _ := s.providerByKey(key)
+		answer, emittedAny, err = s.callHealthyModel(ctx, cache, lease, provider, key, adminID, conversationID, requestID, instructions, messages)
+		if err == nil || emittedAny || ctx.Err() != nil {
+			return answer, actualModelKey, emittedAny, err
+		}
+		if !s.domain.CanFallbackModelError(err) {
+			// 不透明备用错误立即停止；保留已知主故障的安全诊断与退款语义。
+			// 明确拒绝、参数错误或取消由 Domain 排除，不能被主故障覆盖。
+			if s.domain.KeepPrimaryModelFailure(firstErr, err) {
+				return "", actualModelKey, false, firstErr
 			}
-			if emittedAny {
-				return "", primaryKey, emittedAny, retryErr
-			}
-			return "", primaryKey, emittedAny, primaryErr
-		case <-ctx.Done():
-			retryTimer.Stop()
+			return answer, actualModelKey, emittedAny, err
+		}
+		if firstErr == nil {
+			firstErr = err
+			allowSingleRetry = lease.probe == 0 && s.domain.IsRetryableModelError(err)
 		}
 	}
-	return "", actualModelKey, emittedAny, err
+	if firstErr != nil {
+		// 全通道零正文故障时保留最初诊断与原有额度退回判断。
+		return "", actualModelKey, false, firstErr
+	}
+	// 已配置通道均处于冷却：立即结束，不向上游重复发请求，额度按零正文超时退回。
+	return "", actualModelKey, false, &repo.AIModelError{Kind: repo.AIModelErrorTimeout}
 }

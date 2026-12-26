@@ -34,6 +34,10 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 		private.POST("/bridge/attachment", h.UploadBridgeAttachment)
 		private.POST("/bridge/attachment/preview", h.PreviewBridgeAttachment)
 		private.POST("/bridge/attachment/download", h.DownloadAdminBridgeAttachment)
+		private.GET("/learning", h.ListLearning)
+		private.POST("/learning", h.SaveLearning)
+		private.POST("/learning/delete", h.DeleteLearning)
+		g.POST("/message/action", h.MessageAction)
 		g.POST("/send", h.Send)
 		g.POST("/memory", h.SetMemory)
 		g.POST("/delete", h.DeleteConversation)
@@ -54,6 +58,8 @@ func (r *Router) aiRouter(v1 *gin.RouterGroup) {
 		bridge.POST("/attachment", h.DownloadBridgeAttachment)
 	}
 	r.aiProjectLinkRouter(v1)
+	r.aiProjectLinkRecoveryRouter(v1)
+	r.aiStudyRouter(v1)
 }
 
 func (r *Router) aiProjectLinkRouter(v1 *gin.RouterGroup) {

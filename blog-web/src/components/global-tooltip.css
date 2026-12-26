@@ -1,0 +1,4 @@
+.global-tooltip { position: fixed; inset: auto; z-index: 3000; margin: 0; padding: 8px 11px; box-sizing: border-box; width: max-content; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); font: 12px/1.55 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"] { cursor: default; }
+.availability-details-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+@media (forced-colors: active) { .global-tooltip { background: Canvas; color: CanvasText; border-color: CanvasText; } }

@@ -77,10 +77,10 @@ export default function NovelReadingMenu({ chapterID }: { chapterID: number }) {
       <Link className="reading-menu-overview" to="/novels">{t('前往作品页')}<UiIcon name="arrow" size={14} /></Link>
     </div>}
     <nav className="reading-menu-bar" aria-label={t('阅读菜单')}>
-      <button type="button" className="reading-menu-drag" aria-label={t('拖动阅读菜单')} title={t('拖动调整位置，也可用方向键移动，Home 键复位')} {...floating.handle}><UiIcon name="grip" size={18} /></button>
-      {previous ? <Link to={`/articles/${previous.id}`} title={previous.title}><UiIcon name="back" size={17} /><span>{t('上一章')}</span></Link> : <button type="button" disabled title={chapters.pending ? t('正在加载章节…') : t('没有可用的上一章')}><UiIcon name="back" size={17} /><span>{t('上一章')}</span></button>}
+      <button type="button" className="reading-menu-drag" aria-label={t('拖动阅读菜单')} data-tooltip={t('拖动调整位置，也可用方向键移动，Home 键复位')} {...floating.handle}><UiIcon name="grip" size={18} /></button>
+      {previous ? <Link to={`/articles/${previous.id}`} data-tooltip={previous.title}><UiIcon name="back" size={17} /><span>{t('上一章')}</span></Link> : <button type="button" disabled data-tooltip={chapters.pending ? t('正在加载章节…') : t('没有可用的上一章')}><UiIcon name="back" size={17} /><span>{t('上一章')}</span></button>}
       <button ref={toggle} type="button" aria-expanded={open} aria-controls={open ? panelID : undefined} onClick={() => setOpen((value) => !value)}><UiIcon name="book" size={17} /><span>{t('目录')}</span></button>
-      {next ? <Link to={`/articles/${next.id}`} title={next.title}><span>{t('下一章')}</span><UiIcon name="arrow" size={17} /></Link> : <button type="button" disabled title={chapters.pending ? t('正在加载章节…') : t('没有可用的下一章')}><span>{t('下一章')}</span><UiIcon name="arrow" size={17} /></button>}
+      {next ? <Link to={`/articles/${next.id}`} data-tooltip={next.title}><span>{t('下一章')}</span><UiIcon name="arrow" size={17} /></Link> : <button type="button" disabled data-tooltip={chapters.pending ? t('正在加载章节…') : t('没有可用的下一章')}><span>{t('下一章')}</span><UiIcon name="arrow" size={17} /></button>}
       <button type="button" onClick={backToTop}><UiIcon name="up" size={17} /><span>{t('回顶部')}</span></button>
     </nav>
   </div>, document.body)

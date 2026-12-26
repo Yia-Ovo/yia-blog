@@ -1,6 +1,7 @@
 package ioc
 
 import (
+	appSrv "blog-server/app/service"
 	"blog-server/common/consts"
 	"blog-server/config"
 	"blog-server/domain/do"
@@ -71,6 +72,9 @@ func TestCCAndNeonRemainIndependentWithResponsesDefault(t *testing.T) {
 	if providers.defaultProvider == nil || providers.ccProvider == nil || providers.geminiProvider == nil {
 		t.Fatal("three configured providers were not independently assembled")
 	}
+	if sol := newAISolProvider(cfg); sol == nil || sol == providers.defaultProvider || sol == providers.ccProvider || sol == providers.geminiProvider {
+		t.Fatal("main Responses configuration did not assemble an independent Sol provider")
+	}
 	for _, sample := range []struct {
 		provider domainRepo.AIModelRepo
 		answer   string
@@ -81,8 +85,15 @@ func TestCCAndNeonRemainIndependentWithResponsesDefault(t *testing.T) {
 		}
 	}
 	overview, err := aiProviderTestApp(t, cfg).Overview(context.Background(), 1)
-	if err != nil || len(overview.Models) != 3 || overview.Models[0].ID != consts.AIModelDefault || overview.Models[1].ID != consts.AIModelCC || overview.Models[1].Name != "CC" || overview.Models[2].ID != consts.AIModelGemini || overview.Models[2].Name != "Neon" {
-		t.Fatalf("website did not distinguish CC and legacy Gemini/Neon: %+v %v", overview, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaultModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelDefault)
+	ccModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelCC)
+	neonModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelGemini)
+	solModel := aiProviderTestModelByID(t, overview.Models, consts.AIModelSol)
+	if len(overview.Models) != 4 || defaultModel.Model != "default-test" || ccModel.Name != "CC" || ccModel.Model != "cc-test" || neonModel.Name != "Neon" || neonModel.Model != "neon-test" || solModel.Name != "Sol" || solModel.Model != appSrv.AISolModelName {
+		t.Fatalf("website did not distinguish independent default/Sol/CC/Neon models: %+v", overview.Models)
 	}
 }
 

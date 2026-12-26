@@ -44,13 +44,14 @@ func TestAIDomainBuildCloudSyncDeltaFiltersRedactsAndRespectsCursor(t *testing.T
 		t.Fatalf("expected only project conversation, got %+v", view.Conversations)
 	}
 	msgs := view.Conversations[0].Messages
-	if len(msgs) != 2 || msgs[0].ID != "m2" || msgs[1].ID != "m4" {
+	// after 兼容入口现在按会话更新导出完整已完成消息，旧消息由本机 ID 去重。
+	if len(msgs) != 3 || msgs[0].ID != "m1" || msgs[1].ID != "m2" || msgs[2].ID != "m4" {
 		t.Fatalf("unexpected filtered messages: %+v", msgs)
 	}
-	if strings.Contains(msgs[0].Content, "sk-secretkey") || !strings.Contains(msgs[0].Content, "[凭据已隐藏]") {
-		t.Fatalf("secret not redacted: %q", msgs[0].Content)
+	if strings.Contains(msgs[1].Content, "sk-secretkey") || !strings.Contains(msgs[1].Content, "[凭据已隐藏]") {
+		t.Fatalf("secret not redacted: %q", msgs[1].Content)
 	}
-	if !view.LatestAt.Equal(t0.Add(5 * time.Minute)) || view.HasMore {
+	if !view.LatestAt.Equal(t0.Add(5*time.Minute)) || view.HasMore {
 		t.Fatalf("unexpected cursor/hasMore: latest=%v hasMore=%v", view.LatestAt, view.HasMore)
 	}
 

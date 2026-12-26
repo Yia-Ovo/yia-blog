@@ -14,11 +14,12 @@ import (
 )
 
 type serialCheckClient struct {
-	mu           sync.Mutex
-	mobileQueue  []protocol.InputView
-	mirrorReqs   []protocol.MirrorInputReq
-	reportReqs   []protocol.ReportReq
-	nextSeq      uint64
+	mu          sync.Mutex
+	mobileQueue []protocol.InputView
+	mirrorReqs  []protocol.MirrorInputReq
+	reportReqs  []protocol.ReportReq
+	nextSeq     uint64
+	receipts    map[string]protocol.InputView
 }
 
 func (c *serialCheckClient) Register(context.Context, protocol.RegisterReq) (*protocol.LinkView, error) {
@@ -34,10 +35,16 @@ func (c *serialCheckClient) MirrorInput(_ context.Context, req protocol.MirrorIn
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.mirrorReqs = append(c.mirrorReqs, req)
-	if req.Status == protocol.InputRunning {
+	if req.Status == protocol.InputQueued {
+		for i := range c.mobileQueue {
+			if c.mobileQueue[i].Sequence == 0 {
+				c.nextSeq++
+				c.mobileQueue[i].Sequence = c.nextSeq
+			}
+		}
 		c.nextSeq++
 	}
-	return &protocol.InputView{
+	input := protocol.InputView{
 		RequestID:   req.RequestID,
 		LinkID:      req.LinkID,
 		SwitchEpoch: req.SwitchEpoch,
@@ -45,7 +52,15 @@ func (c *serialCheckClient) MirrorInput(_ context.Context, req protocol.MirrorIn
 		Source:      "terminal",
 		Content:     req.Content,
 		Status:      req.Status,
-	}, nil
+	}
+	if req.Status == protocol.InputQueued {
+		c.mobileQueue = append(c.mobileQueue, input)
+	}
+	if c.receipts == nil {
+		c.receipts = map[string]protocol.InputView{}
+	}
+	c.receipts[req.RequestID] = input
+	return &input, nil
 }
 func (c *serialCheckClient) Claim(context.Context, protocol.ClaimReq) (*protocol.ClaimResp, error) {
 	c.mu.Lock()
@@ -55,15 +70,30 @@ func (c *serialCheckClient) Claim(context.Context, protocol.ClaimReq) (*protocol
 	}
 	next := c.mobileQueue[0]
 	c.mobileQueue = c.mobileQueue[1:]
-	c.nextSeq++
-	next.Sequence = c.nextSeq
+	if next.Sequence == 0 {
+		c.nextSeq++
+		next.Sequence = c.nextSeq
+	}
 	return &protocol.ClaimResp{Input: &next, Lease: "lease_test_0001"}, nil
 }
 func (c *serialCheckClient) Report(_ context.Context, req protocol.ReportReq) (*protocol.ReportResp, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reportReqs = append(c.reportReqs, req)
+	if c.receipts == nil {
+		c.receipts = map[string]protocol.InputView{}
+	}
+	input := c.receipts[req.RequestID]
+	input.RequestID, input.LinkID, input.SwitchEpoch, input.Status = req.RequestID, req.LinkID, req.SwitchEpoch, req.Phase
+	c.receipts[req.RequestID] = input
 	return &protocol.ReportResp{Input: protocol.InputView{RequestID: req.RequestID, Status: req.Phase}}, nil
+}
+
+func (c *serialCheckClient) InputStatus(_ context.Context, req protocol.InputStatusReq) (*protocol.InputView, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	input := c.receipts[req.RequestID]
+	return &input, nil
 }
 func (c *serialCheckClient) UploadLedger(context.Context, protocol.LedgerReq) (*protocol.SessionLedgerView, error) {
 	return nil, nil
@@ -212,21 +242,26 @@ func TestWorkerUnifiedSerialQueueTerminalAndMobileSync(t *testing.T) {
 		t.Fatalf("expected both mobile and terminal turns in unified stream, got %+v", snap.RecentTurns)
 	}
 
-	// Verify MirrorInput was called with running -> completed for terminal turn.
+	// The terminal is accepted into the same queue; both sources then use Claim/Report.
 	devClient.mu.Lock()
 	var sawRunning, sawCompleted bool
-	for _, m := range devClient.mirrorReqs {
-		if m.Content == "from-terminal" && m.Status == protocol.InputRunning {
+	for _, m := range devClient.reportReqs {
+		if m.Phase == protocol.InputRunning {
 			sawRunning = true
 		}
-		if m.Content == "from-terminal" && m.Status == protocol.InputCompleted && m.Answer == "reply:from-terminal" {
+		if m.Phase == protocol.InputCompleted && m.Answer == "reply:from-terminal" {
 			sawCompleted = true
 		}
 	}
 	devClient.mu.Unlock()
 	if !sawRunning || !sawCompleted {
-		t.Fatalf("expected MirrorInput running->completed for terminal turn; sawRunning=%v sawCompleted=%v", sawRunning, sawCompleted)
+		t.Fatalf("expected unified Report running->completed; sawRunning=%v sawCompleted=%v", sawRunning, sawCompleted)
 	}
+	exec.mu.Lock()
+	if len(exec.order) < 2 || exec.order[0] != "from-mobile" || exec.order[1] != "from-terminal" {
+		t.Errorf("accepted input order changed: %v", exec.order)
+	}
+	exec.mu.Unlock()
 
 	// Verify uncertain failure blocks further terminal submissions (fail-closed, no replay).
 	exec.failNext.Store(true)

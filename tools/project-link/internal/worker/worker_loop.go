@@ -46,11 +46,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		defer wg.Done()
 		defer close(execDone)
 		for task := range taskCh {
-			if task.isTerminal {
-				w.executeTerminalTask(ctx, task)
-			} else {
-				w.executeClaimedTask(ctx, task)
-			}
+			w.executeClaimedTask(ctx, task)
 		}
 	}()
 
@@ -141,6 +137,7 @@ func (w *Worker) Run(ctx context.Context) error {
 }
 
 func (w *Worker) sendHeartbeat(ctx context.Context) {
+	w.reconcileRecovery(ctx)
 	w.mu.Lock()
 	b := w.binding
 	ws := w.writerState
@@ -174,8 +171,15 @@ func (w *Worker) sendHeartbeat(ctx context.Context) {
 		return
 	}
 	if wasUncertain && link != nil && link.WriterState != "" && link.WriterState != protocol.WriterUncertain {
-		w.ClearUncertainBlock()
-		w.WakeClaim()
+		w.mu.Lock()
+		hasLocalReceipt := w.binding.RecoveryRequestID != "" || w.binding.PendingFinalReport != nil
+		w.mu.Unlock()
+		if hasLocalReceipt {
+			w.reconcileRecovery(ctx)
+		} else if link.WriterState == protocol.WriterIdle {
+			w.ClearUncertainBlock()
+			w.WakeClaim()
+		}
 	}
 }
 
@@ -195,47 +199,7 @@ func (w *Worker) markUncertainBlocked() {
 }
 
 func (w *Worker) tryDispatchOnce(ctx context.Context, taskCh chan<- claimedTask) {
-	if w.tryPopTerminalTask(ctx, taskCh) {
-		return
-	}
 	w.tryClaimOnce(ctx, taskCh)
-}
-
-func (w *Worker) tryPopTerminalTask(ctx context.Context, taskCh chan<- claimedTask) bool {
-	w.mu.Lock()
-	if w.stopping || w.uncertainBlocked || w.inFlight != nil || !w.binding.Enabled || len(w.terminalQueue) == 0 {
-		w.mu.Unlock()
-		return false
-	}
-	next := w.terminalQueue[0]
-	w.terminalQueue = w.terminalQueue[1:]
-	b := w.binding
-	task := claimedTask{
-		input: protocol.InputView{
-			RequestID:       next.requestID,
-			LinkID:          b.LinkID,
-			SwitchEpoch:     b.SwitchEpoch,
-			Source:          "terminal",
-			Engine:          b.Engine,
-			NativeSessionID: b.NativeSessionID,
-			Content:         next.content,
-			Status:          protocol.InputRunning,
-		},
-		epoch:      b.SwitchEpoch,
-		isTerminal: true,
-	}
-	w.inFlight = &task
-	w.inFlightDone = make(chan struct{})
-	w.writerState = protocol.WriterRunning
-	w.mu.Unlock()
-
-	select {
-	case taskCh <- task:
-		return true
-	case <-ctx.Done():
-		w.finishInFlight(false)
-		return true
-	}
 }
 
 func (w *Worker) tryClaimOnce(ctx context.Context, taskCh chan<- claimedTask) {

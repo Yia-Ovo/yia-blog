@@ -26,6 +26,8 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '模型回答未完整返回，请稍后重新发送。本次未消耗每日额度。': { en: 'The model did not return a complete answer. Please try again later. No daily quota was used.', ja: 'モデルから完全な回答が返されませんでした。しばらくして再試行してください。本日の利用回数は消費されていません。', vi: 'Mô hình chưa trả về câu trả lời đầy đủ. Vui lòng thử lại sau. Không trừ hạn mức hằng ngày.' },
   '主通道响应超时，正在自动切换备用通道…': { en: 'Primary channel timed out. Switching to a fallback channel…', ja: '主チャンネルがタイムアウトしました。予備チャンネルへ自動切替中…', vi: 'Kênh chính quá thời gian chờ. Đang tự động chuyển sang kênh dự phòng…' },
   '上游短暂超时，正在自动重试…': { en: 'Upstream timed out briefly. Retrying automatically…', ja: '上流で一時的なタイムアウトが発生しました。自動再試行中…', vi: 'Dịch vụ nguồn tạm quá thời gian chờ. Đang tự động thử lại…' },
+  '模型通道正在冷却或恢复探测，本轮先跳过…': { en: 'This model channel is cooling down or being checked for recovery. Skipping it for this reply…', ja: 'モデルチャンネルは待機中または復旧確認中です。今回の回答ではスキップします…', vi: 'Kênh mô hình đang tạm nghỉ hoặc được kiểm tra phục hồi. Bỏ qua kênh này cho câu trả lời hiện tại…' },
+  '正在使用可用的备用模型通道…': { en: 'Using an available fallback model channel…', ja: '利用可能な予備モデルチャンネルを使用しています…', vi: 'Đang dùng kênh mô hình dự phòng khả dụng…' },
   '冰青': { en: 'Teal', ja: '青碧', vi: 'Xanh ngọc' },
   '素雅': { en: 'Clean', ja: '素雅', vi: 'Tối giản' },
   '切换为素雅文档排版': { en: 'Switch to clean document style', ja: 'シンプルなドキュメント表示に切替', vi: 'Chuyển sang kiểu tài liệu tối giản' },

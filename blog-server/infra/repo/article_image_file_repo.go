@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 var storedArticleImageName = regexp.MustCompile(`^[a-f0-9]{64}\.(png|jpg)$`)
@@ -102,11 +103,18 @@ func (r *ArticleImageFileRepo) Save(ctx context.Context, data []byte) (string, e
 		return "", err
 	}
 	if err := publishArticleImageFile(tempName, filepath.Join(r.directory, name)); err != nil {
-		// 不同实例并发保存同一内容时，Windows 不允许替换已有文件，可复用已完整落盘的图片。
-		if existing, readErr := r.Read(ctx, name); readErr == nil && bytes.Equal(existing.Data, data) {
-			return name, nil
+		// 发布不覆盖已有目标；并发去重必须完整读取并核验，不能仅凭目标存在判断成功。
+		existing, readErr := r.Read(ctx, name)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return "", contextErr
 		}
-		return "", err
+		if readErr != nil {
+			return "", errors.Join(err, readErr)
+		}
+		if !bytes.Equal(existing.Data, data) {
+			return "", errors.New("article image hash collision")
+		}
+		return name, nil
 	}
 	return name, nil
 }
@@ -117,6 +125,30 @@ func (r *ArticleImageFileRepo) Read(ctx context.Context, name string) (*do.Artic
 	}
 	if !storedArticleImageName.MatchString(name) {
 		return nil, domainrepo.ErrArticleImageNotFound
+	}
+	// Windows 外部句柄可能短暂阻止读取；总等待最多 195ms，取消立即结束等待。
+	delay := 5 * time.Millisecond
+	for attempt := 0; ; attempt++ {
+		result, err := r.readOnce(ctx, name)
+		if err == nil || !retryableArticleImageRead(err) || attempt >= 11 {
+			return result, err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		if delay < 20*time.Millisecond {
+			delay *= 2
+		}
+	}
+}
+
+func (r *ArticleImageFileRepo) readOnce(ctx context.Context, name string) (*do.ArticleImage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	path := filepath.Join(r.directory, name)
 	info, err := os.Lstat(path)
@@ -129,7 +161,7 @@ func (r *ArticleImageFileRepo) Read(ctx context.Context, name string) (*do.Artic
 	if !info.Mode().IsRegular() || info.Size() > consts.ArticleImageMaxStoredBytes {
 		return nil, domainrepo.ErrArticleImageNotFound
 	}
-	file, err := os.Open(path)
+	file, err := openArticleImageReadFile(path)
 	if err != nil {
 		return nil, err
 	}

@@ -24,6 +24,7 @@ type SolAdapterConfig struct {
 	PreArgs         []string
 	Env             []string
 	WorkDir         string
+	Model           string // 可选真实模型名；空值保持既有app-server默认行为。
 	Endpoint        string // 可选 ws://127.0.0.1:<port> 端点；为空时默认使用 stdio:// 子进程模式
 	BearerToken     string // 可选 ws 认证 Bearer Token
 	StartupTimeout  time.Duration
@@ -625,9 +626,8 @@ func (a *SolAdapter) startStdioProcess() (solTransport, *worker.ExecResult, erro
 	}
 	stderrBuf := &boundedBuffer{limit: maxCapturedStderrBytes}
 	cmd.Stderr = stderrBuf
-
-	if err := cmd.Start(); err != nil {
-		cancelProc()
+	tree, err := startManagedProcess(cmd, cancelProc)
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -638,6 +638,7 @@ func (a *SolAdapter) startStdioProcess() (solTransport, *worker.ExecResult, erro
 		waitDone:   make(chan error, 1),
 		stderr:     stderrBuf,
 		cancelProc: cancelProc,
+		tree:       tree,
 	}
 
 	go func() {
@@ -698,19 +699,6 @@ type rpcCallError struct {
 
 func (e *rpcCallError) Error() string {
 	return fmt.Sprintf("json-rpc error (%d): %s", e.code, e.message)
-}
-
-func (a *SolAdapter) sendRPCRequest(ctx context.Context, tr solTransport, id int64, method string, params any) error {
-	raw, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  method,
-		"params":  params,
-	})
-	if err != nil {
-		return err
-	}
-	return tr.writeMessage(ctx, raw)
 }
 
 func (a *SolAdapter) sendRPCNotification(ctx context.Context, tr solTransport, method string, params any) error {

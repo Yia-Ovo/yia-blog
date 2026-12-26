@@ -82,6 +82,12 @@ func TestArticleImageAtomicHashStorageAndPathSafety(t *testing.T) {
 			if _, err := first.Read(context.Background(), expected); err == nil {
 				t.Fatal("changed immutable content served")
 			}
+			if _, err := second.Save(context.Background(), data); err == nil {
+				t.Fatal("corrupted immutable target was accepted or replaced")
+			}
+			if kept, err := os.ReadFile(filepath.Join(directory, expected)); err != nil || string(kept) != "tampered" {
+				t.Fatalf("corrupted immutable target was overwritten: %q %v", kept, err)
+			}
 		})
 	}
 }

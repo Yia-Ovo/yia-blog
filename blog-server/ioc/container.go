@@ -176,6 +176,12 @@ func NewContainer(
 		infraRepo.NewAIImportFileRepo(ai.ImportsDir),
 	)
 	c.AIApp.ConfigureDefaultModelName(providers.defaultName)
+	if sol := newAISolProvider(ai); sol != nil {
+		c.AIApp.ConfigureSol(sol, appSrv.AISolModelName)
+	}
+	if ai.DataDir != "" {
+		c.AIApp.ConfigureStudyMemory(infraRepo.NewAIStudyMemoryFileRepo(filepath.Join(filepath.Dir(ai.DataDir), "study-memory")), domainSrv.NewAIStudyMemoryDomainService())
+	}
 	c.AIStreamHub = infraRepo.NewAIStreamHub()
 	c.AIApp.ConfigureStreamHub(c.AIStreamHub)
 	if ai.ImportsDir != "" {
@@ -205,6 +211,7 @@ func NewContainer(
 	}
 	c.AIProjectLinkRepo = infraRepo.NewAIProjectLinkFileRepo(projectLinkDir)
 	c.AIProjectLinkDomain = domainSrv.NewAIProjectLinkDomainService(aiDomain)
+	c.AIApp.ConfigureProjectLinks(c.AIProjectLinkRepo, c.AIProjectLinkDomain)
 	c.AIProjectLinkApp = appSrv.NewAIProjectLinkAppService(c.AIProjectLinkDomain, aiDomain, c.AIProjectLinkRepo, bridgeRepo, ai.Enabled && projectLinkDir != "")
 	c.AIProjectLinkRealtime = infraRepo.NewAIProjectLinkRealtimeHub()
 	c.AIProjectLinkApp.ConfigureRealtimeHub(c.AIProjectLinkRealtime)

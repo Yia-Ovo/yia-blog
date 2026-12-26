@@ -11,8 +11,9 @@ var errCloudSyncReadOnly = errors.New("ai cloud sync read-only completed")
 
 // AICloudSyncCommand 封装电脑开机拉取云端 project 对话增量的请求参数，不耦合 HTTP DTO。
 type AICloudSyncCommand struct {
-	After time.Time
-	Limit int
+	Cursor string
+	After  time.Time
+	Limit  int
 }
 
 // CloudSync 仅凭已配对设备 Bearer Token 只读拉取所有者在云端产生的 project 模式已完成问答增量，不写回任何服务端状态。
@@ -37,7 +38,7 @@ func (s *AIAppService) CloudSync(ctx context.Context, token string, cmd AICloudS
 
 	var result *do.AICloudSyncView
 	readErr := s.states.Update(ctx, id, func(st *do.AIState) error {
-		view, err := s.domain.BuildCloudSyncDelta(a, st, cmd.After, cmd.Limit)
+		view, err := s.domain.BuildCloudSyncDelta(a, st, cmd.After, cmd.Limit, cmd.Cursor)
 		if err != nil {
 			return err
 		}

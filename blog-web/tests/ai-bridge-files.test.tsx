@@ -152,7 +152,7 @@ it('keeps two long official-style document names visible and uploads distinct co
   expect(labels).toHaveLength(2)
   for (const [index, label] of labels.entries()) {
     expect(label.textContent).toContain(files[index]!.name)
-    expect(label.title).toBe(files[index]!.name)
+    expect(label.dataset.tooltip).toBe(files[index]!.name)
   }
   expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bridge/attachment'))).toBe(false)
@@ -176,7 +176,7 @@ it.each([false, true])('keeps the valid file from a mixed selection and preserve
   await chooseFiles(invalidFirst ? [invalid, valid] : [valid, invalid])
   const labels = Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span'))
   expect(labels).toHaveLength(2)
-  expect(labels.map(value => value.title)).toEqual([existing.name, valid.name])
+  expect(labels.map(value => value.dataset.tooltip)).toEqual([existing.name, valid.name])
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('保留这段原问题')
   const error = container.querySelector('.ai-composer [role="alert"]')?.textContent
   expect(error).toContain(invalid.name)
@@ -208,7 +208,7 @@ it('displays the phone source filenames and uploads their compatible names with 
   }))
   await openOriginal(); await chooseFiles(files)
   const labels = Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span'))
-  expect(labels.map(label => label.title)).toEqual(files.map(file => file.name))
+  expect(labels.map(label => label.dataset.tooltip)).toEqual(files.map(file => file.name))
   for (const [index, label] of labels.entries()) {
     expect(label.textContent).toContain(files[index]!.name)
     expect(label.textContent).toContain(`发送文件名：${files[index]!.name.replace(/:/g, '：')}`)
@@ -272,7 +272,7 @@ it.each([
   expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(2)
   expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('原来的两个文件问题')
   await changeQuestion('修改问题后继续比较这两个原文件')
-  expect(Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span')).map(value => value.title)).toEqual(files.map(value => value.name))
+  expect(Array.from(container.querySelectorAll<HTMLElement>('.ai-attachment-draft > span')).map(value => value.dataset.tooltip)).toEqual(files.map(value => value.name))
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await sends[1] })
   expect(uploads).toHaveLength(5); expect(requests).toHaveLength(2)
   expect(uploads[3]?.id).not.toBe(uploads[1]?.id)

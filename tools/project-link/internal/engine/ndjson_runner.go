@@ -125,6 +125,8 @@ type ndjsonProcess struct {
 	cancelProc context.CancelFunc
 	writeMu    sync.Mutex
 	closeOnce  sync.Once
+	tree       processTree
+	stopErr    error
 }
 
 func (p *ndjsonProcess) writeLine(payload []byte) error {
@@ -147,28 +149,6 @@ func (p *ndjsonProcess) readLine(ctx context.Context) ([]byte, error) {
 		}
 		return res.line, res.err
 	}
-}
-
-func (p *ndjsonProcess) stop(grace time.Duration) error {
-	var waitErr error
-	p.closeOnce.Do(func() {
-		p.writeMu.Lock()
-		_ = p.stdin.Close()
-		p.writeMu.Unlock()
-
-		timer := time.NewTimer(grace)
-		defer timer.Stop()
-		select {
-		case waitErr = <-p.waitDone:
-		case <-timer.C:
-			p.cancelProc()
-			if p.cmd.Process != nil {
-				_ = p.cmd.Process.Kill()
-			}
-			waitErr = <-p.waitDone
-		}
-	})
-	return waitErr
 }
 
 // NDJSONRunner 承接 agy / claude 共享的子进程生命周期、单写者串行输入、NDJSON 读写、
@@ -354,8 +334,7 @@ func (r *NDJSONRunner) Stop(ctx context.Context) error {
 			grace = rem
 		}
 	}
-	_ = proc.stop(grace)
-	return nil
+	return proc.stop(grace)
 }
 
 func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string) (*ndjsonProcess, *worker.ExecResult, error) {
@@ -409,7 +388,8 @@ func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string
 	stderrBuf := &boundedBuffer{limit: maxCapturedStderrBytes}
 	cmd.Stderr = stderrBuf
 
-	if err := cmd.Start(); err != nil {
+	tree, err := startProcessTree(cmd)
+	if err != nil {
 		cancelProc()
 		return nil, nil, fmt.Errorf("start %s: %w", resolved, err)
 	}
@@ -422,6 +402,7 @@ func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string
 		stderr:     stderrBuf,
 		sessionID:  targetSessionID,
 		cancelProc: cancelProc,
+		tree:       tree,
 	}
 
 	// 启动独立 stdout 读协程（使用 bufio.Reader 支持 > 64KB 大行）。

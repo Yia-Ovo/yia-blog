@@ -77,7 +77,7 @@ function ProfileEditor({ identity, token }: { identity: Identity; token: string 
           <label className="avatar-file-label" htmlFor="avatar-file">{t('选择头像图片')}</label>
           <input ref={fileInput} id="avatar-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" disabled={busy} aria-describedby="avatar-help" onChange={(event) => { selectFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} />
           <p id="avatar-help" className="small-help">{t('支持 JPG、PNG，最大 5 MB。图片将居中裁为正方形，并以圆形头像展示。')}</p>
-          {file && <p className="avatar-file-name" title={file.name}>{file.name}</p>}
+          {file && <p className="avatar-file-name" data-tooltip={file.name}>{file.name}</p>}
           <button className="button primary" type="submit" disabled={busy || !file || !previewReady}><UiIcon name="check" size={17} />{t(busy ? '正在保存…' : '保存头像')}</button>
           {formError && <p className="form-error" role="alert">{t(formError)}</p>}
           {saved && <p className="avatar-success" role="status"><UiIcon name="check" size={17} />{t('头像已更新。')}</p>}

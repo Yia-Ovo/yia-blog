@@ -1,0 +1,85 @@
+html:has(.studio-shell[data-workspace="dashboard"]), body:has(.studio-shell[data-workspace="dashboard"]) { overflow: hidden; overscroll-behavior: none; }
+.studio-shell[data-workspace="dashboard"] { height: var(--dashboard-viewport-height, 100dvh); min-height: 0; overflow: hidden; container: dashboard-viewport / size; }
+.studio-shell[data-workspace="dashboard"] .studio-workspace { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.studio-shell[data-workspace="dashboard"] .site-header { flex-shrink: 0; }
+.studio-shell[data-workspace="dashboard"] main { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; }
+.studio-shell[data-workspace="dashboard"] .page-transition { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.studio-shell[data-workspace="dashboard"] .site-footer { flex-shrink: 0; margin-top: 0; padding-block: 14px; }
+.studio-shell[data-workspace="dashboard"] .dashboard-workspace-page { flex: 1; min-width: 0; min-height: 0; margin-block: 0; padding-block: 22px 18px; display: flex; flex-direction: column; overflow: hidden; }
+.studio-shell[data-workspace="dashboard"] .workspace-heading { flex-shrink: 0; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 14px; }
+.studio-shell[data-workspace="dashboard"] .workspace-heading h1 { font-size: 28px; }
+.dashboard-description { flex-shrink: 0; margin: 0 0 12px; font-size: 12px; line-height: 1.6; }
+.dashboard-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-bottom: 2px; container: dashboard-content / inline-size; }
+.dashboard-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dashboard-workspace-page > .state-panel { min-height: 0; overflow: auto; }
+.dashboard-content .home-updates { margin-bottom: 0; }
+.dashboard-content .home-updates-heading { margin-bottom: 14px; }
+.traffic-details-page .traffic-monitor-panel { margin-top: 0; padding: 18px; }
+.traffic-details-page .traffic-monitor-header { margin-bottom: 14px; gap: 10px; }
+.traffic-details-page .traffic-kpi-grid { gap: 10px; margin-bottom: 14px; }
+.traffic-details-page .traffic-kpi-card { padding: 10px 12px; gap: 4px; }
+.traffic-details-page .traffic-kpi-card > strong { font-size: 18px; }
+.traffic-details-page .traffic-chart-block, .traffic-details-page .traffic-routes-block { padding: 12px 14px; }
+.traffic-details-page .traffic-chart-block { margin-bottom: 14px; }
+.traffic-details-page .traffic-sparkline { height: 72px; }
+.traffic-details-page .traffic-table th, .traffic-details-page .traffic-table td { padding: 7px 8px; }
+.traffic-details-login { margin-top: 16px; }
+html:has(.studio-shell[data-workspace="dashboard"]) .page-scroll-progress { top: var(--dashboard-viewport-top, 0px); }
+html:has(.studio-shell[data-workspace="dashboard"]) .page-back-top { top: calc(var(--dashboard-viewport-top, 0px) + max(8px, calc(var(--dashboard-viewport-height, 100dvh) - 108px))); bottom: auto; }
+@container dashboard-content (min-width: 1001px) {
+  .dashboard-page .home-updates { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+  .dashboard-page .home-updates-heading { flex-shrink: 0; }
+  .dashboard-page .home-updates-grid { flex: 1; min-height: 220px; grid-template-rows: minmax(0, 1fr); }
+  .dashboard-page .home-update-card { min-height: 0; }
+  .dashboard-page .announcement-body { flex: 1; height: auto; min-height: 0; flex-shrink: 1; }
+  .dashboard-page .faq-placeholder, .dashboard-page .availability-placeholder, .dashboard-page .availability-metrics { flex: 1; min-height: 0; overflow: auto; }
+  .dashboard-page .availability-placeholder, .dashboard-page .availability-metrics { justify-content: flex-start; }
+}
+@container dashboard-viewport (max-height: 560px) {
+  .studio-shell[data-workspace="dashboard"] .header-inner { height: 52px; }
+  .studio-shell[data-workspace="dashboard"] .dashboard-workspace-page { padding-block: 10px; }
+  .studio-shell[data-workspace="dashboard"] .workspace-heading { margin-bottom: 8px; }
+  .studio-shell[data-workspace="dashboard"] .workspace-heading h1 { font-size: 24px; margin-top: 0; }
+  .studio-shell[data-workspace="dashboard"] .eyebrow { display: none; }
+  .studio-shell[data-workspace="dashboard"] .site-footer { padding-block: 8px; }
+  .dashboard-content .home-update-header { padding: 12px 16px; }
+  .dashboard-content .home-update-footer { padding: 10px 16px; }
+  .dashboard-content .announcement-body { padding: 18px 20px; }
+}
+@media (max-width: 760px) {
+  .studio-shell[data-workspace="dashboard"] { position: fixed; inset: var(--dashboard-viewport-top, 0px) 0 auto; display: flex; flex-direction: column; }
+  .studio-shell[data-workspace="dashboard"] .site-sidebar { flex-shrink: 0; }
+  .studio-shell[data-workspace="dashboard"] .studio-workspace { flex: 1; height: auto; }
+  .studio-shell[data-workspace="dashboard"] .header-inner { height: auto; min-height: 44px; padding-block: 2px; }
+  .studio-shell[data-workspace="dashboard"] .header-actions { flex: 1; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .studio-shell[data-workspace="dashboard"] .page-breadcrumb { display: none; }
+  .studio-shell[data-workspace="dashboard"] .header-actions :is(.icon-button, .button, .language-switcher-trigger, .account-profile) { min-height: 44px; }
+  .studio-shell[data-workspace="dashboard"] .header-actions .icon-button { width: 44px; }
+  .studio-shell[data-workspace="dashboard"] .site-footer { padding-block: 9px; }
+  .studio-shell[data-workspace="dashboard"] .dashboard-workspace-page { padding-block: 12px max(12px, env(safe-area-inset-bottom)); }
+  .traffic-details-page .workspace-heading > .button { min-height: 44px; }
+  .traffic-details-page .traffic-monitor-panel { padding: 14px; }
+  @container dashboard-viewport (max-height: 560px) {
+    .studio-shell[data-workspace="dashboard"] .site-sidebar { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 6px 16px; }
+    .studio-shell[data-workspace="dashboard"] .brand { flex-shrink: 0; }
+    .studio-shell[data-workspace="dashboard"] .brand > span { font-size: 24px; }
+    .studio-shell[data-workspace="dashboard"] .brand small { display: none; }
+    .studio-shell[data-workspace="dashboard"] .main-nav { flex: 1; min-width: 0; margin-top: 0; padding-block: 0; }
+    .studio-shell[data-workspace="dashboard"] .main-nav a { flex: 0 0 auto; flex-direction: row; min-height: 44px; padding: 6px 8px; }
+    .studio-shell[data-workspace="dashboard"] .dashboard-workspace-page { padding-block: 8px; }
+  }
+  @container dashboard-viewport (max-height: 420px) {
+    .studio-shell[data-workspace="dashboard"] .header-actions :is(.write-link, .account-name) { display: none; }
+    .studio-shell[data-workspace="dashboard"] .site-footer { padding-block: 6px; }
+    .studio-shell[data-workspace="dashboard"] .language-switcher-options { max-height: max(44px, calc(var(--dashboard-viewport-height, 100dvh) - 144px)); overflow-y: auto; }
+    .dashboard-description { margin-bottom: 6px; font-size: 11px; }
+  }
+  @container dashboard-viewport (max-height: 300px) {
+    .studio-shell[data-workspace="dashboard"] .header-actions :is(.write-link, .account-name) { display: none; }
+    .studio-shell[data-workspace="dashboard"] .site-footer { padding-block: 4px; }
+    .studio-shell[data-workspace="dashboard"] .dashboard-workspace-page { padding-block: 4px; }
+    .studio-shell[data-workspace="dashboard"] .workspace-heading { margin-bottom: 6px; }
+    .studio-shell[data-workspace="dashboard"] .workspace-heading h1 { font-size: 20px; }
+    .dashboard-description { display: none; }
+  }
+}

@@ -122,6 +122,7 @@ func (s *AIProjectLinkAppService) MirrorTerminalInput(ctx context.Context, cmd A
 	if err != nil {
 		return nil, projectLinkStorageError(err)
 	}
+	if result.Status == "queued" { s.notifyRealtime(access.AdminID, result.LinkID, result.SwitchEpoch, "input_queued", result.RequestID, "", "", true) }
 	return &result, nil
 }
 

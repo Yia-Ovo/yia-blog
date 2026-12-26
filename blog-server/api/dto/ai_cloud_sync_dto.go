@@ -3,8 +3,9 @@ package dto
 import "time"
 
 type AICloudSyncReq struct {
-	After string `json:"after"`
-	Limit int    `json:"limit"`
+	Cursor string `json:"cursor,omitempty" binding:"max=512"`
+	After  string `json:"after"`
+	Limit  int    `json:"limit"`
 }
 
 type AICloudSyncMessageDTO struct {
@@ -24,7 +25,11 @@ type AICloudSyncConversationDTO struct {
 }
 
 type AICloudSyncResp struct {
-	Conversations []AICloudSyncConversationDTO `json:"conversations"`
-	LatestAt      string                       `json:"latest_at,omitempty"`
-	HasMore       bool                         `json:"has_more"`
+	Cursor           string                       `json:"cursor,omitempty"`
+	MetadataComplete bool                         `json:"metadata_complete"`
+	LearningRecords  []AILearningRecord           `json:"learning_records"`
+	ProjectMemory    string                       `json:"project_memory"`
+	Conversations    []AICloudSyncConversationDTO `json:"conversations"`
+	LatestAt         string                       `json:"latest_at,omitempty"`
+	HasMore          bool                         `json:"has_more"`
 }

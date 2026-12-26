@@ -260,11 +260,12 @@ it('updates chat progress when scrolling and when expanded content changes heigh
   expect(disconnect).toHaveBeenCalled()
 })
 
-it('prefills a project interview without sending and preserves the chosen model on retry and reopening', async () => {
+it('chooses project mode through sources without sending and preserves the model on retry and reopening', async () => {
   const original = vi.mocked(fetch).getMockImplementation()!
   const requests: Record<string, string>[] = []
   vi.mocked(fetch).mockImplementation(async (url, options) => {
     const path = String(url)
+    if (path.includes('/learning')) return reply({ records: [] })
     if (path.includes('/send')) {
       requests.push(JSON.parse(options!.body as string))
       if (requests.length === 1) throw new TypeError('connection lost')
@@ -283,9 +284,15 @@ it('prefills a project interview without sending and preserves the chosen model 
   expect(container.querySelector('.ai-tools')).toBeNull()
   const projectToggle = container.querySelector<HTMLButtonElement>('.ai-project-toggle')!
   expect(projectToggle).not.toBeNull()
-  expect(projectToggle.getAttribute('aria-pressed')).toBe('false')
+  expect(projectToggle.getAttribute('aria-haspopup')).toBe('dialog')
   await act(async () => { projectToggle.click() })
-  expect(projectToggle.getAttribute('aria-pressed')).toBe('true')
+  const resources = container.querySelector<HTMLDialogElement>('.ai-resources-dialog')!
+  expect(resources.open).toBe(true)
+  expect(requests).toHaveLength(0)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('')
+  await act(async () => { resources.querySelector('summary')!.click() })
+  await act(async () => { Array.from(resources.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('开始项目资料对话'))!.click() })
+  expect(container.querySelector('.ai-resources-dialog')).toBeNull()
   await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-prompts button')).find(button => button.textContent?.includes('练习面试'))!.click() })
   expect(document.activeElement).toBe(container.querySelector('#ai-question'))
   expect(requests).toHaveLength(0)

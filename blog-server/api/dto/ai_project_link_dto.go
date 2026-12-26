@@ -186,7 +186,7 @@ type AIProjectLinkMirrorInputReq struct {
 	InstanceID  string `json:"instance_id" binding:"required,min=16,max=64"`
 	SwitchEpoch uint64 `json:"switch_epoch" binding:"required,min=1"`
 	Content     string `json:"content" binding:"required,max=4000"`
-	Status      string `json:"status" binding:"omitempty,oneof=running completed failed uncertain cancelled"`
+	Status      string `json:"status" binding:"omitempty,oneof=queued running completed failed uncertain cancelled"`
 	TurnID      string `json:"turn_id" binding:"max=128"`
 	Answer      string `json:"answer" binding:"max=12000"`
 	Message     string `json:"message" binding:"max=1000"`

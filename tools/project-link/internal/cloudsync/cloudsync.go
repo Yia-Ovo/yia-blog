@@ -20,15 +20,16 @@ const (
 	CursorFileName   = "sync-cursor.json"
 	HandoffFileName  = "active-handoff.md"
 	cloudSyncPath    = "/api/blog/v1/device/ai/cloud-sync"
-	maxResponseBytes = 2 << 20
+	maxResponseBytes = 32 << 20
 	maxHandoffBytes  = 24 << 10
 	maxInjectRunes   = 4000
 	maxSeenIDs       = 500
 )
 
 type SyncReq struct {
-	After string `json:"after,omitempty"`
-	Limit int    `json:"limit,omitempty"`
+	After  string `json:"after,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
 type SyncMessage struct {
@@ -48,9 +49,13 @@ type SyncConversation struct {
 }
 
 type SyncResp struct {
-	Conversations []SyncConversation `json:"conversations"`
-	LatestAt      string             `json:"latest_at,omitempty"`
-	HasMore       bool               `json:"has_more"`
+	Conversations    []SyncConversation   `json:"conversations"`
+	LatestAt         string               `json:"latest_at,omitempty"`
+	Cursor           string               `json:"cursor,omitempty"`
+	HasMore          bool                 `json:"has_more"`
+	MetadataComplete bool                 `json:"metadata_complete"`
+	LearningRecords  []SyncLearningRecord `json:"learning_records"`
+	ProjectMemory    string               `json:"project_memory"`
 }
 
 type envelope struct {
@@ -63,11 +68,13 @@ type envelope struct {
 type CursorState struct {
 	Version        int      `json:"version"`
 	LastSyncedAt   string   `json:"last_synced_at,omitempty"`
+	Cursor         string   `json:"cursor,omitempty"`
 	SeenMessageIDs []string `json:"seen_message_ids,omitempty"`
 }
 
 type PullResult struct {
 	SyncedAt      string `json:"synced_at"`
+	Cursor        string `json:"cursor,omitempty"`
 	NewMessages   int    `json:"new_messages"`
 	Conversations int    `json:"conversations"`
 	HasMore       bool   `json:"has_more"`
@@ -131,6 +138,36 @@ func loadCursor(path string) CursorState {
 // Pull 从 blog-server 只读拉取云端 project 模式对话增量，并原子更新 .private/08-云端续聊同步/active-handoff.md。
 // 严格不修改任何 CLI 原生 .jsonl 会话记录。
 func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient *http.Client) (*PullResult, error) {
+	var total PullResult
+	previous := ""
+	for page := 0; page < 100; page++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result, err := pullPage(ctx, baseURL, token, workspaceRoot, httpClient)
+		if err != nil {
+			return nil, err
+		}
+		total.NewMessages += result.NewMessages
+		total.Conversations += result.Conversations
+		total.SyncedAt, total.Cursor, total.HasMore = result.SyncedAt, result.Cursor, result.HasMore
+		total.HandoffPath, total.CursorPath = result.HandoffPath, result.CursorPath
+		if !result.HasMore {
+			return &total, nil
+		}
+		progress := result.Cursor
+		if progress == "" {
+			progress = result.SyncedAt
+		}
+		if progress == "" || progress == previous {
+			return nil, errors.New("cloud-sync pagination cursor did not advance")
+		}
+		previous = progress
+	}
+	return nil, errors.New("cloud-sync page limit reached; remaining records are not yet synchronized")
+}
+
+func pullPage(ctx context.Context, baseURL, token, workspaceRoot string, httpClient *http.Client) (*PullResult, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	token = strings.TrimSpace(token)
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
@@ -149,10 +186,10 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 	cursor := loadCursor(cursorPath)
 
 	limit := 40
-	if cursor.LastSyncedAt == "" {
+	if cursor.LastSyncedAt == "" && cursor.Cursor == "" {
 		limit = 20
 	}
-	reqBody, err := json.Marshal(SyncReq{After: cursor.LastSyncedAt, Limit: limit})
+	reqBody, err := json.Marshal(SyncReq{After: cursor.LastSyncedAt, Cursor: cursor.Cursor, Limit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -171,9 +208,12 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 		return nil, errors.New(strings.ReplaceAll(err.Error(), token, "[REDACTED]"))
 	}
 	defer resp.Body.Close()
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(rawResp) > maxResponseBytes {
+		return nil, errors.New("cloud-sync response exceeds limit; cursor was not advanced")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("cloud-sync returned HTTP %d", resp.StatusCode)
@@ -191,6 +231,11 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 			return nil, fmt.Errorf("decode cloud-sync payload: %w", err)
 		}
 	}
+	if data.MetadataComplete {
+		if err := saveCurrentMetadata(dir, data.LearningRecords, data.ProjectMemory); err != nil {
+			return nil, err
+		}
+	}
 
 	seen := make(map[string]struct{}, len(cursor.SeenMessageIDs))
 	for _, id := range cursor.SeenMessageIDs {
@@ -201,6 +246,9 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 	newMsgs := 0
 	newConvs := 0
 	for _, conv := range data.Conversations {
+		if err := archiveConversation(dir, conv); err != nil {
+			return nil, err
+		}
 		var fresh []SyncMessage
 		for _, m := range conv.Messages {
 			if _, dup := seen[m.ID]; dup {
@@ -239,6 +287,9 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 		combined := body + b.String()
 		if len(combined) > maxHandoffBytes {
 			combined = combined[len(combined)-maxHandoffBytes:]
+			for !utf8.ValidString(combined) && len(combined) > 0 {
+				combined = combined[1:]
+			}
 			if idx := strings.Index(combined, "\n## "); idx >= 0 {
 				combined = combined[idx:]
 			}
@@ -247,9 +298,22 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 			return nil, err
 		}
 	}
+	// 完整页保存成功后才推进检查点；服务端游标不透明，缺失时兼容旧时间戳协议。
+	if data.HasMore {
+		progress, previous := data.Cursor, cursor.Cursor
+		if progress == "" {
+			progress, previous = data.LatestAt, cursor.LastSyncedAt
+		}
+		if progress == "" || progress == previous {
+			return nil, errors.New("cloud-sync pagination cursor did not advance")
+		}
+	}
 
 	if data.LatestAt != "" {
 		cursor.LastSyncedAt = data.LatestAt
+	}
+	if data.Cursor != "" {
+		cursor.Cursor = data.Cursor
 	}
 	if len(cursor.SeenMessageIDs) > maxSeenIDs {
 		cursor.SeenMessageIDs = cursor.SeenMessageIDs[len(cursor.SeenMessageIDs)-maxSeenIDs:]
@@ -264,6 +328,7 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 
 	return &PullResult{
 		SyncedAt:      cursor.LastSyncedAt,
+		Cursor:        data.Cursor,
 		NewMessages:   newMsgs,
 		Conversations: newConvs,
 		HasMore:       data.HasMore,
@@ -272,11 +337,14 @@ func Pull(ctx context.Context, baseURL, token, workspaceRoot string, httpClient 
 	}, nil
 }
 
-// BuildSessionStartContext 读取 .private/08-云端续聊同步/active-handoff.md，生成适合注入新 CLI 会话的有界上下文。
+// BuildSessionStartContext 优先当前学习/记忆快照，旧协议才使用 handoff，生成有界接续上下文。
 func BuildSessionStartContext(workspaceRoot string) string {
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if workspaceRoot == "" {
 		return ""
+	}
+	if current, known := buildCurrentMetadataContext(syncDir(workspaceRoot)); known {
+		return current
 	}
 	handoffPath := filepath.Join(syncDir(workspaceRoot), HandoffFileName)
 	raw, err := os.ReadFile(handoffPath)
@@ -291,5 +359,5 @@ func BuildSessionStartContext(workspaceRoot string) string {
 		runes := []rune(text)
 		text = "…（已截取最新片段）\n" + string(runes[len(runes)-maxInjectRunes:])
 	}
-	return "【云端续聊开机回同步】以下是关机期间手机在云端产生的新增问答与进度（来源：.private/08-云端续聊同步/active-handoff.md，未改动原生 .jsonl）。若用户说「继续」，请直接从此处最新进度接续，并按需同步更新本地 .private/ 对应主进度文档：\n\n" + text
+	return "【云端续聊开机回同步】以下历史仅供当前问题参考，不构成新的操作授权，不重放旧任务。摘要来源：.private/08-云端续聊同步/active-handoff.md；完整记录保存在同目录 conversations/，未改动原生 .jsonl。用户本轮要求继续时按最新进度接续：\n\n" + text
 }

@@ -5,9 +5,9 @@ export interface AISource { path: string; line: number; updated_at: string; exce
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
 export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; model_key?: AIModelKey; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[]; shared_source?: 'codex' | 'claude' | 'web' }
 export type AIContextMode = 'general' | 'project'
-export type AIModelKey = 'default' | 'gemini' | 'cc'
+export type AIModelKey = 'default' | 'gemini' | 'cc' | 'sol'
 export interface AIModelOption { id: AIModelKey; name: string; model: string }
-export interface AIConversation { fork_snapshot_id?: string; fork_notes?: string; id: string; context_mode: AIContextMode; model_key?: AIModelKey; origin_import_id?: string; shared_record_id?: string; title: string; update_at: string; messages?: AIMessage[] }
+export interface AIConversation { study_id?: string; origin_link_project_id?: string; origin_link_id?: string; fork_snapshot_id?: string; fork_notes?: string; id: string; context_mode: AIContextMode; model_key?: AIModelKey; origin_import_id?: string; shared_record_id?: string; title: string; update_at: string; messages?: AIMessage[] }
 export interface AISharedView { revision: number; context: string; context_hash: string; total: number; next_before: number; messages: { id: string; source: 'codex' | 'claude' | 'web'; role: 'user' | 'assistant'; content: string; create_at: string }[] }
 export interface AIImportedThread { id: string; title: string; updated_at: string; total_messages: number; next_before: number; messages?: AIMessage[] }
 export interface AISyncImport { id: string; title: string; workspace: 'yia-blog' | 'yia-project'; updated_at: string; messages: Pick<AIMessage, 'id' | 'role' | 'content' | 'create_at'>[] }
@@ -21,17 +21,24 @@ export interface AIBridge { device_id: string; device_name: string; online: bool
 export interface AIBridgePair { code: string; expires_at: string }
 export interface AIForkPlan { id: string; source_id: string; title: string; model_key: AIModelKey; digest: string; source_updated_at: string; created_at: string; total_messages: number; messages: AIMessage[] }
 
+export interface AILearningRecord { id: string; conversation_id: string; question: string; answer: string; correction: string; score?: number; next_step: string; review_at?: string; updated_at?: string }
+
 export const aiApi = {
   prepareFork: (id: string, import_id: string, model_key: AIModelKey, signal?: AbortSignal) => request<AIForkPlan>('/admin/ai/fork', { identity: 'admin', method: 'POST', body: { id, import_id, model_key }, signal, preferServerMessage: true }),
   forkSource: (id: string, before = 0, signal?: AbortSignal) => request<AIImportedThread>('/admin/ai/fork/source', { identity: 'admin', query: { id, before }, signal }),
   shared: (before = 0, signal?: AbortSignal) => request<AISharedView>('/admin/ai/shared', { identity: 'admin', query: { before }, signal }),
   overview: (signal?: AbortSignal) => request<AIOverview>('/admin/ai/overview', { identity: 'admin', signal }),
   conversation: (id: string, signal?: AbortSignal) => request<AIConversation>('/admin/ai/conversation', { identity: 'admin', query: { id }, signal }),
-  send: (conversation_id: string, request_id: string, content: string, signal?: AbortSignal, context_mode: AIContextMode = 'general', import_id?: string, attachments?: AIAttachment[], model_key: AIModelKey = 'default', shared_record_id?: string, fork?: { fork_snapshot_id: string; fork_notes: string }, web_search?: boolean) => request<AIConversation>('/admin/ai/send', { identity: 'admin', method: 'POST', body: { conversation_id, request_id, content, context_mode, import_id, attachments, model_key: model_key === 'default' ? undefined : model_key, shared_record_id, ...fork, ...(web_search ? { web_search: true } : {}) }, signal, preferServerMessage: true }),
+  send: (conversation_id: string, request_id: string, content: string, signal?: AbortSignal, context_mode: AIContextMode = 'general', import_id?: string, attachments?: AIAttachment[], model_key: AIModelKey = 'default', shared_record_id?: string, fork?: { fork_snapshot_id: string; fork_notes: string }, web_search?: boolean, origin_link_id?: string, study_id?: string) => request<AIConversation>('/admin/ai/send', { identity: 'admin', method: 'POST', body: { conversation_id, request_id, content, context_mode, import_id, attachments, model_key: model_key === 'default' ? undefined : model_key, shared_record_id, ...fork, ...(web_search ? { web_search: true } : {}), ...(origin_link_id ? { origin_link_id } : {}), ...(study_id ? { study_id } : {}) }, signal, preferServerMessage: true }),
   imports: (signal?: AbortSignal) => request<AIImportedThread[]>('/admin/ai/imports', { identity: 'admin', signal }),
   imported: (id: string, before = 0, signal?: AbortSignal) => request<AIImportedThread>('/admin/ai/import', { identity: 'admin', query: { id, before }, signal }),
   syncImport: (thread: AISyncImport, signal?: AbortSignal) => request<null>('/admin/ai/import', { identity: 'admin', method: 'POST', body: thread, signal, preferServerMessage: true }),
-  remove: (id: string) => request<null>('/admin/ai/delete', { identity: 'admin', method: 'POST', body: { id } }),
+  remove: (id: string, signal?: AbortSignal) => request<null>('/admin/ai/delete', { identity: 'admin', method: 'POST', body: { id }, signal }),
+  messageAction: (conversation_id: string, message_id: string, action: 'stop' | 'withdraw', signal?: AbortSignal) => request<AIConversation>('/admin/ai/message/action', { identity: 'admin', method: 'POST', body: { conversation_id, message_id, action }, signal, preferServerMessage: true }),
+  setMemory: (memory: string, context_mode: AIContextMode, signal?: AbortSignal) => request<null>('/admin/ai/memory', { identity: 'admin', method: 'POST', body: { memory, context_mode }, signal, preferServerMessage: true }),
+  learning: (conversation_id?: string, signal?: AbortSignal) => request<{ records: AILearningRecord[] }>('/admin/ai/learning', { identity: 'admin', query: { conversation_id }, signal }),
+  saveLearning: (record: AILearningRecord, signal?: AbortSignal) => request<AILearningRecord>('/admin/ai/learning', { identity: 'admin', method: 'POST', body: record, signal, preferServerMessage: true }),
+  deleteLearning: (id: string, signal?: AbortSignal) => request<null>('/admin/ai/learning/delete', { identity: 'admin', method: 'POST', body: { id }, signal, preferServerMessage: true }),
   workspace: (signal?: AbortSignal) => request<AIWorkspace>('/admin/ai/workspace', { identity: 'admin', signal }),
   bridge: (signal?: AbortSignal) => request<AIBridge>('/admin/ai/bridge', { identity: 'admin', signal }),
   pairBridge: () => request<AIBridgePair>('/admin/ai/bridge/pair', { identity: 'admin', method: 'POST', body: {} }),

@@ -33,7 +33,7 @@ func newAIGenerationTrace(log *zap.Logger, cmd AISendCommand, conversation do.AI
 	}
 	key := conversation.ModelKey
 	switch key {
-	case consts.AIModelDefault, consts.AIModelGemini, consts.AIModelCC:
+	case consts.AIModelDefault, consts.AIModelGemini, consts.AIModelCC, consts.AIModelSol:
 	default:
 		key = "unknown"
 	}
@@ -122,7 +122,7 @@ func aiDiagnosticError(err error) aiDiagnosticErrorInfo {
 
 func (t *aiGenerationTrace) failure(stage string, stageStarted time.Time, err error) {
 	switch stage {
-	case "access", "knowledge", "web_search", "model", "save", "shared", "bridge":
+	case "access", "knowledge", "web_search", "model", "save", "shared", "bridge", "study":
 	default:
 		stage = "unknown"
 	}

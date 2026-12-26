@@ -42,6 +42,8 @@ type Binding struct {
 	LocalTranscriptPath string                `json:"local_transcript_path,omitempty"`
 	PendingHandoffID    string                `json:"pending_handoff_id,omitempty"`
 	PendingHandoffStage string                `json:"pending_handoff_stage,omitempty"`
+	RecoveryRequestID   string                `json:"recovery_request_id,omitempty"`
+	PendingFinalReport  *protocol.ReportReq   `json:"pending_final_report,omitempty"`
 	CreatedAt           time.Time             `json:"created_at"`
 	UpdatedAt           time.Time             `json:"updated_at"`
 	DisabledAt          *time.Time            `json:"disabled_at,omitempty"`

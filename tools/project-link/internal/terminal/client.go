@@ -199,6 +199,10 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			_, _ = fmt.Fprintf(stdout, "\n%s\n%s", style.Rule(), style.Prompt())
 
 		case EventInputQueued:
+			if ev.QueueDepth <= 0 {
+				_, _ = fmt.Fprintf(stdout, "\n%s\n", style.wrap(ansiMuted, fmt.Sprintf("└ %s 已入队", sourceLabel(ev.Source))))
+				break
+			}
 			_, _ = fmt.Fprintf(stdout, "\n%s\n",
 				style.wrap(ansiMuted, fmt.Sprintf("└ %s 已入队（排队 %d）", sourceLabel(ev.Source), ev.QueueDepth)))
 

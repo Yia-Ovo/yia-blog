@@ -12,6 +12,11 @@ import AIChatNavigator from './AIChatNavigator'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 import './ai-project-link.css'
+import { shouldShowLatest } from '../lib/aiInteraction'
+import { aiStudyId, isAIStudySaveKeyword } from '../lib/aiStudy'
+import useAIProjectInputDraft, { clearProjectInputDrafts } from '../hooks/useAIProjectInputDraft'
+import AIStudyStatus from './AIStudyStatus'
+import AIActionHint from './AIActionHint'
 
 const ENGINE_LABELS: Record<ProjectLink['engine'], string> = { sol: 'Sol', cc: 'CC', neon: 'Neon' }
 const PROJECT_DETAIL_CACHE_MAX = 20
@@ -45,6 +50,7 @@ function writeCachedProjectDetail(token: string, detail: ProjectDetail) {
 export function clearProjectDetailCache() {
   projectDetailCache.clear()
   cachedTokenScope = ''
+  clearProjectInputDrafts()
 }
 
 function renderAnswer(source: string) {
@@ -66,7 +72,7 @@ export interface AIProjectLinkChatProps {
   initialLink?: ProjectLink | null
   readingMode?: boolean
   onToggleReading?: () => void
-  onContinueCloud?: () => void
+  onContinueCloud?: (draft?: string) => void
   onDeleted?: (linkId: string) => void
   onLink?: (link: ProjectLink) => void
 }
@@ -80,7 +86,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [handoff, setHandoff] = useState<Partial<ProjectHandoff> | null>(null)
   const [controlsOpen, setControlsOpen] = useState(false)
   const { answerStyle, toggleAnswerStyle } = useAIAnswerStyle()
-  const [content, setContent] = useState('')
+  const { content, setContent, pending } = useAIProjectInputDraft(adminToken, linkId)
   const [error, setError] = useState('')
   const [streamError, setStreamError] = useState('')
   const [connected, setConnected] = useState(false)
@@ -90,7 +96,6 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [reason, setReason] = useState<TriggerReason>('user_manual')
   const [target, setTarget] = useState('')
   const [showLatest, setShowLatest] = useState(false)
-  const pending = useRef<ReturnType<typeof createProjectInput> | null>(null)
   const operationLock = useRef(false)
   const abort = useRef<AbortController | null>(null)
   const revision = useRef(0)
@@ -209,7 +214,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     }
     const distanceFromBottom = pane.scrollHeight - pane.clientHeight - pane.scrollTop
     const away = !!pane.querySelector('.ai-message') && distanceFromBottom > 100
-    setShowLatest(away)
+    setShowLatest(current => !!pane.querySelector('.ai-message') && shouldShowLatest(distanceFromBottom, pane.clientHeight, current))
     if (fromUserScroll) {
       if (lastProgrammaticTop.current !== null && Math.abs(pane.scrollTop - lastProgrammaticTop.current) <= 2) {
         lastProgrammaticTop.current = null
@@ -255,6 +260,8 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const send = (event?: FormEvent) => {
     event?.preventDefault()
     if (!canSend || !content.trim()) return
+    if (!pending.current && isAIStudySaveKeyword(content) && onContinueCloud) { onContinueCloud(content); return }
+    if (!pending.current && !detail?.link.online) { setError(t('电脑离线，输入已保留；请使用“云端继续刷题”。')); return }
     if (!pending.current) pending.current = createProjectInput(linkId, content)
     scrollIntent.current = 'pin-question'
     void act(async signal => {
@@ -298,13 +305,13 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       {activeLink && <span className={`ai-quota${activeLink.enabled && activeLink.online ? ' ai-history-link-online' : ''}`}>
         {engineLabel} · {t(projectLinkStateLabel(activeLink))}
       </span>}
-      <button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} title={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}>
+      <button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} data-tooltip={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}>
         <span className="ai-style-dot" aria-hidden="true" /><span className="sr-only">{t(answerStyle === 'clean' ? '素雅' : '冰青')}</span>
       </button>
       <button type="button" className="ai-tool-button" aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
         <UiIcon name="code" size={15} />{t('会话控制')}
       </button>
-      {detail && !detail.link.enabled && <button type="button" className="icon-button" aria-label={t('删除此记录')} title={t('删除此记录')} disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>
+      {detail && !detail.link.enabled && <button type="button" className="icon-button" aria-label={t('删除此记录')} data-tooltip={t('删除此记录')} disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>
         <UiIcon name="trash" size={16} />
       </button>}
       {onToggleReading && <button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="project-link-composer" onClick={onToggleReading}>
@@ -314,6 +321,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
     {controlsOpen && <section id="project-link-controls" className="ai-project-link-drawer" aria-label={t('会话控制')}>
       {detail ? <>
+        {onContinueCloud && <AIStudyStatus originLinkId={linkId} studyId={aiStudyId(detail.link.project_id)} adminToken={adminToken} unsent={Boolean(content)} disabled={busy || Boolean(pending.current)} onContinue={() => onContinueCloud(content)} />}
         <div className="ai-project-link-drawer-row">
           <div>
             <strong>{detail.link.workspace_label}</strong>
@@ -443,15 +451,15 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     </div>}
 
     {detail && detail.link.enabled && !detail.link.online && onContinueCloud && <div className="ai-project-link-offline-bar" role="status">
-      <span>{t('项目互通（yia-link）当前离线，可切到云端 CC / Neon 继续；本机恢复在线后 CLI 自动回同步增量。')}</span>
-      <button type="button" onClick={onContinueCloud}>{t('切到云端模型继续')}</button>
+      <span>{t('电脑当前离线，可在云端继续同项目训练。')}</span>
+      <button type="button" disabled={busy || Boolean(pending.current)} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>
     </div>}
 
     {detail && !detail.link.enabled && <div className="ai-project-link-offline-bar" role="status">
       <span>{t('互通已关闭，可删除此记录或切到云端模型继续。')}</span>
       <div className="ai-project-link-actions">
         <button type="button" disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>{t('删除此记录')}</button>
-        {onContinueCloud && <button type="button" onClick={onContinueCloud}>{t('切到云端模型继续')}</button>}
+        {onContinueCloud && <button type="button" disabled={busy || Boolean(pending.current)} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>}
       </div>
     </div>}
 
@@ -464,9 +472,9 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
             {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '互通在线' : '互通离线') : '互通已关闭')}` : t('项目双端互通')}
             {connected && activeLink?.enabled ? ` · ${t('实时流已连接')}` : ''}
           </span>
-          <button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} title={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim()}>
+          <AIActionHint label={t(pending.current ? '重试原输入' : '发送项目输入')}><button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim()}>
             <UiIcon name="up" size={19} />
-          </button>
+          </button></AIActionHint>
         </div>
       </div>
       {pending.current && <p className="ai-composer-hint">{t('上次发送结果尚未确认，重试将保留原请求编号与正文。')}</p>}

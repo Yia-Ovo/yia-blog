@@ -4,10 +4,12 @@ import "time"
 
 // AISendReq 仅接受服务端公布的模型键，不接受任意型号、URL、密钥、账号或磁盘路径。
 type AISendReq struct {
+	StudyID        string         `json:"study_id" binding:"omitempty,max=96"`
+	OriginLinkID   string         `json:"origin_link_id" binding:"omitempty,min=16,max=64"`
 	ForkSnapshotID string         `json:"fork_snapshot_id" binding:"omitempty,min=16,max=64"`
 	ForkNotes      string         `json:"fork_notes" binding:"max=2000"`
 	SharedRecordID string         `json:"shared_record_id" binding:"omitempty,max=64"`
-	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini cc"`
+	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini cc sol"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
 	RequestID      string         `json:"request_id" binding:"required,max=64"`
 	Content        string         `json:"content" binding:"max=4000"`
@@ -51,16 +53,19 @@ type AIMessage struct {
 	BridgeAttachments []AIBridgeAttachment `json:"bridge_attachments,omitempty"`
 }
 type AIConversation struct {
-	ForkSnapshotID string      `json:"fork_snapshot_id,omitempty"`
-	ForkNotes      string      `json:"fork_notes,omitempty"`
-	SharedRecordID string      `json:"shared_record_id,omitempty"`
-	ModelKey       string      `json:"model_key,omitempty"`
-	OriginImportID string      `json:"origin_import_id,omitempty"`
-	ContextMode    string      `json:"context_mode"`
-	ID             string      `json:"id"`
-	Title          string      `json:"title"`
-	UpdateAt       time.Time   `json:"update_at"`
-	Messages       []AIMessage `json:"messages,omitempty"`
+	StudyID             string      `json:"study_id,omitempty"`
+	OriginLinkID        string      `json:"origin_link_id,omitempty"`
+	OriginLinkUpdatedAt *time.Time  `json:"origin_link_updated_at,omitempty"`
+	ForkSnapshotID      string      `json:"fork_snapshot_id,omitempty"`
+	ForkNotes           string      `json:"fork_notes,omitempty"`
+	SharedRecordID      string      `json:"shared_record_id,omitempty"`
+	ModelKey            string      `json:"model_key,omitempty"`
+	OriginImportID      string      `json:"origin_import_id,omitempty"`
+	ContextMode         string      `json:"context_mode"`
+	ID                  string      `json:"id"`
+	Title               string      `json:"title"`
+	UpdateAt            time.Time   `json:"update_at"`
+	Messages            []AIMessage `json:"messages,omitempty"`
 }
 
 type AIImportReq struct {

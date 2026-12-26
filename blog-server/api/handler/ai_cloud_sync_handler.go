@@ -4,6 +4,7 @@ import (
 	"blog-server/api/dto"
 	"blog-server/app/service"
 	"blog-server/common"
+	"blog-server/common/utils/convert"
 	"io"
 	"strings"
 	"time"
@@ -30,38 +31,14 @@ func (h *AIHandler) CloudSync(c *gin.Context) {
 		after = parsed
 	}
 	view, err := h.app.CloudSync(ctx, bridgeToken(c), service.AICloudSyncCommand{
-		After: after,
-		Limit: req.Limit,
+		Cursor: req.Cursor,
+		After:  after,
+		Limit:  req.Limit,
 	})
 	if err != nil {
 		aiWrite(c, nil, err)
 		return
 	}
-	resp := dto.AICloudSyncResp{
-		Conversations: make([]dto.AICloudSyncConversationDTO, 0, len(view.Conversations)),
-		HasMore:       view.HasMore,
-	}
-	if !view.LatestAt.IsZero() {
-		resp.LatestAt = view.LatestAt.UTC().Format(time.RFC3339Nano)
-	}
-	for _, conv := range view.Conversations {
-		item := dto.AICloudSyncConversationDTO{
-			ID:       conv.ID,
-			Title:    conv.Title,
-			ModelKey: conv.ModelKey,
-			UpdateAt: conv.UpdateAt,
-			Messages: make([]dto.AICloudSyncMessageDTO, 0, len(conv.Messages)),
-		}
-		for _, m := range conv.Messages {
-			item.Messages = append(item.Messages, dto.AICloudSyncMessageDTO{
-				ID:       m.ID,
-				ModelKey: m.ModelKey,
-				Role:     m.Role,
-				Content:  m.Content,
-				CreateAt: m.CreateAt,
-			})
-		}
-		resp.Conversations = append(resp.Conversations, item)
-	}
+	resp := convert.AICloudSyncViewToDTO(view)
 	aiWrite(c, resp, nil)
 }
