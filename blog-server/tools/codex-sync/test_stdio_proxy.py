@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -434,6 +435,10 @@ class BrokerTests(unittest.TestCase):
     def temporary(self):
         return tempfile.TemporaryDirectory(prefix='.stdio-proxy-test-', dir=Path(__file__).parent)
 
+    def fake_platform(self, name):
+        # 只替换代理的平台视图，保留真实文件操作，避免全局 os.name 影响 pathlib。
+        return patch.object(proxy, 'os', SimpleNamespace(**{**vars(os), 'name': name}))
+
     def test_wire_size_json_validation_and_no_pickle_frames(self):
         self.assertEqual(proxy.decode_frame(proxy.encode_frame({'id': 1, 'result': {'text': '中文'}})), {'id': 1, 'result': {'text': '中文'}})
         for raw in (b'[]', b'{"x":NaN}', b'not-json', b'', b'\x80\x04pickle'):
@@ -484,7 +489,7 @@ class BrokerTests(unittest.TestCase):
                 broker = proxy.Broker('test-only-codex.exe', ['app-server'], 999, folder,
                                      stdin=desktop_input, stdout=desktop_output)
                 results = []
-                with patch.object(proxy.subprocess, 'Popen', return_value=process) as spawn, \
+                with self.fake_platform('nt'), patch.object(proxy.subprocess, 'Popen', return_value=process) as spawn, \
                      patch.object(proxy, 'WindowsJob'), patch.object(proxy, 'WindowsAppWatch'), \
                      patch.object(proxy, 'create_local_listener', return_value=listener), \
                      patch.object(proxy, 'protect', return_value=b'test-only-protected'):
@@ -989,7 +994,7 @@ class BrokerTests(unittest.TestCase):
             broker = proxy.Broker('test-only-codex.exe', ['app-server', '--listen', 'stdio://'], 999, folder, stdin=io.BytesIO(), stdout=io.BytesIO())
             pipe = BlockingPipe()
             broker.connections['phone-test'] = pipe
-            with patch.object(proxy.subprocess, 'Popen', return_value=process) as spawn, patch.object(proxy, 'WindowsJob', return_value=guard), \
+            with self.fake_platform('nt'), patch.object(proxy.subprocess, 'Popen', return_value=process) as spawn, patch.object(proxy, 'WindowsJob', return_value=guard), \
                  patch.object(proxy, 'WindowsAppWatch', return_value=watch), patch.object(proxy, 'create_local_listener', return_value=listener), \
                  patch.object(proxy, 'protect', return_value=b'test-only-protected'):
                 self.assertEqual(broker.run(), 0)
@@ -1005,6 +1010,20 @@ class BrokerTests(unittest.TestCase):
             self.assertFalse(broker.registry.path.exists())
             self.assertTrue(foreign.exists())
             self.assertFalse(broker.router.alive)
+
+    def test_non_windows_broker_rejects_start_before_creating_native_resources(self):
+        with self.temporary() as folder:
+            broker = proxy.Broker('test-only-codex.exe', ['app-server'], 999, folder,
+                                 stdin=io.BytesIO(), stdout=io.BytesIO())
+            with self.fake_platform('posix'), patch.object(proxy.subprocess, 'Popen') as spawn, \
+                 patch.object(proxy, 'WindowsJob') as guard, patch.object(proxy, 'WindowsAppWatch') as watch, \
+                 patch.object(proxy, 'create_local_listener') as listen, patch.object(broker.registry, 'publish') as publish:
+                with self.assertRaisesRegex(proxy.ProxyError, '^The desktop broker requires Windows$'):
+                    broker.run()
+            for resource in (spawn, guard, watch, listen, publish):
+                resource.assert_not_called()
+            self.assertTrue(broker.stop.is_set())
+            self.assertFalse(broker.registry.path.exists())
 
     def test_slow_bridge_writer_is_disconnected_without_blocking_desktop_output(self):
         with self.temporary() as folder:

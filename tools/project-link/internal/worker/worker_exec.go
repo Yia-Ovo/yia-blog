@@ -46,7 +46,8 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	// 第二步：启动 running -> running 定时续租协程，支撑长耗时任务。
 	renewCtx, renewCancel := context.WithCancel(context.Background())
 	renewDone := make(chan struct{})
-	go func() {
+	// 续租固定使用启动时的身份快照，不能与执行准备共享可重新赋值的局部变量。
+	go func(renewBinding state.Binding) {
 		defer close(renewDone)
 		ticker := time.NewTicker(w.cfg.LeaseRenewInterval)
 		defer ticker.Stop()
@@ -57,9 +58,9 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 			case <-ticker.C:
 				rCtx, rCancel := context.WithTimeout(renewCtx, w.cfg.ReportTimeout)
 				_, err := w.cfg.Client.Report(rCtx, protocol.ReportReq{
-					LinkID:      b.LinkID,
+					LinkID:      renewBinding.LinkID,
 					RequestID:   task.input.RequestID,
-					InstanceID:  b.InstanceID,
+					InstanceID:  renewBinding.InstanceID,
 					SwitchEpoch: task.epoch,
 					Lease:       task.lease,
 					Phase:       protocol.InputRunning,
@@ -71,7 +72,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 				}
 			}
 		}
-	}()
+	}(b)
 
 	// 第三步：派生独立超时上下文，先在锁外准备训练版本，再消费即将执行的接力前缀。
 	execCtx, execCancel := context.WithTimeout(runCtx, w.cfg.ExecTimeout)
@@ -80,7 +81,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	w.mu.Lock()
 	w.execCancel = execCancel
 	exec := w.executor
-	b = w.binding
+	executionBinding := w.binding
 	w.mu.Unlock()
 
 	var (
@@ -90,7 +91,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	)
 	handled := false
 	if memoryCommand {
-		res, handled, execErr = w.cfg.MemoryCommand(execCtx, b, task.input)
+		res, handled, execErr = w.cfg.MemoryCommand(execCtx, executionBinding, task.input)
 	}
 	if handled {
 		// 口令只保存共享训练状态，不启动模型，不消费接力前缀。
@@ -100,7 +101,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		studyReference := ""
 		var prepareErr error
 		if w.cfg.StudyPrepare != nil {
-			studyReference, prepareErr = w.cfg.StudyPrepare(execCtx, b, task.input)
+			studyReference, prepareErr = w.cfg.StudyPrepare(execCtx, executionBinding, task.input)
 		}
 		if prepareErr == nil {
 			prepareErr = execCtx.Err()
@@ -108,19 +109,19 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		if prepareErr != nil {
 			res = ExecResult{Status: protocol.InputFailed, Message: "训练记忆准备失败，模型未启动：" + prepareErr.Error()}
 		} else {
-			reference := w.prepareInputReference(execCtx, b, task.epoch)
+			reference := w.prepareInputReference(execCtx, executionBinding, task.epoch)
 			sentReference = reference != ""
-			content, prepareErr = w.preparedExecutionContent(execCtx, task, b, reference, studyReference, memoryCommand)
+			content, prepareErr = w.preparedExecutionContent(execCtx, task, executionBinding, reference, studyReference, memoryCommand)
 			if prepareErr != nil {
 				res = ExecResult{Status: protocol.InputFailed, Message: "执行准备已变化，模型未启动：" + prepareErr.Error()}
 			} else {
 				res, execErr = exec.Execute(execCtx, ExecRequest{
-					LinkID:          b.LinkID,
+					LinkID:          executionBinding.LinkID,
 					RequestID:       task.input.RequestID,
 					SwitchEpoch:     task.epoch,
 					Sequence:        task.input.Sequence,
-					Engine:          b.Engine,
-					NativeSessionID: b.NativeSessionID,
+					Engine:          executionBinding.Engine,
+					NativeSessionID: executionBinding.NativeSessionID,
 					Content:         content,
 					AttachmentIDs:   task.input.AttachmentIDs,
 					OnDelta: func(delta string) {
@@ -136,7 +137,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 						}
 						w.cfg.Realtime.SendBestEffort(realtime.Event{
 							Type:        realtime.EventStreamDelta,
-							LinkID:      b.LinkID,
+							LinkID:      executionBinding.LinkID,
 							SwitchEpoch: task.epoch,
 							TS:          time.Now().UTC(),
 							RequestID:   task.input.RequestID,
@@ -154,7 +155,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 						}
 						w.cfg.Realtime.SendBestEffort(realtime.Event{
 							Type:        realtime.EventToolEvent,
-							LinkID:      b.LinkID,
+							LinkID:      executionBinding.LinkID,
 							SwitchEpoch: task.epoch,
 							TS:          time.Now().UTC(),
 							RequestID:   task.input.RequestID,
@@ -168,7 +169,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 	}
 
 	if !handled && execErr == nil && res.Status == protocol.InputCompleted && w.cfg.StudyTurn != nil {
-		if err := w.cfg.StudyTurn(execCtx, b, task.input, res.Answer); err != nil {
+		if err := w.cfg.StudyTurn(execCtx, executionBinding, task.input, res.Answer); err != nil {
 			var archived *studymemory.ArchiveOnlyError
 			var persisted *studymemory.PersistedError
 			if errors.As(err, &archived) || errors.As(err, &persisted) {
@@ -181,7 +182,7 @@ func (w *Worker) executeClaimedTask(runCtx context.Context, task claimedTask) {
 		}
 	}
 	if !handled && execErr == nil && res.Answer == "" && (res.Status == protocol.InputFailed || res.Status == protocol.InputCancelled) && w.cfg.StudyAbort != nil {
-		if err := w.cfg.StudyAbort(execCtx, b, task.input); err != nil {
+		if err := w.cfg.StudyAbort(execCtx, executionBinding, task.input); err != nil {
 			res.Message += "；本机训练准备记录清理未完成。"
 			w.cfg.Logf("study preparation cleanup warning: %v", err)
 		}
