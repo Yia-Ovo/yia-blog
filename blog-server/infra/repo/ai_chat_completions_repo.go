@@ -86,7 +86,7 @@ func (r *AIChatCompletionsRepo) ReplyStream(ctx context.Context, instructions st
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", aiModelHTTPFailure(response.StatusCode)
+		return "", aiModelHTTPResponseFailure(response)
 	}
 	watchdog.touch()
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
@@ -96,6 +96,9 @@ func (r *AIChatCompletionsRepo) ReplyStream(ctx context.Context, instructions st
 		data, err := readAIModelResponse(reqCtx, response.Body)
 		if err != nil {
 			return "", watchdog.classifyReadError(ctx, err)
+		}
+		if unavailable := aiModelUnavailableFailure(data); unavailable != nil {
+			return "", unavailable
 		}
 		if json.Unmarshal(data, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
@@ -133,7 +136,7 @@ func (r *AIChatCompletionsRepo) ReplyStream(ctx context.Context, instructions st
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 		if len(event.Error) > 0 && string(event.Error) != "null" {
-			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+			return "", aiModelStructuredFailure(event.Error)
 		}
 		for _, choice := range event.Choices {
 			if choice.Index != 0 || completed {

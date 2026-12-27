@@ -22,15 +22,16 @@ type aiModelHealthEntry struct {
 	probe uint64
 }
 
-// aiModelHealthCache 只保存四个服务器云通道的状态，不保存用户内容或 CLI 任务。
+// aiModelHealthCache 只保存有界服务器云通道状态，不保存用户内容或 CLI 任务。
 // 冷却结束后由新问答领取单个探测租约；没有后台空闲探测。
 type aiModelHealthCache struct {
-	mu        sync.Mutex
-	domain    *domainservice.AIDomainService
-	now       func() time.Time
-	afterFunc func(time.Duration, func()) aiModelTimer
-	entries   [consts.AIModelHealthChannelCount]aiModelHealthEntry
-	nextProbe uint64
+	mu         sync.Mutex
+	domain     *domainservice.AIDomainService
+	now        func() time.Time
+	afterFunc  func(time.Duration, func()) aiModelTimer
+	entries    [consts.AIModelHealthMaxChannels]aiModelHealthEntry
+	additional map[string]int
+	nextProbe  uint64
 }
 
 type aiModelHealthLease struct {
@@ -83,11 +84,22 @@ func aiModelHealthIndex(key string) (int, bool) {
 
 func (c *aiModelHealthCache) acquire(key string) (aiModelHealthLease, bool) {
 	index, known := aiModelHealthIndex(key)
-	if !known {
-		return aiModelHealthLease{}, false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !known {
+		var exists bool
+		index, exists = c.additional[key]
+		if !exists {
+			if key == "" || len(c.additional) >= consts.AIModelHealthMaxChannels-consts.AIModelHealthChannelCount {
+				return aiModelHealthLease{}, false
+			}
+			if c.additional == nil {
+				c.additional = map[string]int{}
+			}
+			index = consts.AIModelHealthChannelCount + len(c.additional)
+			c.additional[key] = index
+		}
+	}
 	entry := &c.entries[index]
 	if !c.domain.ModelHealthAvailable(entry.state, c.now()) || entry.probe != 0 {
 		return aiModelHealthLease{}, false

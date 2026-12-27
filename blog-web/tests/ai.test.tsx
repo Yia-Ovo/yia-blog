@@ -54,6 +54,10 @@ function existingModelChat(failFirst = false, shared = false) {
     if (url.includes('/imports')) return reply([])
     if (url.includes('/shared')) return reply({ revision: 1, context: '', context_hash: '', total: 0, next_before: 0, messages: [] })
     if (url.includes('/conversation')) return reply(saved)
+    if (url.includes('/chat/model')) {
+      saved.model_key = JSON.parse(options.body as string).model_key
+      return reply(saved)
+    }
     if (url.includes('/send')) {
       const body = JSON.parse(options.body as string); bodies.push(body)
       if (failFirst && bodies.length === 1) throw new TypeError('lost send receipt')
@@ -175,6 +179,7 @@ it.each(['gemini', 'cc'] as const)('keeps an unconfirmed send bound to its origi
 
 it.each(['gemini', 'cc'] as const)('does not replace an unsent %s choice with a late conversation response', async model => {
   const { saved } = existingModelChat()
+  const old = { ...saved }
   const original = vi.mocked(fetch).getMockImplementation()!
   let resolveOld!: (response: Response) => void
   vi.mocked(fetch).mockImplementation(async (url, options) => String(url).includes('/conversation') ? new Promise<Response>(resolve => { resolveOld = resolve }) : original(url, options))
@@ -182,7 +187,7 @@ it.each(['gemini', 'cc'] as const)('does not replace an unsent %s choice with a 
   await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() })
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click())
   await act(async () => document.querySelector<HTMLButtonElement>(`.ai-model-picker-options [data-model-key="${model}"]`)!.click())
-  await act(async () => resolveOld(reply(saved)))
+  await act(async () => resolveOld(reply(old)))
   expect(container.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.getAttribute('data-model-key')).toBe(model)
   expect(container.querySelector('.ai-answer strong')?.textContent).toBe('账号级撤销')
 })
@@ -202,6 +207,10 @@ it('keeps reply sources tied to each saved message when switching or reopening a
     if (options.method === 'POST') posts.push(options)
     if (url.includes('/overview')) return reply({ model: 'gpt-test', models: models.filter(model => ccEnabled || model.id !== 'cc'), daily_limit: 50, used: 0, private_knowledge_enabled: false, knowledge_documents: 0, memory: '', conversations: [{ ...saved, messages: undefined }] })
     if (url.includes('/conversation')) return reply(saved)
+    if (url.includes('/chat/model')) {
+      saved.model_key = JSON.parse(options.body as string).model_key
+      return reply(saved)
+    }
     return reply(null)
   }))
   const chooseSaved = async () => { await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button')).find(button => button.textContent?.includes(saved.title))!.click() }) }
@@ -214,13 +223,16 @@ it('keeps reply sources tied to each saved message when switching or reopening a
   await act(async () => document.querySelector<HTMLButtonElement>('.ai-model-picker-options [data-model-key="gemini"]')!.click())
   expect(labels()).toEqual(expected)
   await act(async () => root.render(<MemoryRouter><AIView key="reopened-model-history" /></MemoryRouter>)); await chooseSaved()
-  expect(container.querySelector('[aria-label="选择模型"]')?.getAttribute('data-model-key')).toBe('cc')
+  expect(container.querySelector('[aria-label="选择模型"]')?.getAttribute('data-model-key')).toBe('gemini')
   expect(labels()).toEqual(expected)
+  // 另一端重新选择 CC 后停用该通道，仍能辨认已有各模型的原回答。
+  saved.model_key = 'cc'
   ccEnabled = false
   await act(async () => root.render(<MemoryRouter><AIView key="disabled-cc-history" /></MemoryRouter>)); await chooseSaved()
   expect(container.querySelector('[aria-label="选择模型"]')?.textContent).toBe('当前模型未启用')
   expect(labels()).toEqual(['Y.CC · 服务器回复', ...expected.slice(1)])
-  expect(posts).toHaveLength(0)
+  expect(posts).toHaveLength(1)
+  expect(JSON.parse(posts[0]!.body as string)).toEqual({ conversation_id: saved.id, model_key: 'gemini' })
 })
 
 it('updates chat progress when scrolling and when expanded content changes height', async () => {

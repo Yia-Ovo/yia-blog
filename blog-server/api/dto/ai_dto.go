@@ -9,7 +9,7 @@ type AISendReq struct {
 	ForkSnapshotID string         `json:"fork_snapshot_id" binding:"omitempty,min=16,max=64"`
 	ForkNotes      string         `json:"fork_notes" binding:"max=2000"`
 	SharedRecordID string         `json:"shared_record_id" binding:"omitempty,max=64"`
-	ModelKey       string         `json:"model_key" binding:"omitempty,oneof=default gemini cc sol"`
+	ModelKey       string         `json:"model_key" binding:"omitempty,max=64"`
 	ConversationID string         `json:"conversation_id" binding:"required,max=64"`
 	RequestID      string         `json:"request_id" binding:"required,max=64"`
 	Content        string         `json:"content" binding:"max=4000"`
@@ -54,6 +54,7 @@ type AIMessage struct {
 }
 type AIConversation struct {
 	StudyID             string      `json:"study_id,omitempty"`
+	OriginLinkProjectID string      `json:"origin_link_project_id,omitempty"`
 	OriginLinkID        string      `json:"origin_link_id,omitempty"`
 	OriginLinkUpdatedAt *time.Time  `json:"origin_link_updated_at,omitempty"`
 	ForkSnapshotID      string      `json:"fork_snapshot_id,omitempty"`

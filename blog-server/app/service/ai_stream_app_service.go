@@ -15,6 +15,11 @@ func (s *AIAppService) ConfigureStreamHub(hub repo.AIStreamHub) {
 }
 
 func (s *AIAppService) providerByKey(key string) (repo.AIModelRepo, string) {
+	for _, registered := range s.registeredModels {
+		if registered.option.ID == key {
+			return registered.provider, registered.option.Model
+		}
+	}
 	switch key {
 	case consts.AIModelSol:
 		return s.solProvider, s.solModel
@@ -22,8 +27,10 @@ func (s *AIAppService) providerByKey(key string) (repo.AIModelRepo, string) {
 		return s.geminiProvider, s.geminiModel
 	case consts.AIModelCC:
 		return s.ccProvider, s.ccModel
-	default:
+	case "", consts.AIModelDefault:
 		return s.provider, s.model
+	default:
+		return nil, ""
 	}
 }
 

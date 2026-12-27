@@ -98,7 +98,7 @@ func (r *AIStudyMemoryFileRepo) Update(ctx context.Context, adminID uint64, stud
 	if before.Revision == ^uint64(0) || state.Revision != before.Revision+1 {
 		return common.Errno{Code: 409, Msg: "训练状态版本变化无效。"}
 	}
-	for _, directory := range []string{"blobs", "events", "committed", "saves"} {
+	for _, directory := range []string{"blobs", "events", "committed", "saves", "archive-committed"} {
 		child, err := openStudyChild(storage, directory)
 		if err != nil {
 			return err
@@ -119,6 +119,12 @@ func (r *AIStudyMemoryFileRepo) Update(ctx context.Context, adminID uint64, stud
 	}
 	if err := preserveStudySave(storage, before, state); err != nil {
 		return err
+	}
+	// 旧 current 已确认归档，即使早期版本未写过历史标记也可安全补齐。
+	if before.Revision > 0 {
+		if err := commitStudyArchive(storage, before.ArchiveSHA256); err != nil {
+			return err
+		}
 	}
 	// current 中出现过的问答已经提交；在其被裁出前修复可能因中断缺失的 commit 标记。
 	for _, turn := range before.RecentTurns {
@@ -141,12 +147,22 @@ func (r *AIStudyMemoryFileRepo) Update(ctx context.Context, adminID uint64, stud
 	if err := atomicStudyWrite(storage, "current.json", afterJSON); err != nil {
 		return err
 	}
+	if err := commitStudyArchive(storage, state.ArchiveSHA256); err != nil {
+		return err
+	}
 	for _, turn := range newTurns {
 		if err := commitStudyEvent(storage, turn); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func commitStudyArchive(root *os.Root, digest string) error {
+	if !studyHashPattern.MatchString(digest) {
+		return errors.New("invalid study archive commit digest")
+	}
+	return immutableStudyWrite(root, "archive-committed/"+digest+".commit", []byte(digest), 64)
 }
 
 func preserveStudyArchive(root *os.Root, state *do.AIStudyMemory) error {

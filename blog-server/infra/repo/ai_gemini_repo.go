@@ -122,7 +122,7 @@ func (r *AIGeminiRepo) ReplyStream(ctx context.Context, instructions string, mes
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", aiModelHTTPFailure(response.StatusCode)
+		return "", aiModelHTTPResponseFailure(response)
 	}
 	watchdog.touch()
 
@@ -163,8 +163,11 @@ func (r *AIGeminiRepo) ReplyStream(ctx context.Context, instructions string, mes
 			}
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
-		if (len(chunk.Error) > 0 && !bytes.Equal(bytes.TrimSpace(chunk.Error), []byte("null"))) || chunk.PromptFeedback.BlockReason != "" {
+		if chunk.PromptFeedback.BlockReason != "" {
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+		}
+		if len(chunk.Error) > 0 && !bytes.Equal(bytes.TrimSpace(chunk.Error), []byte("null")) {
+			return "", aiModelStructuredFailure(chunk.Error)
 		}
 		if len(chunk.Candidates) == 0 {
 			continue
@@ -206,11 +209,13 @@ func (r *AIGeminiRepo) ReplyStream(ctx context.Context, instructions string, mes
 
 func parseGeminiSingleJSON(data []byte) (string, error) {
 	var result aiGeminiResponseChunk
-	if json.Unmarshal(data, &result) != nil ||
-		(len(result.Error) > 0 && !bytes.Equal(bytes.TrimSpace(result.Error), []byte("null"))) ||
-		result.PromptFeedback.BlockReason != "" ||
-		len(result.Candidates) != 1 ||
-		result.Candidates[0].FinishReason != "STOP" {
+	if json.Unmarshal(data, &result) != nil || result.PromptFeedback.BlockReason != "" {
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+	}
+	if len(result.Error) > 0 && !bytes.Equal(bytes.TrimSpace(result.Error), []byte("null")) {
+		return "", aiModelStructuredFailure(result.Error)
+	}
+	if len(result.Candidates) != 1 || result.Candidates[0].FinishReason != "STOP" {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	var answer strings.Builder

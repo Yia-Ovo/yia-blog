@@ -126,7 +126,7 @@ func isLongLivedStream(c *gin.Context) bool {
 	}
 	// SSE 路由本身返回流，无须依赖客户端可伪造的 Accept；未知路由始终按普通请求门控。
 	switch c.FullPath() {
-	case "/api/blog/v1/admin/ai/events", "/api/blog/v1/admin/ai/link/events":
+	case "/api/blog/v1/admin/ai/events", "/api/blog/v1/admin/ai/link/events", "/api/blog/v1/device/ai/chat/events":
 		return true
 	case "/api/blog/v1/device/ai/link/ws":
 		if !strings.EqualFold(c.Request.Header.Get("Upgrade"), "websocket") {

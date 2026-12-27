@@ -19,7 +19,7 @@ func TestStudyRoutesExposeSnapshotAndRejectUnauthenticatedDevice(t *testing.T) {
 	for _, route := range engine.Routes() {
 		routes[route.Method+" "+route.Path] = true
 	}
-	for _, suffix := range []string{"GET /admin/ai/study", "POST /admin/ai/study/save", "GET /device/ai/study", "POST /device/ai/study/save", "POST /device/ai/study/turn"} {
+	for _, suffix := range []string{"GET /admin/ai/study", "GET /admin/ai/study/history", "POST /admin/ai/study/save", "GET /device/ai/study", "GET /device/ai/study/history", "POST /device/ai/study/save", "POST /device/ai/study/turn"} {
 		method, path := splitStudyRoute(suffix)
 		if !routes[method+" /api/blog/v1"+path] {
 			t.Fatal("study route missing:", suffix)

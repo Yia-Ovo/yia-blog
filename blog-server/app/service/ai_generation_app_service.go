@@ -65,7 +65,7 @@ func (s *AIAppService) generate(cmd AISendCommand, conversation do.AIConversatio
 		var latest *do.AIStudyMemory
 		latest, err = s.studySource(ctx, access, conversation.OriginLinkID, conversation.StudyID)
 		if err == nil {
-			memory, err = s.studyOriginalContext(ctx, access, latest, conversation, cmd.RequestID)
+			memory, err = s.studyOriginalContext(ctx, access, latest, conversation, cmd.RequestID, cmd.Content)
 		}
 	}
 	sources := []do.AISource{}

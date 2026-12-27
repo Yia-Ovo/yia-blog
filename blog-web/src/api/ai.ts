@@ -5,9 +5,13 @@ export interface AISource { path: string; line: number; updated_at: string; exce
 export interface AIAttachment { name: string; media_type: 'image/jpeg' | 'image/png' | 'text/plain'; data: string }
 export interface AIMessage { id: string; role: 'user' | 'assistant'; content: string; status: 'pending' | 'completed' | 'failed'; create_at: string; sources: AISource[]; model_key?: AIModelKey; attachments?: AIAttachment[]; client_request_id?: string; bridge_attachments?: AIBridgeAttachment[]; shared_source?: 'codex' | 'claude' | 'web' }
 export type AIContextMode = 'general' | 'project'
-export type AIModelKey = 'default' | 'gemini' | 'cc' | 'sol'
+export type AIKnownModelKey = 'default' | 'gemini' | 'cc' | 'sol'
+// 注册模型使用稳定键；新增通道无需重新定义前端枚举。
+export type AIModelKey = AIKnownModelKey | (string & Record<never, never>)
 export interface AIModelOption { id: AIModelKey; name: string; model: string }
 export interface AIConversation { study_id?: string; origin_link_project_id?: string; origin_link_id?: string; fork_snapshot_id?: string; fork_notes?: string; id: string; context_mode: AIContextMode; model_key?: AIModelKey; origin_import_id?: string; shared_record_id?: string; title: string; update_at: string; messages?: AIMessage[] }
+export interface AICloudChatOpen { origin_link_id: string; study_id?: string; conversation_id?: string; model_key?: AIModelKey; context_mode?: AIContextMode }
+export interface AICloudChatView { conversation: AIConversation; models: AIModelOption[] }
 export interface AISharedView { revision: number; context: string; context_hash: string; total: number; next_before: number; messages: { id: string; source: 'codex' | 'claude' | 'web'; role: 'user' | 'assistant'; content: string; create_at: string }[] }
 export interface AIImportedThread { id: string; title: string; updated_at: string; total_messages: number; next_before: number; messages?: AIMessage[] }
 export interface AISyncImport { id: string; title: string; workspace: 'yia-blog' | 'yia-project'; updated_at: string; messages: Pick<AIMessage, 'id' | 'role' | 'content' | 'create_at'>[] }
@@ -24,6 +28,8 @@ export interface AIForkPlan { id: string; source_id: string; title: string; mode
 export interface AILearningRecord { id: string; conversation_id: string; question: string; answer: string; correction: string; score?: number; next_step: string; review_at?: string; updated_at?: string }
 
 export const aiApi = {
+  openCloudChat: (command: AICloudChatOpen, signal?: AbortSignal) => request<AICloudChatView>('/admin/ai/chat/open', { identity: 'admin', method: 'POST', body: command, signal, preferServerMessage: true }),
+  selectChatModel: (conversation_id: string, model_key: AIModelKey, signal?: AbortSignal, origin_link_id?: string) => request<AIConversation>('/admin/ai/chat/model', { identity: 'admin', method: 'POST', body: { conversation_id, model_key, ...(origin_link_id ? { origin_link_id } : {}) }, signal, preferServerMessage: true }),
   prepareFork: (id: string, import_id: string, model_key: AIModelKey, signal?: AbortSignal) => request<AIForkPlan>('/admin/ai/fork', { identity: 'admin', method: 'POST', body: { id, import_id, model_key }, signal, preferServerMessage: true }),
   forkSource: (id: string, before = 0, signal?: AbortSignal) => request<AIImportedThread>('/admin/ai/fork/source', { identity: 'admin', query: { id, before }, signal }),
   shared: (before = 0, signal?: AbortSignal) => request<AISharedView>('/admin/ai/shared', { identity: 'admin', query: { before }, signal }),

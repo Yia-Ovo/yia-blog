@@ -49,7 +49,8 @@ func (s *AIDomainService) IsModelChannelFailure(err error) bool {
 	}
 	var modelErr *repo.AIModelError
 	return errors.As(err, &modelErr) && modelErr != nil &&
-		modelErr.Kind == repo.AIModelErrorHTTP && modelErr.HTTPStatus == 401
+		(modelErr.Kind == repo.AIModelErrorModelUnavailable ||
+			(modelErr.Kind == repo.AIModelErrorHTTP && modelErr.HTTPStatus == 401))
 }
 
 // CanFallbackModelError 只允许通道故障降级；App 还必须确认本轮没有正文且未被用户取消。
@@ -95,7 +96,7 @@ func (s *AIDomainService) IsKnownModelKey(key string) bool {
 func (s *AIDomainService) BuildModelAttemptPlan(requestedKey string, available []do.AIModelOption) []string {
 	availableSet := make(map[string]bool, consts.AIModelHealthChannelCount)
 	for _, opt := range available {
-		if s.IsKnownModelKey(opt.ID) {
+		if s.IsKnownModelKey(opt.ID) || (aiRegisteredModelID.MatchString(opt.ID) && opt.Name != "" && opt.Model != "") {
 			availableSet[opt.ID] = true
 		}
 	}
@@ -113,6 +114,13 @@ func (s *AIDomainService) BuildModelAttemptPlan(requestedKey string, available [
 			continue
 		}
 		plan = append(plan, cand)
+	}
+	for _, option := range available {
+		if option.ID == primary || s.IsKnownModelKey(option.ID) || !availableSet[option.ID] {
+			continue
+		}
+		plan = append(plan, option.ID)
+		delete(availableSet, option.ID)
 	}
 	return plan
 }

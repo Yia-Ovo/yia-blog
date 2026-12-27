@@ -160,7 +160,19 @@ it('retains an unconfirmed PC request across unmount and retries its original id
 
 function setupWorkspace(initial: AIConversation[] = []) {
   const conversations = [...initial]
-  vi.spyOn(aiApi, 'overview').mockImplementation(async () => ({ model: 'Default', models: [{ id: 'default', name: 'Default', model: 'default-test' }, { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' }, { id: 'gemini', name: 'Neon', model: 'gemini-test' }, { id: 'cc', name: 'CC', model: 'cc-test' }], memory: '', daily_limit: 50, used: 0, knowledge_documents: 0, private_knowledge_enabled: true, conversations: [...conversations] }))
+  const models = [{ id: 'default', name: 'Default', model: 'default-test' }, { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' }, { id: 'gemini', name: 'Neon', model: 'gemini-test' }, { id: 'cc', name: 'CC', model: 'cc-test' }]
+  vi.spyOn(aiApi, 'openCloudChat').mockImplementation(async command => {
+    const current = latestAIStudyConversation(conversations, command.study_id || topic) || chat('server_study_chat_001', command.study_id, command.origin_link_id)
+    if (command.model_key) current.model_key = command.model_key
+    if (!conversations.some(item => item.id === current.id)) conversations.push(current)
+    return { conversation: current, models }
+  })
+  vi.spyOn(aiApi, 'selectChatModel').mockImplementation(async (id, key) => {
+    const current = conversations.find(item => item.id === id)!
+    current.model_key = key
+    return current
+  })
+  vi.spyOn(aiApi, 'overview').mockImplementation(async () => ({ model: 'Default', models, memory: '', daily_limit: 50, used: 0, knowledge_documents: 0, private_knowledge_enabled: true, conversations: [...conversations] }))
   vi.spyOn(aiApi, 'conversation').mockImplementation(async id => conversations.find(item => item.id === id)!)
   vi.spyOn(aiApi, 'imports').mockResolvedValue([])
   vi.spyOn(aiApi, 'bridge').mockResolvedValue({ device_id: '', device_name: '', online: false, last_seen: '', thread_ids: [], jobs: [] })

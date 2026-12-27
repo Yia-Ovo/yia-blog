@@ -72,6 +72,7 @@ func AIConversationToDTO(c do.AIConversation, includeMessages bool) dto.AIConver
 	v := dto.AIConversation{ForkSnapshotID: c.ForkSnapshotID, ForkNotes: c.ForkNotes, SharedRecordID: c.SharedRecordID, ModelKey: c.ModelKey, ID: c.ID, ContextMode: c.ContextMode, OriginImportID: c.OriginImportID, Title: c.Title, UpdateAt: c.UpdateAt}
 	v.OriginLinkID = c.OriginLinkID
 	v.StudyID = c.StudyID
+	v.OriginLinkProjectID = c.OriginLinkProjectID
 	if !c.OriginLinkUpdatedAt.IsZero() {
 		stamp := c.OriginLinkUpdatedAt
 		v.OriginLinkUpdatedAt = &stamp
@@ -79,7 +80,7 @@ func AIConversationToDTO(c do.AIConversation, includeMessages bool) dto.AIConver
 	if includeMessages {
 		v.Messages = []dto.AIMessage{}
 		for _, m := range c.Messages {
-			x := dto.AIMessage{ID: m.ID, ModelKey: m.ModelKey, Role: m.Role, Content: m.Content, Status: m.Status, CreateAt: m.CreateAt, Sources: []dto.AISource{}}
+			x := dto.AIMessage{ID: m.ID, ClientRequestID: m.RequestID, ModelKey: m.ModelKey, Role: m.Role, Content: m.Content, Status: m.Status, CreateAt: m.CreateAt, Sources: []dto.AISource{}}
 			for _, a := range m.Attachments {
 				x.Attachments = append(x.Attachments, dto.AIAttachment{Name: a.Name, MediaType: a.MediaType, Data: a.Data})
 			}

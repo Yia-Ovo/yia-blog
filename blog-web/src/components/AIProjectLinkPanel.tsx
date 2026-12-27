@@ -1,6 +1,7 @@
 import '../i18n/ai'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import type { AIModelKey, AIModelOption } from '../api/ai'
 import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from '../api/aiProjectLink'
 import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectHandoff, ProjectInput, ProjectLink, TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
@@ -17,6 +18,7 @@ import { aiStudyId, isAIStudySaveKeyword } from '../lib/aiStudy'
 import useAIProjectInputDraft, { clearProjectInputDrafts } from '../hooks/useAIProjectInputDraft'
 import AIStudyStatus from './AIStudyStatus'
 import AIActionHint from './AIActionHint'
+import AIModelPicker from './AIModelPicker'
 
 const ENGINE_LABELS: Record<ProjectLink['engine'], string> = { sol: 'Sol', cc: 'CC', neon: 'Neon' }
 const PROJECT_DETAIL_CACHE_MAX = 20
@@ -72,12 +74,15 @@ export interface AIProjectLinkChatProps {
   initialLink?: ProjectLink | null
   readingMode?: boolean
   onToggleReading?: () => void
-  onContinueCloud?: (draft?: string) => void
+  onContinueCloud?: (draft?: string, model?: AIModelKey) => void | Promise<void>
+  modelOptions?: AIModelOption[]
+  cloudBusy?: boolean
+  cloudError?: string
   onDeleted?: (linkId: string) => void
   onLink?: (link: ProjectLink) => void
 }
 
-export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, onDeleted, onLink }: AIProjectLinkChatProps) {
+export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, modelOptions = [], cloudBusy = false, cloudError = '', onDeleted, onLink }: AIProjectLinkChatProps) {
   const { t } = useI18n()
   const [detail, setDetail] = useState<ProjectDetail | null>(() => readCachedProjectDetail(adminToken, linkId))
   const [approvals, setApprovals] = useState<Record<string, ProjectApproval>>({})
@@ -321,7 +326,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
     {controlsOpen && <section id="project-link-controls" className="ai-project-link-drawer" aria-label={t('会话控制')}>
       {detail ? <>
-        {onContinueCloud && <AIStudyStatus originLinkId={linkId} studyId={aiStudyId(detail.link.project_id)} adminToken={adminToken} unsent={Boolean(content)} disabled={busy || Boolean(pending.current)} onContinue={() => onContinueCloud(content)} />}
+        {onContinueCloud && <AIStudyStatus originLinkId={linkId} studyId={aiStudyId(detail.link.project_id)} adminToken={adminToken} unsent={Boolean(content)} disabled={busy || Boolean(pending.current) || cloudBusy} onContinue={() => onContinueCloud(content)} />}
         <div className="ai-project-link-drawer-row">
           <div>
             <strong>{detail.link.workspace_label}</strong>
@@ -452,27 +457,28 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
     {detail && detail.link.enabled && !detail.link.online && onContinueCloud && <div className="ai-project-link-offline-bar" role="status">
       <span>{t('电脑当前离线，可在云端继续同项目训练。')}</span>
-      <button type="button" disabled={busy || Boolean(pending.current)} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>
+      <button type="button" disabled={busy || Boolean(pending.current) || cloudBusy} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>
     </div>}
 
     {detail && !detail.link.enabled && <div className="ai-project-link-offline-bar" role="status">
       <span>{t('互通已关闭，可删除此记录或切到云端模型继续。')}</span>
       <div className="ai-project-link-actions">
         <button type="button" disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>{t('删除此记录')}</button>
-        {onContinueCloud && <button type="button" disabled={busy || Boolean(pending.current)} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>}
+        {onContinueCloud && <button type="button" disabled={busy || Boolean(pending.current) || cloudBusy} onClick={() => onContinueCloud(content)}>{t('云端继续刷题')}</button>}
       </div>
     </div>}
 
-    <form id="project-link-composer" className="ai-composer" onSubmit={send} aria-busy={busy}>
+    <form id="project-link-composer" className="ai-composer" onSubmit={send} aria-busy={busy || cloudBusy}>
       <div className="ai-input-box">
         <label className="sr-only" htmlFor="project-link-input">{t('向项目发送输入')}</label>
-        <div className="ai-input-row"><span className="ai-input-prompt" aria-hidden="true">&gt;</span><textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} /></div>
+        <div className="ai-input-row"><span className="ai-input-prompt" aria-hidden="true">&gt;</span><textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current || cloudBusy} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} /></div>
         <div className="ai-input-actions">
           <span className="ai-project-link-composer-meta">
             {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '互通在线' : '互通离线') : '互通已关闭')}` : t('项目双端互通')}
             {connected && activeLink?.enabled ? ` · ${t('实时流已连接')}` : ''}
           </span>
-          <AIActionHint label={t(pending.current ? '重试原输入' : '发送项目输入')}><button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim()}>
+          {onContinueCloud && modelOptions.length > 0 && <AIModelPicker value="" options={modelOptions} label={t('选择云端模型')} title={t('选择云端模型继续，保留原聊天和训练记录。')} unavailableLabel={t('云端模型')} disabled={busy || cloudBusy || Boolean(pending.current)} onChange={key => { void onContinueCloud(content, key) }} />}
+          <AIActionHint label={t(pending.current ? '重试原输入' : '发送项目输入')}><button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim() || cloudBusy}>
             <UiIcon name="up" size={19} />
           </button></AIActionHint>
         </div>
@@ -480,7 +486,8 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       {pending.current && <p className="ai-composer-hint">{t('上次发送结果尚未确认，重试将保留原请求编号与正文。')}</p>}
       {detail && !detail.link.enabled && <p className="ai-composer-hint">{t('互通已关闭，历史保留，不能发送新输入。')}</p>}
       {!pending.current && detail?.link.enabled && <p className="ai-composer-hint ai-composer-shortcut">{t('回车发送，Shift + 回车换行。')}</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {cloudBusy && <p className="ai-composer-hint" role="status">{t('正在打开云端聊天…')}</p>}
+      {(cloudError || error) && <p className="form-error" role="alert">{cloudError || error}</p>}
     </form>
   </div>
 }

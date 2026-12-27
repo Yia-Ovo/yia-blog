@@ -114,7 +114,7 @@ func (r *AIAnthropicRepo) ReplyStream(ctx context.Context, instructions string, 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", aiModelHTTPFailure(response.StatusCode)
+		return "", aiModelHTTPResponseFailure(response)
 	}
 	watchdog.touch()
 
@@ -174,12 +174,12 @@ func (r *AIAnthropicRepo) ReplyStream(ctx context.Context, instructions string, 
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 		if len(ev.Error) > 0 && !bytes.Equal(bytes.TrimSpace(ev.Error), []byte("null")) {
-			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+			return "", aiModelStructuredFailure(ev.Error)
 		}
 		switch ev.Type {
 		case "ping", "content_block_stop":
 		case "error":
-			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+			return "", aiModelStructuredFailure([]byte(raw))
 		case "message_start":
 			if ev.Message != nil {
 				if (ev.Message.Type != "" && ev.Message.Type != "message") || (ev.Message.Role != "" && ev.Message.Role != consts.AIRoleAssistant) {
@@ -261,7 +261,13 @@ func parseAnthropicSingleJSON(data []byte) (string, error) {
 		StopReason string             `json:"stop_reason"`
 		Error      json.RawMessage    `json:"error"`
 	}
-	if !utf8.Valid(data) || json.Unmarshal(data, &result) != nil || (len(result.Error) > 0 && !bytes.Equal(bytes.TrimSpace(result.Error), []byte("null"))) || result.Type != "message" || result.Role != consts.AIRoleAssistant || result.StopReason != "end_turn" {
+	if !utf8.Valid(data) || json.Unmarshal(data, &result) != nil {
+		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
+	}
+	if len(result.Error) > 0 && !bytes.Equal(bytes.TrimSpace(result.Error), []byte("null")) {
+		return "", aiModelStructuredFailure(result.Error)
+	}
+	if result.Type != "message" || result.Role != consts.AIRoleAssistant || result.StopReason != "end_turn" {
 		return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 	}
 	var answer strings.Builder

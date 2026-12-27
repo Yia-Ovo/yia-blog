@@ -109,6 +109,8 @@ func (c *ClaudeCodec) Handshake(ctx context.Context, proc *ndjsonProcess, target
 			if ev.ResultStatus == protocol.InputFailed {
 				return "", fmt.Errorf("claude startup error: %s", ev.ErrorMessage)
 			}
+		case StreamEventFatal:
+			return "", fmt.Errorf("%w: %s", ErrTerminalDiagnostic, ev.ErrorMessage)
 		}
 	}
 }
@@ -185,6 +187,9 @@ type claudeAssistantMsg struct {
 }
 
 func (c *ClaudeCodec) DecodeLine(line []byte) (StreamEvent, error) {
+	if event, terminal := decodeClaudeTerminalLine(line); terminal {
+		return event, nil
+	}
 	var raw claudeStreamLine
 	if err := json.Unmarshal(line, &raw); err != nil {
 		return StreamEvent{}, err

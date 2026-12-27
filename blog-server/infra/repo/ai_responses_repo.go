@@ -86,7 +86,7 @@ func (r *AIResponsesRepo) ReplyStream(ctx context.Context, instructions string, 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", aiModelHTTPFailure(response.StatusCode)
+		return "", aiModelHTTPResponseFailure(response)
 	}
 	watchdog.touch()
 	if !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") {
@@ -144,7 +144,9 @@ func (r *AIResponsesRepo) ReplyStream(ctx context.Context, instructions string, 
 				output.WriteString(text)
 			}
 			completed = true
-		case "response.failed", "response.incomplete", "error":
+		case "response.failed", "error":
+			return "", aiModelStructuredFailure([]byte(data))
+		case "response.incomplete":
 			return "", aiModelFailure(domainrepo.AIModelErrorInvalidResponse)
 		}
 	}
@@ -161,6 +163,9 @@ func (r *AIResponsesRepo) ReplyStream(ctx context.Context, instructions string, 
 }
 
 func aiResponseText(data []byte) (string, error) {
+	if unavailable := aiModelUnavailableFailure(data); unavailable != nil {
+		return "", unavailable
+	}
 	var result struct {
 		Status string `json:"status"`
 		Output []struct {

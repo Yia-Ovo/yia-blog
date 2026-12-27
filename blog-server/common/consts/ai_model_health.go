@@ -4,6 +4,7 @@ import "time"
 
 const (
 	AIModelHealthChannelCount      = 4
+	AIModelHealthMaxChannels       = 32
 	AIModelHealthFailureThreshold  = 2
 	AIModelHealthMaxFailures       = 5
 	AIModelHealthyFirstTextTimeout = 40 * time.Second

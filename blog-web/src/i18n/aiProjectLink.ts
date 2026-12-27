@@ -1,6 +1,13 @@
 import type { MessageDictionary } from './index'
 
 export const projectLinkMessages: MessageDictionary = {
+  '正在保存模型选择…': { en: 'Saving model selection…', ja: 'モデルの選択を保存しています…', vi: 'Đang lưu lựa chọn mô hình…' },
+
+  '云端模型': { en: 'Cloud model', ja: 'クラウドモデル', vi: 'Mô hình đám mây' },
+  '选择云端模型': { en: 'Choose cloud model', ja: 'クラウドモデルを選択', vi: 'Chọn mô hình đám mây' },
+  '选择云端模型继续，保留原聊天和训练记录。': { en: 'Continue with a cloud model and keep the original chat and study records.', ja: '元のチャットと学習記録を保持してクラウドモデルで続行します。', vi: 'Tiếp tục bằng mô hình đám mây và giữ cuộc trò chuyện cùng lịch sử học tập.' },
+  '正在打开云端聊天…': { en: 'Opening cloud chat…', ja: 'クラウドチャットを開いています…', vi: 'Đang mở cuộc trò chuyện đám mây…' },
+
   '项目双端互通': { en: 'Project link', ja: 'プロジェクト連携', vi: 'Liên kết dự án' },
   '关闭项目互通': { en: 'Close project link', ja: 'プロジェクト連携を閉じる', vi: 'Đóng liên kết dự án' },
   '项目绑定': { en: 'Project bindings', ja: 'プロジェクト接続', vi: 'Kết nối dự án' },

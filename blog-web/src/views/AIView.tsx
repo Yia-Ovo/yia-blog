@@ -34,11 +34,12 @@ import { aiModelName, aiReplyModelName } from '../lib/aiModels'
 import { shouldShowLatest } from '../lib/aiInteraction'
 import { createAIPasteHandler } from '../lib/aiPasteHandler'
 import useAIConversationActions from '../hooks/useAIConversationActions'
+import useAICloudChatRouting from '../hooks/useAICloudChatRouting'
 import AIImagePreviewDialog from '../components/AIImagePreviewDialog'
 import AIProjectResourcesDialog from '../components/AIProjectResourcesDialog'
 import AIActionHint from '../components/AIActionHint'
 import AIStudyStatus from '../components/AIStudyStatus'
-import { aiStudyId, latestAIStudyConversation } from '../lib/aiStudy'
+import { aiStudyId } from '../lib/aiStudy'
 import './ai.css'
 import './ai-responsive.css'
 
@@ -76,7 +77,6 @@ function AIWorkspace() {
   const [resourcesOpen, setResourcesOpen] = useState(false)
   const [cloudOriginLinkID, setCloudOriginLinkID] = useState('')
   const [cloudStudyID, setCloudStudyID] = useState('')
-  const studyModelChoices = useRef(new Map<string, AIModelKey>())
   const [contextMode, setContextMode] = useState<AIContextMode>('general')
   const [modelKey, setModelKey] = useState<AIModelKey>('default')
   const modelChoice = useRef<{ revision: number; pending: AIModelKey | null }>({ revision: 0, pending: null })
@@ -138,7 +138,8 @@ function AIWorkspace() {
   const draftCopy = !originalMode && !selected && Boolean(originImportID)
   const snapshotDraft = draftCopy && overview?.fork_snapshots === true
   const activeHistoryID = originalMode ? localThreadID : importSelected || (draftCopy ? originImportID : '')
-  function clearModelChoice() { modelChoice.current = { revision: modelChoice.current.revision + 1, pending: null } }
+  const { modelBusy, modelRequest, cancelModelRequest, openCloudChat, selectChatModel } = useAICloudChatRouting({ alive, conversationCache, cacheConversation, setOverview, setModelKey, modelChoice, onError: setError })
+  function clearModelChoice() { cancelModelRequest(); modelChoice.current = { revision: modelChoice.current.revision + 1, pending: null } }
   const { forkPlan, forkNotes, setForkNotes, forkError, retryFork, forkSourceDialog, forkSource, forkSourceError, forkSourceBusy, readForkSource, closeForkSource } = useAIForkPlan({
     snapshotDraft, originImportID, modelKey, localThreadID, selected, originalMode, conversationForkSnapshotID: conversation?.fork_snapshot_id, alive, t,
   })
@@ -204,7 +205,7 @@ function AIWorkspace() {
   useEffect(() => {
     alive.current = true
     const abort = new AbortController(); void load(abort.signal)
-    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); importRequest.current?.abort(); bridgeReadRequest.current?.abort(); for (const request of bridgeReviewRequests.current.values()) request.abort(); cancelAnimationFrame(bridgeFocusFrame.current) }
+    return () => { alive.current = false; abort.abort(); activeRequest.current?.abort(); modelRequest.current?.abort(); importRequest.current?.abort(); bridgeReadRequest.current?.abort(); for (const request of bridgeReviewRequests.current.values()) request.abort(); cancelAnimationFrame(bridgeFocusFrame.current) }
   }, [load])
 
   const refreshOverview = useCallback(async (signal?: AbortSignal) => {
@@ -402,6 +403,8 @@ function AIWorkspace() {
         if (value.messages?.some(message => message.status === 'pending')) timer = setTimeout(() => { void poll() }, liveStreamConnected.current ? 8000 : 2000)
         else {
           await refreshOverview(abort.signal)
+          // 空闲时也读取跨端消息与模型选择；SSE 断开后仍能接到另一端的新回答。
+          if (!abort.signal.aborted) timer = setTimeout(() => { void poll() }, liveStreamConnected.current ? 8000 : 3000)
         }
       } catch (cause) { if (!abort.signal.aborted) { setConversation(current => current?.id === selected ? current : null); setError(errorMessage(cause)); timer = setTimeout(() => { void poll() }, 5000) } }
     }
@@ -572,6 +575,7 @@ function AIWorkspace() {
 
   function openProjectLink(id: string) {
     if (!sharedAvailable || sending || importBusy || attachmentLock.current) return
+    clearModelChoice()
     setCloudOriginLinkID(''); setCloudStudyID('')
     importRequest.current?.abort()
     setUnavailableImportID(''); setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
@@ -579,24 +583,25 @@ function AIWorkspace() {
     setError(''); setImportError(''); historyDialog.current?.close()
   }
 
-  function continueInCloud(draft = '') {
-    if (sending || importBusy || attachmentLock.current) return
+  async function continueInCloud(draft = '', requestedModel?: AIModelKey) {
+    if (sending || importBusy || attachmentLock.current || modelBusy || modelRequest.current || request.current || bridgeRequest.current) return
     const link = projectLinks.find(item => item.link_id === projectLinkID)
     if (!link) return
     const studyID = aiStudyId(link.project_id)
-    const target = latestAIStudyConversation(overview?.conversations || [], studyID)
-    setCloudOriginLinkID(target?.origin_link_id || projectLinkID); setCloudStudyID(studyID)
-    setProjectLinkID(''); setSharedMode(false); setSelected(target?.id || ''); setConversation(target ? conversationCache.current.get(target.id) || target : null)
-    setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
-    const nextModel = studyModelChoices.current.get(studyID) || target?.model_key || 'sol'
-    clearModelChoice(); if (studyModelChoices.current.has(studyID)) modelChoice.current.pending = nextModel
-    setModelKey(nextModel); setInput(draft)
-    setContextMode('project'); setError(''); setImportError(''); request.current = null
-    requestAnimationFrame(() => document.getElementById('ai-question')?.focus({ preventScroll: true }))
+    await openCloudChat({ origin_link_id: link.link_id, study_id: studyID, context_mode: 'project', ...(requestedModel ? { model_key: requestedModel } : {}) }, result => {
+      const target = result.conversation
+      // 同主题会话与可信来源由服务器选择，打开成功前保留原输入和本机任务。
+      setCloudOriginLinkID(target.origin_link_id || link.link_id); setCloudStudyID(target.study_id || studyID)
+      setProjectLinkID(''); setSharedMode(false); setSelected(target.id)
+      setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
+      setInput(draft)
+      setContextMode(target.context_mode); setError(''); setImportError('')
+      requestAnimationFrame(() => document.getElementById('ai-question')?.focus({ preventScroll: true }))
+    })
   }
 
-  function changeModel(key: AIModelKey) {
-    if (importUnavailable || sending || waiting || importBusy || attachmentLock.current || (!originalMode && key === modelKey)) return
+  async function changeModel(key: AIModelKey) {
+    if (importUnavailable || sending || waiting || importBusy || attachmentLock.current || modelBusy || modelRequest.current || (!originalMode && key === modelKey)) return
     if (request.current) { setError(t('上次发送结果尚未确认，请先重试或核对后再切换模型。')); return }
     if (originalMode) {
       if (bridgeRequest.current) { setError(t('上次发送结果尚未确认，请先重试或核对后再切换模型。')); return }
@@ -607,14 +612,12 @@ function AIWorkspace() {
       setConversation(null); setContextMode('project'); setImportError('')
       scrollIntent.current = 'manual'
     }
-    // 只选择后续消息模型；迟到详情不能覆盖尚未发送的选择。
-    if (cloudStudyID) studyModelChoices.current.set(cloudStudyID, key)
-    modelChoice.current = { revision: modelChoice.current.revision + 1, pending: key }
-    setModelKey(key); setError('')
+    await selectChatModel(selected, key, cloudOriginLinkID || conversation?.origin_link_id, !selected || originalMode)
   }
 
   function continueImport() {
     if (importUnavailable || !localThreadID || importBusy || sending || attachmentLock.current) return
+    clearModelChoice()
     if (bridgeAttachments.length) { setError(t('发送或移除附件后再切换聊天模式。')); return }
     const resumeCopyRequest = request.current?.conversation === selected && request.current.importID === localThreadID && request.current.contextMode === 'project' && request.current.modelKey === modelKey
     if (!resumeCopyRequest) { setAttachments([]); request.current = null }
@@ -650,7 +653,7 @@ function AIWorkspace() {
     if (snapshotDraft && !forkPlan) return
     if (isSwitchingWeb) return
     const content = input.trim()
-    if (importUnavailable || (!content && !attachments.length && !bridgeAttachments.length) || sending || waiting || (actionBusy && actionTarget === selected) || importBusy || attachmentLock.current || (!originalMode && !modelAvailable) || (activeHistoryID && importHistory?.id !== activeHistoryID)) return
+    if (importUnavailable || (!content && !attachments.length && !bridgeAttachments.length) || sending || waiting || (actionBusy && actionTarget === selected) || importBusy || attachmentLock.current || (!originalMode && !modelAvailable) || (activeHistoryID && importHistory?.id !== activeHistoryID) || modelBusy) return
     if ([...content].length > 4000) { setError(t('问题最多 4000 字。')); return }
     if (!originalMode && bridgeAttachments.length) { setError(t('发送或移除附件后再切换聊天模式。')); return }
     if (originalMode) {
@@ -721,7 +724,7 @@ function AIWorkspace() {
   }
 
   async function retryReply(userMessage: AIMessage) {
-    if (originalMode || sharedMode || draftCopy || importUnavailable || isSwitchingWeb || sending || waiting || importBusy || attachmentLock.current || !modelAvailable || !selected || request.current) return
+    if (originalMode || sharedMode || draftCopy || importUnavailable || isSwitchingWeb || sending || waiting || importBusy || attachmentLock.current || !modelAvailable || !selected || request.current || modelBusy) return
     const content = userMessage.content.trim()
     const retryAttachments = userMessage.attachments || []
     if (!content && !retryAttachments.length) return
@@ -800,7 +803,7 @@ function AIWorkspace() {
   const activeModel = modelOptions.find(option => option.id === modelKey)
   const modelAvailable = Boolean(activeModel)
   const modelLabel = activeModel ? aiModelName(activeModel) : t('当前模型未启用')
-  const modelPicker = (originalMode || modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={originalMode ? 'codex' : modelKey} options={modelOptions} label={t('选择模型')} title={t(originalMode ? '选择模型，继承记录并新建聊天。' : '切换模型用于后续消息，保留当前对话和资料。')} unavailableLabel={originalMode ? 'Codex' : t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy} onChange={changeModel} />
+  const modelPicker = (originalMode || modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={originalMode ? 'codex' : modelKey} options={modelOptions} label={t('选择模型')} title={t(originalMode ? '选择模型，继承记录并新建聊天。' : '切换模型用于后续消息，保留当前对话和资料。')} unavailableLabel={originalMode ? 'Codex' : t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy || modelBusy} onChange={key => { void changeModel(key) }} />
   const showProjectToggle = Boolean(overview?.private_knowledge_enabled && !originalMode)
   const hasComposerToggles = showProjectToggle
   const composerStatusText = bridgeUploading ? t('正在上传附件…') : attachmentBusy ? t('正在处理附件…') : ''
@@ -851,7 +854,7 @@ function AIWorkspace() {
       {loading ? <StatePanel kind="loading" title={t('正在读取对话…')} /> : loadError ? <StatePanel kind="error" message={loadError} onRetry={() => { void load() }} /> : overview && <>
         <div className="ai-layout">
           <aside className="ai-sidebar">{renderHistory()}</aside>
-          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} adminToken={admin?.token || ''} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} onDeleted={id => { setProjectLinks(current => current.filter(item => item.link_id !== id)); if (projectLinkID === id) setProjectLinkID('') }} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat" data-answer-style={answerStyle}>
+          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} adminToken={admin?.token || ''} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} modelOptions={modelOptions} cloudBusy={modelBusy} cloudError={error} onDeleted={id => { setProjectLinks(current => current.filter(item => item.link_id !== id)); if (projectLinkID === id) setProjectLinkID('') }} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat" data-answer-style={answerStyle}>
             <div className="ai-chat-toolbar"><h2>{sharedMode ? t('模拟面试') : importUnavailable ? t('本地 Codex 历史') : activeHistoryID ? (importHistory?.id === activeHistoryID ? importHistory.title : imports.find(item => item.id === activeHistoryID)?.title) || t('本地 Codex 历史') : (conversation?.id === selected ? conversation.title : undefined) || (selected ? overview.conversations.find(item => item.id === selected)?.title : undefined) || t(originImportID ? '继续本地对话' : '新建对话')}</h2>{!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}<button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} data-tooltip={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}><span className="ai-style-dot" aria-hidden="true" /><span className="sr-only">{t(answerStyle === 'clean' ? '素雅' : '冰青')}</span></button><button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}</button>{selected && !originalMode && !importUnavailable && <button type="button" className="icon-button" aria-label={t('删除对话')} data-tooltip={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
             {(cloudStudyID || conversation?.study_id) && cloudOriginLinkID && <AIStudyStatus originLinkId={cloudOriginLinkID} studyId={cloudStudyID || conversation?.study_id || ''} adminToken={admin?.token || ''} modelLabel={modelLabel} refreshKey={conversation?.update_at + ':' + visibleMessages?.map(item => item.status).join(',')} unsent={Boolean(input.trim() || attachments.length || request.current)} />}
             <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />{isSwitchingChat && !!visibleMessages?.length && !error && !importError && !forkError && <div className="ai-switch-bar" role="status">{t('正在切换对话…')}</div>}<div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content" data-switching={isSwitchingChat && !error && !importError && !forkError ? 'true' : undefined}>
@@ -924,7 +927,7 @@ function AIWorkspace() {
                   </div>}
                   <div className="ai-input-submit">
                     {composerStatusText || !modelPicker ? <span className="ai-input-status">{composerStatusText || composerFallbackLabel}</span> : modelPicker}
-                    <AIActionHint label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')}><button type="submit" className="ai-send" aria-label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')} disabled={(actionBusy && actionTarget === selected) || (snapshotDraft && !forkPlan) || importUnavailable || sending || waiting || importBusy || attachmentBusy || (!originalMode && !modelAvailable) || (Boolean(activeHistoryID) && importHistory?.id !== activeHistoryID) || (originalMode && !bridgeReady) || (!input.trim() && !attachments.length && !bridgeAttachments.length)}><UiIcon name="up" size={19} /></button></AIActionHint>
+                    <AIActionHint label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')}><button type="submit" className="ai-send" aria-label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')} disabled={(actionBusy && actionTarget === selected) || (snapshotDraft && !forkPlan) || importUnavailable || sending || waiting || importBusy || attachmentBusy || (!originalMode && !modelAvailable) || (Boolean(activeHistoryID) && importHistory?.id !== activeHistoryID) || (originalMode && !bridgeReady) || (!input.trim() && !attachments.length && !bridgeAttachments.length) || modelBusy}><UiIcon name="up" size={19} /></button></AIActionHint>
                   </div>
                 </div>
               </div>
@@ -935,6 +938,7 @@ function AIWorkspace() {
               })()}
               {!!attachments.length && <p className="ai-composer-hint">{t('附件随对话保存，并发送给模型服务。')}</p>}
               {localThreadID && <p className="ai-composer-hint">{t(originalMode ? bridgeFilesWaiting ? '原文件随消息发送到电脑；电脑离线时会排队等待。' : '电脑在线可操作项目；离线 API 只回答，不会修改电脑文件。' : '网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</p>}
+              {modelBusy && <p className="ai-composer-hint" role="status">{t('正在保存模型选择…')}</p>}
               {error && <p className="form-error" role="alert">{error}</p>}
             </form>
           </div>}

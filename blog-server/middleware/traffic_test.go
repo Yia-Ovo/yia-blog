@@ -166,16 +166,21 @@ func assertTrafficStreamPool(t *testing.T, engine *gin.Engine) {
 	blocked := make(chan struct{})
 	entered := make(chan struct{}, consts.TrafficDefaultMaxStreams)
 	engine.GET("/api/blog/v1/admin/ai/link/events", func(c *gin.Context) { entered <- struct{}{}; <-blocked; c.String(http.StatusOK, "done") })
+	engine.GET("/api/blog/v1/device/ai/chat/events", func(c *gin.Context) { entered <- struct{}{}; <-blocked; c.String(http.StatusOK, "done") })
 	engine.GET("/ordinary", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 	var wg sync.WaitGroup
 	defer func() { close(blocked); wg.Wait() }()
 	for i := 0; i < consts.TrafficDefaultMaxStreams; i++ {
 		wg.Add(1)
-		go func() {
+		go func(index int) {
 			defer wg.Done()
 			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/blog/v1/admin/ai/link/events", nil))
-		}()
+			path := "/api/blog/v1/admin/ai/link/events"
+			if index%2 != 0 {
+				path = "/api/blog/v1/device/ai/chat/events"
+			}
+			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		}(i)
 	}
 	for i := 0; i < consts.TrafficDefaultMaxStreams; i++ {
 		select {

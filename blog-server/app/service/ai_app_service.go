@@ -36,6 +36,7 @@ type AISendCommand struct {
 
 // AIAppService 编排私有资料、持久化和模型调用；不授予模型读写文件或执行命令的工具。
 type AIAppService struct {
+	registeredModels    []aiRegisteredModel // 仅在IOC初始化注册，运行期只读且有界。
 	modelHealth         *aiModelHealthCache
 	modelHealthMu       sync.Mutex
 	studyMu             sync.Mutex
@@ -125,6 +126,9 @@ func (s *AIAppService) modelOptions() []do.AIModelOption {
 	}
 	if s.geminiProvider != nil {
 		options = append(options, do.AIModelOption{ID: consts.AIModelGemini, Name: "Neon", Model: s.geminiModel})
+	}
+	for _, registered := range s.registeredModels {
+		options = append(options, registered.option)
 	}
 	return options
 }
@@ -245,6 +249,7 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 	if err != nil {
 		return nil, err
 	}
+	cmd.ModelKey = s.domain.NormalizeChatModelKey(cmd.ModelKey)
 	cmd.ContextMode, err = s.domain.ContextMode(access, cmd.ContextMode)
 	if err != nil {
 		return nil, err

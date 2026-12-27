@@ -43,6 +43,7 @@ const (
 	StreamEventToolEvent StreamEventKind = "tool_event"
 	StreamEventResult    StreamEventKind = "result"
 	StreamEventControl   StreamEventKind = "control"
+	StreamEventFatal     StreamEventKind = "fatal" // 明确错误诊断，无 result 结帧证明。
 )
 
 // StreamEvent 是薄 StreamCodec 解码后的统一内部流事件。
@@ -121,6 +122,7 @@ type ndjsonProcess struct {
 	lines      chan readLineResult
 	waitDone   chan error
 	stderr     *boundedBuffer
+	fatal      chan error
 	sessionID  string
 	cancelProc context.CancelFunc
 	writeMu    sync.Mutex
@@ -143,6 +145,8 @@ func (p *ndjsonProcess) readLine(ctx context.Context) ([]byte, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case err := <-p.fatal:
+		return nil, err
 	case res, ok := <-p.lines:
 		if !ok {
 			return nil, io.EOF
@@ -219,6 +223,13 @@ func (r *NDJSONRunner) Execute(ctx context.Context, req worker.ExecRequest) (wor
 	}
 	r.procMu.Unlock()
 
+	select {
+	case terminalErr := <-proc.fatal:
+		// 握手成功与错误诊断同时到达时，先处理已知错误，尚未发送的用户输入不进入 uncertain。
+		r.teardownProcess(proc)
+		return worker.ExecResult{Status: protocol.InputFailed, Message: terminalErr.Error()}, nil
+	default:
+	}
 	if err := proc.writeLine(userLine); err != nil {
 		r.teardownProcess(proc)
 		return worker.ExecResult{
@@ -234,7 +245,7 @@ func (r *NDJSONRunner) Execute(ctx context.Context, req worker.ExecRequest) (wor
 			stderrMsg := proc.stderr.String()
 			r.teardownProcess(proc)
 			msg := fmt.Sprintf("%s stream interrupted before result: %v", r.cfg.Codec.Engine(), err)
-			if stderrMsg != "" {
+			if stderrMsg != "" && !errors.Is(err, ErrTerminalDiagnostic) {
 				msg += " (" + stderrMsg + ")"
 			}
 			return worker.ExecResult{
@@ -251,6 +262,11 @@ func (r *NDJSONRunner) Execute(ctx context.Context, req worker.ExecRequest) (wor
 		}
 
 		switch ev.Kind {
+		case StreamEventFatal:
+			// 已发送输入但缺少终态结帧，快速停进程并保持 uncertain，不能自动重放工具任务。
+			r.teardownProcess(proc)
+			terminalErr := fmt.Errorf("%w: %s", ErrTerminalDiagnostic, ev.ErrorMessage)
+			return worker.ExecResult{Status: protocol.InputUncertain, Answer: answerBuf.String(), Message: terminalErr.Error()}, terminalErr
 		case StreamEventInit:
 			if req.NativeSessionID != "" && ev.SessionID != "" && ev.SessionID != req.NativeSessionID {
 				r.teardownProcess(proc)
@@ -387,6 +403,11 @@ func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string
 	}
 	stderrBuf := &boundedBuffer{limit: maxCapturedStderrBytes}
 	cmd.Stderr = stderrBuf
+	var fatal chan error
+	if r.cfg.Codec.Engine() == protocol.EngineCC {
+		fatal = make(chan error, 1)
+		cmd.Stderr = &claudeDiagnosticStderr{buffer: stderrBuf, fatal: fatal}
+	}
 
 	tree, err := startProcessTree(cmd)
 	if err != nil {
@@ -400,28 +421,13 @@ func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string
 		lines:      make(chan readLineResult, 64),
 		waitDone:   make(chan error, 1),
 		stderr:     stderrBuf,
+		fatal:      fatal,
 		sessionID:  targetSessionID,
 		cancelProc: cancelProc,
 		tree:       tree,
 	}
 
-	// 启动独立 stdout 读协程（使用 bufio.Reader 支持 > 64KB 大行）。
-	go func() {
-		defer close(proc.lines)
-		reader := bufio.NewReaderSize(stdoutPipe, 64<<10)
-		for {
-			line, err := readNDJSONLine(reader, maxNDJSONLineBytes)
-			if len(line) > 0 {
-				proc.lines <- readLineResult{line: line}
-			}
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					proc.lines <- readLineResult{err: err}
-				}
-				return
-			}
-		}
-	}()
+	go readNDJSONOutput(procCtx, proc, stdoutPipe)
 
 	go func() {
 		proc.waitDone <- cmd.Wait()
@@ -442,7 +448,7 @@ func (r *NDJSONRunner) ensureProcess(ctx context.Context, targetSessionID string
 			}
 			return nil, &res, nil
 		}
-		if stderrMsg != "" {
+		if stderrMsg != "" && !errors.Is(hsErr, ErrTerminalDiagnostic) {
 			return nil, nil, fmt.Errorf("%w (%s)", hsErr, stderrMsg)
 		}
 		return nil, nil, hsErr

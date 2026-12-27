@@ -48,6 +48,8 @@
 | `blog-server/migrations/` | 明确是否向前/向后兼容及不可自动回滚边界；不自动执行迁移或自动选主所有者 | 先审 SQL 并由人工明确确认执行时机与备份点 |
 | `quote-service/` | 独立运行目录与 venv 依赖核对 | 切换 `current` 后需额外核验/重启 `yia-blog-quote.service` |
 | `tools/project-link/` 或 `codex-sync/` | 核对客户端与服务端 HTTP/WS 协议兼容（如能力位、事件名） | **先发向后兼容的服务端，再重建/重启本机 `yia-link.exe` 或 `bridge.py`** |
+| 云端聊天、模型选择与原文历史接口 | 核对 `/admin/ai/chat/*`、`/device/ai/chat/*` 与 `/study/history` 的鉴权、固定请求幂等及原文分页；设备 SSE 使用独立有界流池 | 先发布服务端，再启用新版终端云端入口；旧服务端返回 404 时不得把失败当已切模型或改投电脑队列 |
+| `/device/ai/chat/events` | 核对 `text/event-stream`、`Cache-Control: no-store`、禁 Gzip、`X-Accel-Buffering: no`，及配对撤销后的长连接周期复核 | Nginx 此路径须 `proxy_buffering off`、禁止代理缓存并保留长连接超时；正式域配置先只读核对，必要修改经备份与 `nginx -t` 后重载 |
 
 ---
 

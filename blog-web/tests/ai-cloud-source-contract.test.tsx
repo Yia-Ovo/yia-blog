@@ -24,6 +24,11 @@ afterEach(() => { cleanup(); clearSession('admin'); clearSession('user'); vi.uns
 
 it('captures the original link before cloud switch, keeps retry identity, reopens its binding and clears a normal new chat source', async () => {
   const conversations: AIConversation[] = []
+  vi.spyOn(aiApi, 'openCloudChat').mockImplementation(async command => {
+    const current: AIConversation = conversations.find(item => item.study_id === command.study_id) || { id: 'server_source_chat01', title: '云端接续', context_mode: 'project', origin_link_id: command.origin_link_id, study_id: command.study_id, model_key: command.model_key || 'sol', update_at: '', messages: [] }
+    if (!conversations.some(item => item.id === current.id)) conversations.push(current)
+    return { conversation: current, models: [{ id: 'default', name: 'Default', model: 'default-test' }, { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' }] }
+  })
   vi.spyOn(aiApi, 'overview').mockImplementation(async () => ({ model: 'Sol', models: [{ id: 'default', name: 'Default', model: 'default-test' }, { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' }], memory: '', daily_limit: 50, used: 0, knowledge_documents: 0, private_knowledge_enabled: true, conversations: [...conversations] }))
   vi.spyOn(aiApi, 'conversation').mockImplementation(async id => conversations.find(value => value.id === id)!)
   vi.spyOn(aiApi, 'imports').mockResolvedValue([])
