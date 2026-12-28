@@ -2,10 +2,10 @@ import '../i18n/aiWorkspace'
 import type { AIAttachment, AIMessage } from '../api/ai'
 import type { LiveAIStreamState } from '../hooks/useAIConversationStream'
 import { useI18n } from '../i18n'
-import { renderAIAnswer } from '../lib/aiAnswer'
 import { attachmentImage } from '../lib/aiAttachments'
 import { isKnownFailure } from '../lib/aiFailures'
 import AIBridgeMessageAttachments from './AIBridgeMessageAttachments'
+import AIAnswerContent from './AIAnswerContent'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 
@@ -52,11 +52,11 @@ export default function AIMessageListItem({
     </div>}
     {message.status === 'pending'
       ? (activeStream?.content
-          ? <div className="reading-content ai-answer ai-answer-streaming" dangerouslySetInnerHTML={{ __html: renderAIAnswer(activeStream.content) }} />
+          ? <AIAnswerContent source={activeStream.content} streaming />
           : <p className="ai-waiting" role="status">{t(activeStream?.status || (privateKnowledge ? '正在结合资料回答，离开页面后仍会继续…' : '正在回答，离开页面后仍会继续…'))}</p>)
       : message.role === 'user' || message.status === 'failed'
         ? <p className={message.status === 'failed' ? 'form-error' : ''}>{isKnownFailure(message) ? t(message.content) : message.content}</p>
-        : <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAIAnswer(message.content) }} />}
+        : <AIAnswerContent source={message.content} />}
     {!!message.bridge_attachments?.length && localThreadID && <AIBridgeMessageAttachments values={message.bridge_attachments} threadID={localThreadID} onLoad={onAttachmentLoad} />}
     {!!message.sources?.length && <details className="ai-sources">
       <summary>{t('参考了 {count} 段资料', { count: message.sources.length })}</summary>

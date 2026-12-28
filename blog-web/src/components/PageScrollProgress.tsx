@@ -12,11 +12,12 @@ export default function PageScrollProgress() {
   const { t } = useI18n()
   const location = useLocation()
   const isTrafficDetails = /^\/dashboard\/traffic\/?$/.test(location.pathname)
+  const isAI = /^\/admin\/ai\/?$/.test(location.pathname)
   const progress = useRef<HTMLDivElement>(null)
   const [showTop, setShowTop] = useState(false)
 
   useLayoutEffect(() => {
-    if (isTrafficDetails) { setShowTop(false); return }
+    if (isTrafficDetails || isAI) { setShowTop(false); return }
     let frame = 0
     let disposed = false
     let observer: ResizeObserver | null = null
@@ -64,7 +65,7 @@ export default function PageScrollProgress() {
       observer?.disconnect()
       mutations?.disconnect()
     }
-  }, [location.key, isTrafficDetails])
+  }, [location.key, isTrafficDetails, isAI])
 
   function toTop() {
     // 按钮回顶后会消失，把键盘焦点交还正文。
@@ -76,7 +77,7 @@ export default function PageScrollProgress() {
     else window.scrollTo(options)
   }
 
-  return isTrafficDetails ? null : <>
+  return isTrafficDetails || isAI ? null : <>
     <div ref={progress} className="page-scroll-progress" aria-hidden="true" hidden />
     {showTop && <button type="button" className="page-back-top" aria-label={t('回到顶部')} data-tooltip={t('回到顶部')} onClick={toTop}><UiIcon name="up" size={19} /></button>}
   </>

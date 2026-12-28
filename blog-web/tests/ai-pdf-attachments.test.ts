@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { prepareAttachment, AI_FILE_ACCEPT } from '../src/lib/aiAttachments'
 import { readPDFAttachment } from '../src/lib/aiPdfAttachments'
 
@@ -9,6 +9,7 @@ function documentWith(pages: string[]) {
   mock.getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: pages.length, getPage: vi.fn(async (number: number) => ({ getTextContent: async () => ({ items: [{ str: pages[number - 1], hasEOL: true }] }), cleanup: mock.cleanup })) }), destroy: mock.destroy })
 }
 beforeEach(() => { vi.clearAllMocks(); documentWith(['Go 后端开发', '项目与测试']) })
+afterEach(() => { vi.useRealTimers() })
 
 it('offers PDF selection and sends extracted multi-page text through the existing text contract', async () => {
   expect(AI_FILE_ACCEPT.split(',')).toContain('.pdf')
@@ -34,5 +35,25 @@ it.each([[Array(21).fill('page'), '20 页'], [['字'.repeat(8001)], '8000 字'],
 it('does not expose parser errors from corrupt or password-protected files', async () => {
   mock.getDocument.mockReturnValue({ promise: Promise.reject(new Error('internal document metadata')), destroy: mock.destroy })
   await expect(readPDFAttachment(new ArrayBuffer(4), 'resume.pdf')).rejects.toThrow('确认文件完整且未加密')
+  expect(mock.destroy).toHaveBeenCalledOnce()
+})
+
+it('cancels pending PDF parsing promptly and destroys the parser once', async () => {
+  mock.getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy: mock.destroy })
+  const controller = new AbortController()
+  const promise = readPDFAttachment(new ArrayBuffer(4), 'pending.pdf', controller.signal)
+  const rejection = expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+  controller.abort()
+  await rejection
+  expect(mock.destroy).toHaveBeenCalledOnce()
+})
+
+it('times out an unresponsive PDF parser without truncating or leaking resources', async () => {
+  vi.useFakeTimers()
+  mock.getDocument.mockReturnValue({ promise: new Promise(() => {}), destroy: mock.destroy })
+  const promise = readPDFAttachment(new ArrayBuffer(4), 'pending.pdf')
+  const rejection = expect(promise).rejects.toThrow('PDF 解析超时')
+  await vi.advanceTimersByTimeAsync(15000)
+  await rejection
   expect(mock.destroy).toHaveBeenCalledOnce()
 })

@@ -191,7 +191,7 @@ function setupWorkspace(initial: AIConversation[] = []) {
 async function openWorkspace() {
   const view = render(<MemoryRouter><AIView /></MemoryRouter>)
   const projectButton = await waitFor(() => {
-    const button = Array.from(view.container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list > button')).find(item => item.textContent?.includes(link.workspace_label))
+    const button = Array.from(view.container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list button[data-history-source="link"]')).find(item => item.textContent?.includes(link.workspace_label))
     expect(button).toBeTruthy()
     return button!
   })
@@ -288,7 +288,7 @@ it('retains an unsent model choice when reopening the same study through project
   await act(async () => screen.getByRole('button', { name: '云端继续刷题' }).click())
   await act(async () => screen.getByRole('button', { name: '选择模型' }).click())
   await act(async () => screen.getByRole('option', { name: /Neon/ }).click())
-  const projectButton = Array.from(view.container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list > button')).find(button => button.textContent?.includes(link.workspace_label))!
+  const projectButton = Array.from(view.container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list button[data-history-source="link"]')).find(button => button.textContent?.includes(link.workspace_label))!
   await act(async () => projectButton.click())
   await act(async () => screen.getByRole('button', { name: '云端继续刷题' }).click())
   expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('gemini')

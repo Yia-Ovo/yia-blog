@@ -11,6 +11,20 @@ export interface ChatOutlineTurn {
   headings: ChatOutlineHeading[]
 }
 
+/** 悬停时只读当前一轮的前段文字，不改原文或存档，也不扫描全部回答。 */
+export function readOutlineHoverPreview(root: HTMLElement | null, turn: ChatOutlineTurn): { title: string; reply: string } {
+  const anchor = root?.querySelector<HTMLElement>(`[data-outline-id="${turn.id}"]`)
+  const clip = (raw: string, limit: number) => {
+    const chars = Array.from(raw.replace(/\s+/g, ' ').trim())
+    return chars.length > limit ? chars.slice(0, limit).join('') + '…' : chars.join('')
+  }
+  const title = anchor?.classList.contains('ai-message-user') ? anchor.querySelector(':scope > p')?.textContent || turn.label : turn.label
+  let answer: Element | null = anchor?.classList.contains('ai-message-assistant') ? anchor : anchor?.nextElementSibling || null
+  while (answer && !answer.matches('.ai-message-user, .ai-message-assistant')) answer = answer.nextElementSibling
+  const reply = answer?.matches('.ai-message-assistant') ? answer.querySelector('.ai-answer, .ai-waiting')?.textContent || '' : ''
+  return { title: clip(title, 120), reply: clip(reply, 220) }
+}
+
 const MAX_LABEL_CHARS = 36
 const MAX_HEADINGS_PER_TURN = 24
 
@@ -107,8 +121,7 @@ export function extractChatOutline(root: HTMLElement | null, fallbackPromptLabel
   return turns
 }
 
-export function getElementTopInPane(pane: HTMLElement, target: HTMLElement): number {
-  const paneRect = pane.getBoundingClientRect()
+export function getElementTopInPane(pane: HTMLElement, target: HTMLElement, paneRect = pane.getBoundingClientRect()): number {
   const targetRect = target.getBoundingClientRect()
   if (targetRect.height > 0 || targetRect.top !== 0 || paneRect.top !== 0) {
     return pane.scrollTop + (targetRect.top - paneRect.top)
@@ -135,6 +148,41 @@ export function scrollElementInPane(pane: HTMLElement, target: HTMLElement, offs
 export interface OutlineScrollState {
   activeTurnId: string
   activeHeadingId: string
+}
+
+export interface OutlineScrollAnchor extends OutlineScrollState { top: number }
+
+/** 内容或布局变化时测量一次，滚动复用索引，避免逐轮同步布局。 */
+export function buildOutlineScrollIndex(pane: HTMLElement, turns: ChatOutlineTurn[]): OutlineScrollAnchor[] {
+  const nodes = new Map<string, HTMLElement>()
+  pane.querySelectorAll<HTMLElement>('[data-outline-id]').forEach(node => {
+    const id = node.dataset.outlineId
+    if (id && !nodes.has(id)) nodes.set(id, node)
+  })
+  const paneRect = pane.getBoundingClientRect()
+  const anchors: OutlineScrollAnchor[] = []
+  for (const turn of turns) {
+    const turnNode = nodes.get(turn.id)
+    if (!turnNode) continue
+    anchors.push({ top: getElementTopInPane(pane, turnNode, paneRect), activeTurnId: turn.id, activeHeadingId: '' })
+    for (const heading of turn.headings) {
+      const node = nodes.get(heading.id)
+      if (node) anchors.push({ top: getElementTopInPane(pane, node, paneRect), activeTurnId: turn.id, activeHeadingId: heading.id })
+    }
+  }
+  return anchors.sort((a, b) => a.top - b.top)
+}
+
+export function locateOutlineScrollState(anchors: OutlineScrollAnchor[], scrollTop: number, firstTurnId: string): OutlineScrollState {
+  const threshold = scrollTop + 56
+  let low = 0, high = anchors.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (anchors[middle]!.top <= threshold) low = middle + 1
+    else high = middle
+  }
+  const anchor = anchors[low - 1]
+  return anchor ? { activeTurnId: anchor.activeTurnId, activeHeadingId: anchor.activeHeadingId } : { activeTurnId: firstTurnId, activeHeadingId: '' }
 }
 
 /**

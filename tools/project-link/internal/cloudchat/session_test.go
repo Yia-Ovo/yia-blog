@@ -137,6 +137,26 @@ func TestCloudChatTwoTerminalsShareModelAndFullOriginalAnswer(t *testing.T) {
 	}
 }
 
+func TestCloudChatLegacyStyleCommandCannotSwitchOrSend(t *testing.T) {
+	t.Setenv("YIA_CLI_STYLE", "clean")
+	fake := newFakeCloud()
+	server := httptest.NewServer(http.HandlerFunc(fake.serve))
+	defer server.Close()
+	session := newSession(t, server, t.TempDir(), "sol")
+	var output, diagnostic bytes.Buffer
+	if err := session.RunInteractive(context.Background(), strings.NewReader("/style\n/style clean\n/help\n/exit\n"), &output, &diagnostic); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(output.String(), "排版固定为冰青，与网页一致。") != 2 || strings.Contains(output.String(), "/style") || diagnostic.Len() != 0 {
+		t.Fatalf("style must be fixed and omitted from help: output=%q diagnostic=%q", output.String(), diagnostic.String())
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.modelCalls != 0 || len(fake.sends) != 0 || fake.conversation.ModelKey != "sol" {
+		t.Fatal("legacy presentation command changed a model or created a message")
+	}
+}
+
 func TestCloudChatLostReceiptBlocksNewSendAndModelChangeWithoutReplay(t *testing.T) {
 	fake := newFakeCloud()
 	fake.failFirst = true

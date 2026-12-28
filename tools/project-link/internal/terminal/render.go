@@ -17,31 +17,40 @@ const (
 	ansiWhite    = "\x1b[97m"
 	ansiMuted    = "\x1b[38;5;244m"
 	ansiRuleGray = "\x1b[38;5;238m"
-	ansiOrchid   = "\x1b[38;5;177m" // Antigravity CLI 标题洋红紫
-	ansiSkyBlue  = "\x1b[38;5;75m"  // Antigravity CLI 提问/代码/路径天蓝
-	ansiIceBlue  = "\x1b[38;5;117m" // 代码块正文明亮冰蓝
+	ansiOrchid   = "\x1b[38;5;177m" // 引擎徽章紫色
+	ansiSkyBlue  = "\x1b[38;5;75m"  // 提问/代码/路径蓝色（256 色近似）
+	ansiIceBlue  = "\x1b[38;5;117m" // 代码块蓝色（256 色近似）
 	ansiSage     = "\x1b[38;5;114m" // 工具圆点/列表与选项标号鼠尾草绿
 	ansiGold     = "\x1b[38;5;215m" // 工具动作暖金
-	ansiTeal     = "\x1b[38;5;80m"  // 行内加粗重点词清透冰青
+	ansiTeal     = "\x1b[38;5;80m"  // 标题/重点清透冰青（256 色近似）
 	ansiWarn     = "\x1b[38;5;215m"
 	ansiErr      = "\x1b[38;5;203m"
 )
 
+var webPalette = strings.NewReplacer(
+	ansiTeal, "\x1b[38;2;103;216;198m",
+	ansiSkyBlue, "\x1b[38;2;121;184;255m",
+	ansiIceBlue, "\x1b[38;2;121;184;255m",
+	ansiSage, "\x1b[38;2;135;215;135m",
+)
+
 var (
-	reHeading        = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
-	reHR             = regexp.MustCompile(`^\s*([-*_])\s*([-*_]\s*){2,}$`)
-	reBullet         = regexp.MustCompile(`^(\s*)[-*+]\s+(.*)$`)
-	reOrdered        = regexp.MustCompile(`^(\s*)(\d+[.)]|[A-Ha-h]\.)\s+(.*)$`)
-	reQuote          = regexp.MustCompile(`^\s*>\s?(.*)$`)
-	reInlineCode     = regexp.MustCompile("`([^`\n]+)`")
-	reBold           = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
-	reBlockMath      = regexp.MustCompile(`\$\$([^$\n]+)\$\$`)
-	reBracketMath    = regexp.MustCompile(`\\\[([^\n]+?)\\\]`)
-	reParenMath      = regexp.MustCompile(`\\\(([^\n]+?)\\\)`)
-	reMath           = regexp.MustCompile(`\$([^$\n]+)\$`)
-	reLink           = regexp.MustCompile(`\[([^\]\n]+)\]\(([^)\n]+)\)`)
-	reMathSpaces     = regexp.MustCompile(`[ \t]{2,}`)
-	reRemainingLatex = regexp.MustCompile(`\\[a-zA-Z]+`)
+	reHeading         = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
+	reHR              = regexp.MustCompile(`^\s*([-*_])\s*([-*_]\s*){2,}$`)
+	reBullet          = regexp.MustCompile(`^(\s*)[-*+]\s+(.*)$`)
+	reOrdered         = regexp.MustCompile(`^(\s*)(\d+[.)]|[A-Ha-h]\.)\s+(.*)$`)
+	reQuote           = regexp.MustCompile(`^\s*>\s?(.*)$`)
+	reInlineCode      = regexp.MustCompile("`([^`\n]+)`")
+	reBold            = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
+	reBlockMath       = regexp.MustCompile(`\$\$([^$\n]+)\$\$`)
+	reBracketMath     = regexp.MustCompile(`\\\[([^\n]+?)\\\]`)
+	reParenMath       = regexp.MustCompile(`\\\(([^\n]+?)\\\)`)
+	reMath            = regexp.MustCompile(`\$([^$\n]+)\$`)
+	reLink            = regexp.MustCompile(`\[([^\]\n]+)\]\(([^)\n]+)\)`)
+	reMathSpaces      = regexp.MustCompile(`[ \t]{2,}`)
+	reRemainingLatex  = regexp.MustCompile(`\\[a-zA-Z]+`)
+	reQuestionNumber  = regexp.MustCompile(`^第\s*\d+\s*题(?:\s|[｜|:：、.．·（(]|$)`)
+	reCircledQuestion = regexp.MustCompile(`^([①-⑳㉑-㉟㊱-㊿])[\s、.．:：-]*(.+)$`)
 )
 
 // ShouldUseColor 判断终端输出是否启用 ANSI 样式（兼容 Windows Terminal、PowerShell 及 VS Code Git Bash/Mintty）。
@@ -65,20 +74,33 @@ func ShouldUseColor(w io.Writer) bool {
 	return false
 }
 
-// DefaultCleanStyle 从环境变量读取默认行内加粗风格（YIA_CLI_STYLE=clean 为素雅模式，其余默认冰青模式）。
+// DefaultCleanStyle 保留旧调用兼容；排版固定冰青，不再读取旧样式偏好。
 func DefaultCleanStyle() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("YIA_CLI_STYLE")), "clean")
+	return false
 }
 
-// StyleHelper 对齐 Antigravity CLI 的克制配色与结构元素（天蓝提问、洋红紫标题、冰青/素雅重点、绿点暖金工具）。
+// ShouldUseTrueColor 只在明确支持 RGB 的彩色终端使用网页原色；其他终端保留 256 色近似。
+func ShouldUseTrueColor(w io.Writer) bool {
+	if !ShouldUseColor(w) {
+		return false
+	}
+	colorTerm := strings.ToLower(strings.TrimSpace(os.Getenv("COLORTERM")))
+	return colorTerm == "truecolor" || colorTerm == "24bit" || os.Getenv("WT_SESSION") != "" || strings.EqualFold(os.Getenv("TERM_PROGRAM"), "vscode")
+}
+
+// StyleHelper 对齐网页固定冰青语义色（青色标题/重点、蓝色代码、绿色选项）。
 type StyleHelper struct {
-	Color bool
-	Clean bool
+	Color     bool
+	TrueColor bool
+	Clean     bool // 旧调用兼容字段，不影响固定排版。
 }
 
 func (s StyleHelper) wrap(code, text string) string {
 	if !s.Color || text == "" {
 		return text
+	}
+	if s.TrueColor {
+		code = webPalette.Replace(code)
 	}
 	return code + text + ansiReset
 }
@@ -91,7 +113,7 @@ func (s StyleHelper) Prompt() string {
 	return s.wrap(ansiBold+ansiSkyBlue, "> ")
 }
 
-// UserTurnLine 渲染 Antigravity CLI 风格的亮天蓝提问行（无厚重灰底块，多行更清爽）。
+// UserTurnLine 渲染亮蓝提问行，保持多行提问易读。
 func (s StyleHelper) UserTurnLine(source string, seq uint64, content string) string {
 	tag := sourceLabel(source)
 	if seq > 0 {
@@ -169,7 +191,7 @@ func compactToolSummary(raw string, maxRunes int) string {
 	return clean
 }
 
-// StreamMarkdownRenderer 对齐 Antigravity CLI 终端的配色与排版流式渲染 Markdown。
+// StreamMarkdownRenderer 以与网页一致的固定语义配色流式渲染 Markdown。
 type StreamMarkdownRenderer struct {
 	out     io.Writer
 	style   StyleHelper
@@ -184,19 +206,16 @@ func NewStreamMarkdownRenderer(out io.Writer, color bool, engine string) *Stream
 	return NewStreamMarkdownRendererWithStyle(out, color, engine, DefaultCleanStyle())
 }
 
-func NewStreamMarkdownRendererWithStyle(out io.Writer, color bool, engine string, clean bool) *StreamMarkdownRenderer {
+func NewStreamMarkdownRendererWithStyle(out io.Writer, color bool, engine string, _ bool) *StreamMarkdownRenderer {
 	return &StreamMarkdownRenderer{
 		out:    out,
-		style:  StyleHelper{Color: color, Clean: clean},
+		style:  StyleHelper{Color: color, TrueColor: ShouldUseTrueColor(out)},
 		engine: engine,
 	}
 }
 
-func (r *StreamMarkdownRenderer) SetCleanStyle(clean bool) {
-	if r != nil {
-		r.style.Clean = clean
-	}
-}
+// SetCleanStyle 保留旧调用兼容；切换请求不改变固定冰青排版。
+func (r *StreamMarkdownRenderer) SetCleanStyle(_ bool) {}
 
 func (r *StreamMarkdownRenderer) WriteDelta(delta string) {
 	if delta == "" {
@@ -297,26 +316,20 @@ func (r *StreamMarkdownRenderer) renderLine(line string) {
 		return
 	}
 	if m := reHeading.FindStringSubmatch(line); m != nil {
-		// 标题本身已为粗体洋红紫，剥离内部 ** 避免 ansiReset 打断整行标题色。
-		clean := reBold.ReplaceAllString(m[2], "$1")
-		clean = replaceMathExpressions(clean, func(expr string) string {
-			return prettifyMath(expr)
-		})
-		clean = reInlineCode.ReplaceAllString(clean, "$1")
-		_, _ = fmt.Fprintln(r.out, r.style.wrap(ansiBold+ansiOrchid, clean))
+		r.renderHeading(m[2])
 		return
 	}
-	// 整行独立加粗（如 **第 116 题｜单选（...）**、**参考答案**）按小标题洋红紫高亮，避免大段题流全是单调加粗白。
+	// 整行独立加粗与网页小标题使用同一青色，不改保存的原文。
 	if strings.HasPrefix(trimmed, "**") && strings.HasSuffix(trimmed, "**") && len(trimmed) > 4 {
 		inner := trimmed[2 : len(trimmed)-2]
 		if strings.TrimSpace(inner) != "" && !strings.Contains(inner, "**") {
-			clean := replaceMathExpressions(inner, func(expr string) string {
-				return prettifyMath(expr)
-			})
-			clean = reInlineCode.ReplaceAllString(clean, "$1")
-			_, _ = fmt.Fprintln(r.out, r.style.wrap(ansiBold+ansiOrchid, clean))
+			r.renderHeading(inner)
 			return
 		}
+	}
+	if _, ok := readableQuestionHeading(trimmed); ok {
+		r.renderHeading(trimmed)
+		return
 	}
 	if m := reQuote.FindStringSubmatch(line); m != nil {
 		_, _ = fmt.Fprintln(r.out, r.style.wrap(ansiRuleGray, "│ ")+r.style.wrap(ansiMuted, r.renderInline(m[1])))
@@ -332,6 +345,49 @@ func (r *StreamMarkdownRenderer) renderLine(line string) {
 	}
 
 	_, _ = fmt.Fprintln(r.out, r.renderInline(line))
+}
+
+func (r *StreamMarkdownRenderer) renderHeading(text string) {
+	clean := reBold.ReplaceAllString(text, "$1")
+	clean = replaceMathExpressions(clean, prettifyMath)
+	clean = reInlineCode.ReplaceAllString(clean, "$1")
+	if readable, ok := readableQuestionHeading(clean); ok {
+		clean = readable
+	}
+	_, _ = fmt.Fprintln(r.out, r.style.wrap(ansiBold+ansiTeal, clean))
+}
+
+// readableQuestionHeading 仅改善明确题目行首的圈数字，正文步骤与代码/公式由原渲染分支保留。
+func readableQuestionHeading(text string) (string, bool) {
+	if reQuestionNumber.MatchString(text) {
+		return text, true
+	}
+	match := reCircledQuestion.FindStringSubmatch(text)
+	if match == nil {
+		return text, false
+	}
+	body := strings.TrimSpace(match[2])
+	if reQuestionNumber.MatchString(body) {
+		return body, true
+	}
+	isQuestion := strings.ContainsAny(body, "？?")
+	for _, cue := range []string{"下列哪", "以下哪", "下列说法", "以下说法", "下面代码", "下列代码", "执行下面", "要计算"} {
+		isQuestion = isQuestion || strings.HasPrefix(body, cue)
+	}
+	if !isQuestion {
+		return text, false
+	}
+	number := []rune(match[1])[0]
+	var index rune
+	switch {
+	case number >= '①' && number <= '⑳':
+		index = number - '①' + 1
+	case number >= '㉑' && number <= '㉟':
+		index = number - '㉑' + 21
+	case number >= '㊱' && number <= '㊿':
+		index = number - '㊱' + 36
+	}
+	return fmt.Sprintf("第 %d 题  %s", index, body), true
 }
 
 var reCurrencyInline = regexp.MustCompile(`^\d[\d,.]*\s+[a-zA-Z\p{Han}]`)
@@ -429,9 +485,6 @@ func (r *StreamMarkdownRenderer) renderInline(text string) string {
 		m := reBold.FindStringSubmatch(seg)
 		if len(m) < 2 {
 			return seg
-		}
-		if r.style.Clean {
-			return r.style.wrap(ansiBold+ansiWhite+ansiUnder, m[1])
 		}
 		return r.style.wrap(ansiBold+ansiTeal, m[1])
 	})

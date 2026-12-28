@@ -157,7 +157,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 	var wasUncertainBlocked bool
 	color := ShouldUseColor(stdout)
 	cleanStyle := DefaultCleanStyle()
-	style := StyleHelper{Color: color, Clean: cleanStyle}
+	style := StyleHelper{Color: color, TrueColor: ShouldUseTrueColor(stdout)}
 	var renderer *StreamMarkdownRenderer
 
 	printEvent := func(ev Event) {
@@ -174,7 +174,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			_, _ = fmt.Fprintf(stdout, "%s  %s  %s\n",
 				style.wrap(ansiMuted, "※ "+s.WorkspaceLabel),
 				style.EngineTag(s.Engine),
-				style.wrap(ansiMuted, fmt.Sprintf("· %s · 共享互通在线 · /style 切配色 · /exit 仅断开窗口", s.WriterState)))
+				style.wrap(ansiMuted, fmt.Sprintf("· %s · 共享互通在线 · /exit 仅断开窗口", s.WriterState)))
 			if s.UncertainBlocked {
 				_, _ = fmt.Fprintln(stdout, style.wrap(ansiWarn, ":: 当前存在待核对（uncertain）结果，已暂停派发；请先在网页端核对后再继续。"))
 			}
@@ -277,19 +277,7 @@ func (c *Client) RunInteractive(ctx context.Context, stdin io.Reader, stdout, st
 			fields := strings.Fields(strings.ToLower(line))
 			if len(fields) > 0 && fields[0] == "/style" {
 				outMu.Lock()
-				nextClean, changed, usage := parseStyleCommand(fields, cleanStyle)
-				if changed {
-					cleanStyle = nextClean
-					style.Clean = cleanStyle
-					renderer.SetCleanStyle(cleanStyle)
-					label := "冰青模式（vivid）"
-					if cleanStyle {
-						label = "素雅模式（clean）"
-					}
-					_, _ = fmt.Fprintf(stdout, "%s\n%s", style.wrap(ansiMuted, "  ⎿ 已切换为 "+label), style.Prompt())
-				} else {
-					_, _ = fmt.Fprintf(stdout, "%s\n%s", style.wrap(ansiMuted, "  ⎿ "+usage), style.Prompt())
-				}
+				_, _ = fmt.Fprintf(stdout, "%s\n%s", style.wrap(ansiMuted, "  ⎿ 排版固定为冰青，与网页一致。"), style.Prompt())
 				outMu.Unlock()
 				continue
 			}
@@ -436,21 +424,6 @@ func (c *Client) SendAndWait(ctx context.Context, content string, stdout, stderr
 	case <-runCtx.Done():
 		return runCtx.Err()
 	}
-}
-
-func parseStyleCommand(fields []string, currentClean bool) (nextClean bool, changed bool, usage string) {
-	if len(fields) == 1 {
-		return !currentClean, true, ""
-	}
-	if len(fields) == 2 {
-		switch fields[1] {
-		case "clean":
-			return true, true, ""
-		case "vivid":
-			return false, true, ""
-		}
-	}
-	return currentClean, false, "用法：/style [vivid|clean]（不带参数直接切换）"
 }
 
 func sourceLabel(source string) string {

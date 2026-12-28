@@ -24,6 +24,8 @@ import LanguageSwitcher from './components/LanguageSwitcher'
 import PageScrollProgress from './components/PageScrollProgress'
 import AIMobileMenu from './components/AIMobileMenu'
 import GlobalTooltip from './components/GlobalTooltip'
+import { AIWorkspaceLayoutContext, type AIWorkspaceDraft } from './components/AIWorkspaceLayoutContext'
+import './styles/ai-focus-workspace.css'
 import { adminWorkspace, hasAdminPermission } from './lib/adminPermissions'
 
 export default function App() {
@@ -37,6 +39,13 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try { return localStorage.getItem('yia.theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
   })
+  const [aiFocus, setAIFocus] = useState(true)
+  const aiDraft = useRef<AIWorkspaceDraft | null>(null)
+  const draftIdentity = useRef('')
+  if (draftIdentity.current !== (sessions.admin?.token || '')) {
+    draftIdentity.current = sessions.admin?.token || ''
+    aiDraft.current = null
+  }
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
     try { localStorage.setItem('yia.theme', theme) } catch { /* 禁用存储时仍可在当前页面切换外观。 */ }
@@ -111,7 +120,7 @@ export default function App() {
   useDashboardViewport(dashboardWorkspace)
   const mobileViewport = useMediaQuery('(max-width: 760px)')
   const mobileAI = aiWorkspace && mobileViewport
-  const mainNavigation = <nav ref={mobileAI ? undefined : sidebarScroll} className="main-nav scrollbar-on-scroll" tabIndex={mobileAI ? undefined : 0} aria-label={t('主导航')}>
+  const navigationLinks = <>
     <NavLink to="/" end><UiIcon name="book" /><span>{t('文章')}<small>{t('阅读与发现')}</small></span></NavLink>
     <NavLink to="/novels"><UiIcon name="book" /><span>{t('小说')}<small>{t('走进另一个世界')}</small></span></NavLink>
     <NavLink to="/news"><UiIcon name="activity" /><span>{t('技术资讯')}<small>{t('开发、AI 与工程实践')}</small></span></NavLink>
@@ -119,7 +128,8 @@ export default function App() {
     <NavLink to={managementPath} className={adminArea && !aiRoute ? 'active' : undefined}><UiIcon name="folder" /><span>{t('管理')}<small>{t('整理内容与交流')}</small></span></NavLink>
     {sessions.admin && <NavLink to="/admin/ai"><UiIcon name="comment" /><span>{t('AI 助手')}<small>{t('对话与项目工作')}</small></span></NavLink>}
     <NavLink to="/dashboard"><UiIcon name="dashboard" /><span>{t('数据看板')}<small>{t('公告与服务信息')}</small></span></NavLink>
-  </nav>
+  </>
+  const mainNavigation = <nav ref={mobileAI ? undefined : sidebarScroll} className="main-nav scrollbar-on-scroll" tabIndex={mobileAI ? undefined : 0} aria-label={t('主导航')}>{navigationLinks}</nav>
   const headerControls = <>
     <LanguageSwitcher />
     <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} data-tooltip={theme === 'dark' ? t('切换到浅色外观') : t('切换到深色外观')} onClick={toggleTheme}><UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={18} /></button>
@@ -132,9 +142,9 @@ export default function App() {
     </> : <Link className="login-link" to={adminArea ? '/admin/login' : '/login'}>{t('登录')}</Link>}
     {canWrite && <Link className="button primary small write-link" to={activeIdentity === 'admin' ? '/admin/articles/new' : '/write/new'}><UiIcon name="edit" size={16} />{t('写文章')}</Link>}
   </>
-  return <LeaveGuardContext.Provider value={registerLeaveGuard}>
+  return <LeaveGuardContext.Provider value={registerLeaveGuard}><AIWorkspaceLayoutContext.Provider value={{ focusMode: aiFocus, setFocusMode: setAIFocus, navigation: <nav className="main-nav" aria-label={t('主导航')}>{navigationLinks}</nav>, controls: headerControls, draftRef: aiDraft }}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
-    <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : dashboardWorkspace ? 'dashboard' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined}>
+    <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : dashboardWorkspace ? 'dashboard' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined} data-ai-focus={aiWorkspace && aiFocus ? 'true' : undefined}>
     {mobileAI && <AIMobileMenu navigation={mainNavigation} controls={headerControls} pathname={location.pathname} />}
     {!mobileAI && <aside className="site-sidebar" aria-label={t('你的记录空间')}>
       <Link className="brand" to="/" aria-label={t("Yia 博客首页")}><span>Yia<span className="brand-dot">.</span></span><small>JOURNAL</small></Link>
@@ -172,5 +182,5 @@ export default function App() {
     <PageScrollProgress />
     <GlobalTooltip scope={location.key} />
     <ScrollRestoration />
-  </LeaveGuardContext.Provider>
+  </AIWorkspaceLayoutContext.Provider></LeaveGuardContext.Provider>
 }

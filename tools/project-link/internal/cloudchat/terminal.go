@@ -77,7 +77,7 @@ func (s *Session) RunInteractive(ctx context.Context, stdin io.Reader, stdout, s
 		}
 	}()
 	color, clean := terminal.ShouldUseColor(stdout), terminal.DefaultCleanStyle()
-	style := terminal.StyleHelper{Color: color, Clean: clean}
+	style := terminal.StyleHelper{Color: color, TrueColor: terminal.ShouldUseTrueColor(stdout)}
 	streams := &terminalStream{out: stdout, session: s, color: color, clean: clean, turns: map[string]*terminalStreamTurn{}}
 	seen := map[string]protocol.CloudMessage{}
 	currentModel := s.view.Conversation.ModelKey
@@ -231,22 +231,9 @@ func (s *Session) RunInteractive(ctx context.Context, stdin io.Reader, stdout, s
 					_, _ = fmt.Fprintf(stdout, "└ 已复查原请求 %s，未创建新提问。\n", requestID)
 				}
 			case "/style":
-				if len(fields) == 1 {
-					clean = !clean
-				} else if len(fields) == 2 && (fields[1] == "clean" || fields[1] == "vivid") {
-					clean = fields[1] == "clean"
-				} else {
-					commandErr = errors.New("用法：/style [vivid|clean]")
-				}
-				style.Clean = clean
-				streams.clean = clean
-				for _, value := range streams.turns {
-					if value.renderer != nil {
-						value.renderer.SetCleanStyle(clean)
-					}
-				}
+				_, _ = fmt.Fprintln(stdout, "排版固定为冰青，与网页一致。")
 			case "/help":
-				_, _ = fmt.Fprintln(stdout, "/model [模型] · /models · /check · /retry（固定原请求） · /style · /exit")
+				_, _ = fmt.Fprintln(stdout, "/model [模型] · /models · /check · /retry（固定原请求） · /exit")
 			default:
 				if strings.HasPrefix(fields[0], "/") {
 					commandErr = errors.New("未知命令；使用 /help 查看。")

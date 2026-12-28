@@ -62,12 +62,12 @@
 .ai-rail-footer > span { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted-strong); }
 .ai-status-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
 .ai-rail-footer small { display: block; color: var(--muted); font-size: 10px; line-height: 1.8; margin-top: 9px; }
-/* CLI 语义色板：深色模式采用清透冰青重点（带极克制微光）、洋红紫标题、鼠尾草绿序号、天蓝提问/代码；浅色与高对比模式关闭光效。 */
+/* 网页青色版保留紫色题头、CLI 冰青重点、绿色选项与蓝色代码，白色版保留原效果。 */
 .ai-chat {
   --cli-heading: color-mix(in srgb, #cf82ef 78%, var(--violet));
-  --cli-strong: color-mix(in srgb, #67d8c6 88%, var(--text));
-  --cli-marker: var(--success);
-  --cli-code: color-mix(in srgb, #79b8ff 84%, var(--text));
+  --cli-strong: #67d8c6;
+  --cli-marker: #87d787;
+  --cli-code: #79b8ff;
   --cli-prompt: color-mix(in srgb, #79b8ff 82%, var(--accent-strong));
   --cli-tool-dot: var(--success);
   --cli-tool-verb: var(--warning);
@@ -271,8 +271,8 @@
 .ai-answer h1 strong, .ai-answer h2 strong, .ai-answer h3 strong, .ai-answer h4 strong,
 .ai-answer p.ai-lead-heading > strong { animation: none; }
 @keyframes ai-teal-text-breathe {
-  0%, 100% { color: color-mix(in srgb, #67d8c6 84%, var(--text)); text-shadow: 0 0 6px rgb(103 216 198 / 15%); }
-  50% { color: color-mix(in srgb, #7be5d4 92%, var(--text)); text-shadow: 0 0 10px rgb(103 216 198 / 30%); }
+  0%, 100% { text-shadow: 0 0 6px rgb(103 216 198 / 15%); }
+  50% { text-shadow: 0 0 10px rgb(103 216 198 / 30%); }
 }
 @keyframes ai-heading-text-breathe {
   0%, 100% { text-shadow: 0 0 6px rgb(207 130 239 / 14%); }

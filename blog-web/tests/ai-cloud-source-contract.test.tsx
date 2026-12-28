@@ -45,7 +45,7 @@ it('captures the original link before cloud switch, keeps retry identity, reopen
   })
   const { container } = render(<MemoryRouter><AIView /></MemoryRouter>)
   await act(async () => { await Promise.resolve() })
-  const historyButton = (title: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list > button')).find(value => value.textContent?.includes(title))!
+  const historyButton = (title: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar .ai-conversation-list button[data-history-source]')).find(value => value.textContent?.includes(title))!
   await act(async () => historyButton(link.workspace_label).click())
   await act(async () => screen.getByRole('button', { name: '云端继续刷题' }).click())
   const question = () => container.querySelector<HTMLTextAreaElement>('#ai-question')!

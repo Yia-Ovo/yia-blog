@@ -3,7 +3,7 @@ import type { AIAttachment } from '../api/ai'
 import { errorMessage } from '../api/http'
 import { AI_PASTE_FILE_THRESHOLD, createPastedTextFile, preparePastedTextAttachments } from './aiAttachments'
 import { prepareBridgeAttachment, type AIBridgeAttachmentDraft } from './aiBridgeAttachments'
-import { clipboardImages } from './aiInteraction'
+import { clipboardFiles } from './aiInteraction'
 
 interface Options {
   attachments: AIAttachment[]
@@ -14,21 +14,24 @@ interface Options {
   bridgeFileHint: string
   blockedMessage: string
   t: (message: string) => string
-  onImages: (files: File[]) => Promise<void>
+  onFiles: (files: File[]) => Promise<void>
   setAttachments: Dispatch<SetStateAction<AIAttachment[]>>
   setBridgeAttachments: Dispatch<SetStateAction<AIBridgeAttachmentDraft[]>>
   setError: (message: string) => void
   setPasteNoticeNames: (names: string[]) => void
 }
 
-/** 图片与长文字共用附件草稿，普通文字仍交由浏览器粘贴。 */
+/** 粘贴文件与长文字共用附件草稿，普通文字仍交由浏览器粘贴。 */
 export function createAIPasteHandler(options: Options) {
   return (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = clipboardImages(event.clipboardData)
-    if (images.length) {
+    const files = clipboardFiles(event.clipboardData)
+    if (files.length) {
       event.preventDefault()
-      if (!options.importUnavailable && !options.blockedMessage) void options.onImages(images)
-      else if (options.blockedMessage) options.setError(options.t(options.blockedMessage))
+      if (!options.importUnavailable && !options.blockedMessage) void options.onFiles(files)
+      else if (options.blockedMessage) {
+        options.setPasteNoticeNames([])
+        options.setError(options.t(options.blockedMessage))
+      }
       return
     }
     const pasted = event.clipboardData?.getData('text/plain') || ''

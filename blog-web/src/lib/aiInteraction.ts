@@ -1,25 +1,25 @@
-/** 合并剪贴板图片的 files/items 表示，交由既有附件验证流程处理。 */
-export function clipboardImages(clipboard: Pick<DataTransfer, 'files' | 'items'> | null): File[] {
+/** 同一文件常同时出现在 files/items 中，只读取一份表示，保留用户主动重复添加的文件。 */
+export function clipboardFiles(clipboard: Pick<DataTransfer, 'files' | 'items'> | null): File[] {
   if (!clipboard) return []
   const files = Array.from(clipboard.files || [])
-  for (const item of Array.from(clipboard.items || [])) {
-    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue
-    const file = item.getAsFile()
-    if (file) files.push(file)
+  if (!files.length) {
+    for (const item of Array.from(clipboard.items || [])) {
+      if (item.kind !== 'file') continue
+      const file = item.getAsFile()
+      if (file) files.push(file)
+    }
   }
-  const seen = new Set<string>()
-  return files.filter(file => {
-    if (!file.type.startsWith('image/')) return false
-    const key = `${file.name}:${file.type}:${file.size}:${file.lastModified}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  }).map((file, index) => file.name ? file : new File([file], `pasted-image-${index + 1}.${file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'}`, { type: file.type, lastModified: file.lastModified }))
+  return files.map((file, index) => file.name || !file.type.startsWith('image/') ? file : new File([file], `pasted-image-${index + 1}.${file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'}`, { type: file.type, lastModified: file.lastModified }))
+}
+
+/** 兼容只需要图片的调用方，不再合并或去重文件。 */
+export function clipboardImages(clipboard: Pick<DataTransfer, 'files' | 'items'> | null): File[] {
+  return clipboardFiles(clipboard).filter(file => file.type.startsWith('image/'))
 }
 
 /** 显隐使用不同阈值，轻微滚动不触发，靠近底端后才收起。 */
-export function shouldShowLatest(distance: number, viewportHeight: number, visible: boolean): boolean {
-  return distance > (visible ? Math.max(120, viewportHeight * .3) : Math.max(240, viewportHeight * .6))
+export function shouldShowLatest(distance: number, _viewportHeight: number, visible: boolean): boolean {
+  return distance > (visible ? 32 : 120)
 }
 
 export function clampOutlineOffset(offset: number, viewportHeight: number): number {

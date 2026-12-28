@@ -1,446 +1,297 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { useI18n } from '../i18n'
-import {
-  computeOutlineScrollState,
-  extractChatOutline,
-  scrollElementInPane,
-  type ChatOutlineTurn,
-} from '../lib/aiOutline'
+import { buildOutlineScrollIndex, extractChatOutline, locateOutlineScrollState, readOutlineHoverPreview, scrollElementInPane, type ChatOutlineTurn, type OutlineScrollAnchor, type OutlineScrollState } from '../lib/aiOutline'
 import '../i18n/aiWorkspace'
 import { clampOutlineOffset } from '../lib/aiInteraction'
 import UiIcon from './UiIcon'
 import './ai-chat-navigator.css'
 import './ai-chat-navigator-mobile.css'
 
-const SCROLL_HIDE_DELAY_MS = 1600
 const STREAM_EXTRACT_THROTTLE_MS = 320
-const DESKTOP_HOVER_OPEN_DELAY_MS = 90
-const DESKTOP_HOVER_CLOSE_DELAY_MS = 200
 const PANEL_EXIT_MS = 160
-
+const HOVER_CLOSE_MS = 220
 export interface AIChatNavigatorProps {
   paneRef: React.RefObject<HTMLDivElement | null>
   contentRef: React.RefObject<HTMLDivElement | null>
-  /** 父容器最近一次程序性设置 scrollTop 的位置，用于区分程序定位与用户真实滑动 */
+  mobileToolbarRef?: React.RefObject<HTMLDivElement | null>
   programmaticTopRef?: React.RefObject<number | null>
-  /** 会话或内容变化的版本号，用于触发目录重提取（流式期间内部节流） */
   contentKey: string
-  /** 是否处于流式吐字中 */
   streaming?: boolean
-  /** 是否显示底部「跳到最新」按钮 */
   showLatest: boolean
   onJumpLatest: () => void
-  /** 用户主动点击跳转时通知父组件切到 manual，避免自动抢滚动 */
   onManualScroll?: () => void
 }
-
-export default function AIChatNavigator({
-  paneRef,
-  contentRef,
-  programmaticTopRef,
-  contentKey,
-  streaming = false,
-  showLatest,
-  onJumpLatest,
-  onManualScroll,
-}: AIChatNavigatorProps) {
+export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef, programmaticTopRef, contentKey, streaming = false, showLatest, onJumpLatest, onManualScroll }: AIChatNavigatorProps) {
   const { t } = useI18n()
   const isMobile = useMediaQuery('(max-width: 760px)')
+  const panelId = useId()
   const [turns, setTurns] = useState<ChatOutlineTurn[]>([])
   const [paneMetrics, setPaneMetrics] = useState({ clientHeight: 0, scrollHeight: 0 })
   const [activeTurnId, setActiveTurnId] = useState('')
   const [activeHeadingId, setActiveHeadingId] = useState('')
-  const [scrollingVisible, setScrollingVisible] = useState(false)
-  const [hovering, setHovering] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelRendered, setPanelRendered] = useState(false)
+  const [hoverPreview, setHoverPreview] = useState<{ id: string; index: number; title: string; reply: string; top: number } | null>(null)
   const [pinned, setPinned] = useState(false)
   const [verticalOffset, setVerticalOffset] = useState(0)
-  const drag = useRef<{ pointer: number; y: number; offset: number } | null>(null)
-  useEffect(() => { setVerticalOffset(value => clampOutlineOffset(value, paneMetrics.clientHeight)) }, [paneMetrics.clientHeight])
   const [expandedTurnId, setExpandedTurnId] = useState<string | null>(null)
-  const hideTimer = useRef(0)
-  const hoverOpenTimer = useRef(0)
-  const hoverCloseTimer = useRef(0)
-  const exitTimer = useRef(0)
-  const extractTimer = useRef(0)
-  const rafId = useRef(0)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const mobileSheetRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const drag = useRef<{ pointer: number; y: number; offset: number } | null>(null)
+  const exitTimer = useRef(0), extractTimer = useRef(0), rafId = useRef(0), focusFrame = useRef(0), hoverCloseTimer = useRef(0)
+  const hovered = useRef(false), focusOnOpen = useRef(true), restoringFocus = useRef(false), pinnedRef = useRef(pinned)
+  pinnedRef.current = pinned
+  const containerRef = useRef<HTMLDivElement>(null), mobileSheetRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null), lastTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const requestedAnchor = useRef('')
   const turnsRef = useRef<ChatOutlineTurn[]>([])
+  const anchorsRef = useRef<OutlineScrollAnchor[]>([])
+  const geometryDirty = useRef(true)
+  const activeRef = useRef<OutlineScrollState>({ activeTurnId: '', activeHeadingId: '' })
+  const extractLatest = useRef<() => void>(() => {})
+  const streamingRef = useRef(streaming)
+  streamingRef.current = streaming
   turnsRef.current = turns
-
   const hasOutline = useMemo(() => {
     const totalHeadings = turns.reduce((sum, turn) => sum + turn.headings.length, 0)
     const measured = paneMetrics.clientHeight > 0 || paneMetrics.scrollHeight > 0
-    // 兼顾「问题数 + 实际可滚高度」：短对话不打扰；满 3 轮且真正超出视口，或 1–2 轮超长多小节回答（≥3 个标题且高度超 1.8 屏）时才展示目录。
     const scrollable = !measured || paneMetrics.scrollHeight > paneMetrics.clientHeight + 160
-    const deepLongDoc = !measured
-      ? totalHeadings >= 3
-      : totalHeadings >= 3 && paneMetrics.scrollHeight > paneMetrics.clientHeight * 1.8
+    const deepLongDoc = !measured ? totalHeadings >= 3 : totalHeadings >= 3 && paneMetrics.scrollHeight > paneMetrics.clientHeight * 1.8
     return scrollable && (turns.length >= 3 || deepLongDoc)
   }, [turns, paneMetrics])
-
+  const applyScrollState = useCallback((next: OutlineScrollState) => {
+    if (activeRef.current.activeTurnId !== next.activeTurnId) setActiveTurnId(next.activeTurnId)
+    if (activeRef.current.activeHeadingId !== next.activeHeadingId) setActiveHeadingId(next.activeHeadingId)
+    activeRef.current = next
+  }, [])
   const syncScrollSpy = useCallback(() => {
     const pane = paneRef.current
     if (!pane) return
-    const next = computeOutlineScrollState(pane, turnsRef.current)
-    setActiveTurnId(next.activeTurnId)
-    setActiveHeadingId(next.activeHeadingId)
-  }, [paneRef])
-
-  // 提取目录：非流式立即提取，流式期间节流避免每帧重扫 DOM。
+    if (geometryDirty.current) {
+      anchorsRef.current = buildOutlineScrollIndex(pane, turnsRef.current)
+      geometryDirty.current = false
+    }
+    applyScrollState(locateOutlineScrollState(anchorsRef.current, pane.scrollTop, turnsRef.current[0]?.id || ''))
+  }, [paneRef, applyScrollState])
+  const scheduleScrollSpy = useCallback(() => {
+    if (rafId.current) return
+    rafId.current = requestAnimationFrame(() => {
+      rafId.current = 0
+      const pane = paneRef.current
+      if (!pane) return
+      setPaneMetrics(prev => prev.clientHeight === pane.clientHeight && prev.scrollHeight === pane.scrollHeight ? prev : { clientHeight: pane.clientHeight, scrollHeight: pane.scrollHeight })
+      syncScrollSpy()
+    })
+  }, [paneRef, syncScrollSpy])
+  // 固定间隔读取最新内容，连续增量不重新延后提取。
   useEffect(() => {
     const run = () => {
       extractTimer.current = 0
-      const root = contentRef.current
-      const extracted = extractChatOutline(root, t('提问'))
+      const extracted = extractChatOutline(contentRef.current, t('提问'))
       turnsRef.current = extracted
       setTurns(extracted)
-      const pane = paneRef.current
-      if (pane) {
-        setPaneMetrics({ clientHeight: pane.clientHeight, scrollHeight: pane.scrollHeight })
-        const next = computeOutlineScrollState(pane, extracted)
-        setActiveTurnId(next.activeTurnId)
-        setActiveHeadingId(next.activeHeadingId)
-      }
+      geometryDirty.current = true
+      scheduleScrollSpy()
     }
-    window.clearTimeout(extractTimer.current)
-    if (streaming) {
-      extractTimer.current = window.setTimeout(run, STREAM_EXTRACT_THROTTLE_MS)
-    } else {
-      run()
-    }
-    return () => { window.clearTimeout(extractTimer.current) }
-  }, [contentKey, streaming, contentRef, paneRef, t])
-
-  // 桌面切窄到移动端时解除固定，避免移动端底部抽屉被 desktop pinned 状态锁死无法点遮罩/Escape 关闭。
+    extractLatest.current = run
+    if (!streaming) { window.clearTimeout(extractTimer.current); run() }
+    else if (!extractTimer.current) extractTimer.current = window.setTimeout(() => extractLatest.current(), STREAM_EXTRACT_THROTTLE_MS)
+  }, [contentKey, streaming, contentRef, t, scheduleScrollSpy])
   useEffect(() => {
-    if (isMobile) setPinned(false)
-  }, [isMobile])
-
-  // 会话清空时收起目录卡片。
-  useEffect(() => {
-    if (!hasOutline) {
-      setPanelOpen(false)
-      setPanelRendered(false)
-      setPinned(false)
+    const pane = paneRef.current, content = contentRef.current
+    if (!pane) return
+    const invalidate = () => { geometryDirty.current = true; scheduleScrollSpy() }
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null
+    observer?.observe(pane)
+    if (content) observer?.observe(content)
+    const mutations = content && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+      invalidate()
+      if (!extractTimer.current) extractTimer.current = window.setTimeout(() => extractLatest.current(), streamingRef.current ? STREAM_EXTRACT_THROTTLE_MS : 0)
+    }) : null
+    if (content) mutations?.observe(content, { childList: true, subtree: true, characterData: true })
+    pane.addEventListener('scroll', scheduleScrollSpy, { passive: true })
+    content?.addEventListener('toggle', invalidate, true)
+    content?.addEventListener('load', invalidate, true)
+    window.addEventListener('resize', invalidate)
+    invalidate()
+    return () => {
+      observer?.disconnect()
+      mutations?.disconnect()
+      pane.removeEventListener('scroll', scheduleScrollSpy)
+      content?.removeEventListener('toggle', invalidate, true)
+      content?.removeEventListener('load', invalidate, true)
+      window.removeEventListener('resize', invalidate)
     }
-  }, [hasOutline])
-
-  // 控制开合双阶段状态：打开立即挂载并平滑滑入，关闭先平滑滑出再卸载，消除生硬闪现。
+  }, [paneRef, contentRef, scheduleScrollSpy])
+  useEffect(() => () => {
+    window.clearTimeout(extractTimer.current); window.clearTimeout(exitTimer.current); window.clearTimeout(hoverCloseTimer.current)
+    if (rafId.current) cancelAnimationFrame(rafId.current)
+    if (focusFrame.current) cancelAnimationFrame(focusFrame.current)
+    extractTimer.current = 0; exitTimer.current = 0; rafId.current = 0; focusFrame.current = 0; hoverCloseTimer.current = 0
+  }, [])
+  useEffect(() => { setVerticalOffset(value => clampOutlineOffset(value, paneMetrics.clientHeight)) }, [paneMetrics.clientHeight])
+  useEffect(() => { if (isMobile) { setPinned(false); setHoverPreview(null) } }, [isMobile])
+  useEffect(() => { if (!hasOutline) { setPanelOpen(false); setPanelRendered(false); setPinned(false); setHoverPreview(null) } }, [hasOutline])
+  const navigationScope = contentKey.split(':', 1)[0]
+  useEffect(() => { setHoverPreview(null) }, [navigationScope])
+  useEffect(() => {
+    setHoverPreview(current => {
+      if (!current) return null
+      const turn = turns.find(item => item.id === current.id)
+      if (!turn) return null
+      const next = readOutlineHoverPreview(contentRef.current, turn)
+      return next.title === current.title && next.reply === current.reply ? current : { ...current, ...next }
+    })
+  }, [turns, contentRef])
   useEffect(() => {
     window.clearTimeout(exitTimer.current)
-    if (panelOpen) {
-      setPanelRendered(true)
-      return
-    }
+    if (panelOpen) { setPanelRendered(true); return }
     if (!panelRendered) return
-    const reduceMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
-    if (reduceMotion) {
-      setPanelRendered(false)
-      return
-    }
-    exitTimer.current = window.setTimeout(() => {
-      exitTimer.current = 0
-      setPanelRendered(false)
-    }, PANEL_EXIT_MS)
-    return () => { window.clearTimeout(exitTimer.current) }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setPanelRendered(false); return }
+    exitTimer.current = window.setTimeout(() => { exitTimer.current = 0; setPanelRendered(false) }, PANEL_EXIT_MS)
+    return () => window.clearTimeout(exitTimer.current)
   }, [panelOpen, panelRendered])
-
-  const scheduleHide = useCallback((delay = SCROLL_HIDE_DELAY_MS) => {
-    window.clearTimeout(hideTimer.current)
-    hideTimer.current = window.setTimeout(() => {
-      hideTimer.current = 0
-      setScrollingVisible(false)
-    }, delay)
-  }, [])
-
-  // 目录打开期间暂停隐藏倒计时，避免窗口开着时计时悄悄到期导致点 × 关闭瞬间图标闪没。
+  const closePanel = useCallback((restoreFocus = true) => {
+    window.clearTimeout(hoverCloseTimer.current)
+    setPinned(false); setPanelOpen(false); setHoverPreview(null)
+    if (!restoreFocus) return
+    if (focusFrame.current) cancelAnimationFrame(focusFrame.current)
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = 0
+      const previous = lastTriggerRef.current
+      const fallback = isMobile ? triggerRef.current : containerRef.current?.querySelector<HTMLButtonElement>('.ai-outline-tick[data-active="true"], .ai-outline-tick')
+      const trigger = previous?.isConnected && previous.getClientRects().length ? previous : fallback
+      restoringFocus.current = true
+      trigger?.focus({ preventScroll: true })
+      restoringFocus.current = false
+    })
+  }, [isMobile])
+  const openPanel = (trigger: HTMLButtonElement, anchorId = '', moveFocus = true) => {
+    window.clearTimeout(hoverCloseTimer.current)
+    if (focusFrame.current) { cancelAnimationFrame(focusFrame.current); focusFrame.current = 0 }
+    focusOnOpen.current = moveFocus
+    setHoverPreview(null)
+    lastTriggerRef.current = trigger; requestedAnchor.current = anchorId
+    if (anchorId) setExpandedTurnId(anchorId)
+    setPanelOpen(true)
+  }
+  const showPreview = (turn: ChatOutlineTurn, trigger: HTMLButtonElement) => {
+    if (panelOpen || restoringFocus.current) return
+    window.clearTimeout(hoverCloseTimer.current)
+    const top = Math.max(0, Math.min((containerRef.current?.clientHeight || 136) - 136, trigger.offsetTop + trigger.clientHeight / 2 - 52))
+    setHoverPreview({ id: turn.id, index: turn.index, ...readOutlineHoverPreview(contentRef.current, turn), top })
+  }
+  const scheduleHoverClose = () => {
+    window.clearTimeout(hoverCloseTimer.current)
+    hoverCloseTimer.current = window.setTimeout(() => {
+      hoverCloseTimer.current = 0
+      if (!hovered.current && !pinnedRef.current && !containerRef.current?.contains(document.activeElement)) closePanel(false)
+    }, HOVER_CLOSE_MS)
+  }
   useEffect(() => {
-    if (panelOpen) {
-      window.clearTimeout(hideTimer.current)
-      hideTimer.current = 0
-    }
-  }, [panelOpen])
-
-  // 监听消息区滚动：滑动时渐显桌面刻度导轨与移动端目录入口，停滑 1.6s 后淡隐（悬停/打开/固定时常显）。
+    if (!panelOpen || !panelRendered) return
+    if (!isMobile && !focusOnOpen.current) return
+    const host = isMobile ? mobileSheetRef.current : containerRef.current
+    const target = requestedAnchor.current ? host?.querySelector<HTMLButtonElement>('[data-outline-target="' + requestedAnchor.current + '"]') : host?.querySelector<HTMLButtonElement>('.ai-outline-item[aria-current], .ai-outline-item')
+    target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ block: 'nearest' }); requestedAnchor.current = ''
+  }, [panelOpen, panelRendered, isMobile])
   useEffect(() => {
-    const pane = paneRef.current
-    if (!pane) return
-    const syncMetrics = () => {
-      setPaneMetrics(prev => (prev.clientHeight === pane.clientHeight && prev.scrollHeight === pane.scrollHeight ? prev : { clientHeight: pane.clientHeight, scrollHeight: pane.scrollHeight }))
-    }
-    syncMetrics()
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncMetrics) : null
-    resizeObserver?.observe(pane)
-    if (contentRef.current) resizeObserver?.observe(contentRef.current)
-    const handleScroll = () => {
-      syncMetrics()
-      const progTop = programmaticTopRef?.current
-      const isProgrammatic = progTop !== null && progTop !== undefined && Math.abs(pane.scrollTop - progTop) <= 2
-      if (!isProgrammatic) {
-        setScrollingVisible(true)
-        scheduleHide()
-      }
-      if (!rafId.current) {
-        rafId.current = requestAnimationFrame(() => {
-          rafId.current = 0
-          syncScrollSpy()
-        })
-      }
-    }
-    pane.addEventListener('scroll', handleScroll, { passive: true })
-    return () => {
-      resizeObserver?.disconnect()
-      pane.removeEventListener('scroll', handleScroll)
-      window.clearTimeout(hideTimer.current)
-      window.clearTimeout(hoverOpenTimer.current)
-      window.clearTimeout(hoverCloseTimer.current)
-      window.clearTimeout(exitTimer.current)
-      if (rafId.current) {
-        cancelAnimationFrame(rafId.current)
-        rafId.current = 0
-      }
-    }
-  }, [paneRef, contentRef, programmaticTopRef, syncScrollSpy, scheduleHide])
-
-  const closePanel = useCallback(() => {
-    setPinned(false)
-    setPanelOpen(false)
-    // 关闭窗口后保持目录入口短暂可见再统一淡出，确保无论打开多久再点 × 退出的节奏都一致顺滑。
-    setScrollingVisible(true)
-    scheduleHide(900)
-  }, [scheduleHide])
-
-  // Escape 与外部点击关闭未固定的目录卡片/手机底部抽屉。
+    if (!isMobile || !panelOpen || !panelRendered) return
+    const background = paneRef.current?.closest<HTMLElement>('.ai-chat')
+    const previous = background?.inert || false
+    if (background) background.inert = true
+    return () => { if (background) background.inert = previous }
+  }, [isMobile, panelOpen, panelRendered, paneRef])
   useEffect(() => {
-    if (!panelOpen || pinned) return
+    if (!panelOpen && !hoverPreview) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closePanel()
-        triggerRef.current?.focus({ preventScroll: true })
-      }
+      if (event.key === 'Escape') { if (pinned && !isMobile) return; event.preventDefault(); event.stopPropagation(); closePanel(panelOpen); return }
+      if (event.key !== 'Tab' || !isMobile) return
+      const controls = Array.from(mobileSheetRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])
+      const first = controls[0], last = controls[controls.length - 1]
+      if (event.shiftKey && document.activeElement === first || !event.shiftKey && document.activeElement === last) { event.preventDefault(); (event.shiftKey ? last : first)?.focus() }
     }
     const onPointerDown = (event: PointerEvent) => {
+      if (pinned) return
       const target = event.target as Node
-      if (containerRef.current?.contains(target) || mobileSheetRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-      closePanel()
+      if (containerRef.current?.contains(target) || mobileSheetRef.current?.contains(target) || triggerRef.current?.contains(target) || lastTriggerRef.current?.contains(target)) return
+      closePanel(false)
     }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('pointerdown', onPointerDown)
-    }
-  }, [panelOpen, pinned, closePanel])
-
-  const jumpToAnchor = useCallback((anchorId: string, closeIfUnpinned = true) => {
-    const pane = paneRef.current
-    if (!pane || !anchorId) return
-    const target = pane.querySelector<HTMLElement>(`[data-outline-id="${anchorId}"]`)
-    if (!target) return
+    document.addEventListener('keydown', onKeyDown, true); document.addEventListener('pointerdown', onPointerDown)
+    return () => { document.removeEventListener('keydown', onKeyDown, true); document.removeEventListener('pointerdown', onPointerDown) }
+  }, [panelOpen, hoverPreview, pinned, isMobile, closePanel])
+  const jumpToAnchor = useCallback((anchorId: string) => {
+    const pane = paneRef.current, target = pane?.querySelector<HTMLElement>('[data-outline-id="' + anchorId + '"]')
+    if (!pane || !target) return
     onManualScroll?.()
-    scrollElementInPane(pane, target, 12)
-    syncScrollSpy()
-    if (closeIfUnpinned && !pinned) closePanel()
-  }, [paneRef, onManualScroll, syncScrollSpy, pinned, closePanel])
-
-  const handleShellEnter = () => {
-    window.clearTimeout(hoverCloseTimer.current)
-    setHovering(true)
-    if (!isMobile && !panelOpen) {
-      window.clearTimeout(hoverOpenTimer.current)
-      hoverOpenTimer.current = window.setTimeout(() => {
-        hoverOpenTimer.current = 0
-        setPanelOpen(true)
-      }, DESKTOP_HOVER_OPEN_DELAY_MS)
-    }
-  }
-
-  const handleShellLeave = () => {
-    window.clearTimeout(hoverOpenTimer.current)
-    hoverOpenTimer.current = 0
-    setHovering(false)
-    if (!pinned && !isMobile) {
-      window.clearTimeout(hoverCloseTimer.current)
-      hoverCloseTimer.current = window.setTimeout(() => {
-        hoverCloseTimer.current = 0
-        setPanelOpen(false)
-      }, DESKTOP_HOVER_CLOSE_DELAY_MS)
-    }
-  }
-
-  const railVisible = hasOutline && (scrollingVisible || hovering || panelOpen || pinned)
+    if (programmaticTopRef) programmaticTopRef.current = null
+    scrollElementInPane(pane, target, 12); scheduleScrollSpy()
+    if (!pinned) closePanel()
+  }, [paneRef, programmaticTopRef, onManualScroll, scheduleScrollSpy, pinned, closePanel])
+  const railGroups = useMemo(() => {
+    const available = Math.max(8, Math.min(280, (paneMetrics.clientHeight || 380) - 80 - verticalOffset))
+    const slots = Math.max(1, Math.min(32, Math.floor(available / 8), turns.length))
+    return Array.from({ length: turns.length ? slots : 0 }, (_, slot) => {
+      const start = Math.floor(slot * turns.length / slots), end = Math.floor((slot + 1) * turns.length / slots) - 1
+      return turns.slice(start, end + 1)
+    })
+  }, [turns, paneMetrics.clientHeight, verticalOffset])
   const effectiveExpandedTurnId = expandedTurnId ?? activeTurnId
-
   const moveOutline = (offset: number) => setVerticalOffset(clampOutlineOffset(offset, paneMetrics.clientHeight))
-  const outlineNav = (
-    <nav className="ai-outline-panel scrollbar-on-scroll" data-state={panelOpen ? 'open' : 'closing'} aria-label={t('对话目录')}>
-      <span className="ai-outline-sheet-handle" aria-hidden="true" />
-      <header className="ai-outline-header">
-        {!isMobile && <button type="button" className="ai-outline-drag" aria-label={t('上下移动目录')} data-tooltip={t('用方向键上下移动目录')}
-          onPointerDown={event => { drag.current = { pointer: event.pointerId, y: event.clientY, offset: verticalOffset }; event.currentTarget.setPointerCapture?.(event.pointerId); setPinned(true) }}
-          onPointerMove={event => { if (drag.current?.pointer === event.pointerId) moveOutline(drag.current.offset + event.clientY - drag.current.y) }}
-          onPointerUp={event => { if (drag.current?.pointer === event.pointerId) { drag.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId) } }}
-          onPointerCancel={() => { drag.current = null }}
-          onKeyDown={event => { if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); setPinned(true); moveOutline(verticalOffset + (event.key === 'ArrowUp' ? -20 : 20)) } }}
-        >↕</button>}
-        <strong>{t('对话目录')}</strong>
-        <small>{t('{count} 轮', { count: turns.length })}</small>
-        <button
-          type="button"
-          className="ai-outline-pin"
-          aria-pressed={pinned}
-          aria-label={t(pinned ? '取消固定目录' : '固定目录')}
-          data-tooltip={t(pinned ? '取消固定目录' : '固定目录')}
-          onClick={() => setPinned(current => !current)}
-        >
-          {t(pinned ? '已固定' : '固定')}
-        </button>
-        <button
-          type="button"
-          className="icon-button ai-outline-close"
-          aria-label={t('关闭对话目录')}
-          onClick={closePanel}
-        >
-          <UiIcon name="close" size={16} />
-        </button>
-      </header>
-      <ol className="ai-outline-list">
-        {turns.map(turn => {
-          const isTurnActive = turn.id === activeTurnId
-          const showHeadings = turn.headings.length > 0 && (turns.length <= 4 || effectiveExpandedTurnId === turn.id)
-          return (
-            <li key={turn.id} className="ai-outline-turn" data-active={isTurnActive ? 'true' : undefined}>
-              <div className="ai-outline-turn-row">
-                <button
-                  type="button"
-                  className="ai-outline-item"
-                  aria-current={isTurnActive && !activeHeadingId ? 'location' : undefined}
-                  onClick={() => jumpToAnchor(turn.id)}
-                >
-                  <span className="ai-outline-index">#{turn.index}</span>
-                  <span className="ai-outline-label">{turn.label}</span>
-                </button>
-                {turn.headings.length > 0 && turns.length > 4 && (
-                  <button
-                    type="button"
-                    className="ai-outline-expand"
-                    aria-expanded={showHeadings}
-                    aria-label={t(showHeadings ? '收起小节' : '展开小节')}
-                    onClick={() => setExpandedTurnId(current => (current === turn.id ? '' : turn.id))}
-                  >
-                    {turn.headings.length}
-                  </button>
-                )}
-              </div>
-              {showHeadings && (
-                <ul className="ai-outline-sublist">
-                  {turn.headings.map(heading => (
-                    <li key={heading.id} data-level={heading.level}>
-                      <button
-                        type="button"
-                        className="ai-outline-subitem"
-                        data-active={heading.id === activeHeadingId ? 'true' : undefined}
-                        aria-current={heading.id === activeHeadingId ? 'location' : undefined}
-                        onClick={() => jumpToAnchor(heading.id)}
-                      >
-                        {heading.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
-
+  const outlineNav = <nav id={panelId} className="ai-outline-panel scrollbar-on-scroll" data-state={panelOpen ? 'open' : 'closing'} aria-label={t('对话目录')}>
+    <span className="ai-outline-sheet-handle" aria-hidden="true" />
+    <header className="ai-outline-header">
+      {!isMobile && <button type="button" className="ai-outline-drag" aria-label={t('上下移动目录')} data-tooltip={t('用方向键上下移动目录')}
+        onPointerDown={event => { drag.current = { pointer: event.pointerId, y: event.clientY, offset: verticalOffset }; event.currentTarget.setPointerCapture?.(event.pointerId); setPinned(true) }}
+        onPointerMove={event => { if (drag.current?.pointer === event.pointerId) moveOutline(drag.current.offset + event.clientY - drag.current.y) }}
+        onPointerUp={event => { if (drag.current?.pointer === event.pointerId) { drag.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId) } }}
+        onPointerCancel={() => { drag.current = null }}
+        onKeyDown={event => { if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); setPinned(true); moveOutline(verticalOffset + (event.key === 'ArrowUp' ? -20 : 20)) } }}>↕</button>}
+      <strong>{t('对话目录')}</strong><small>{t('{count} 轮', { count: turns.length })}</small>
+      {!isMobile && <button type="button" className="ai-outline-pin" aria-pressed={pinned} aria-label={t(pinned ? '取消固定目录' : '固定目录')} data-tooltip={t(pinned ? '取消固定目录' : '固定目录')} onClick={() => setPinned(current => !current)}>{t(pinned ? '已固定' : '固定')}</button>}
+      <button type="button" className="icon-button ai-outline-close" aria-label={t('关闭对话目录')} onClick={() => closePanel()}><UiIcon name="close" size={16} /></button>
+    </header>
+    <ol className="ai-outline-list">{turns.map(turn => {
+      const active = turn.id === activeTurnId, showHeadings = turn.headings.length > 0 && (turns.length <= 4 || effectiveExpandedTurnId === turn.id)
+      return <li key={turn.id} className="ai-outline-turn" data-active={active ? 'true' : undefined}>
+        <div className="ai-outline-turn-row"><button type="button" className="ai-outline-item" data-outline-target={turn.id} aria-current={active && !activeHeadingId ? 'location' : undefined} onClick={() => jumpToAnchor(turn.id)}><span className="ai-outline-index">#{turn.index}</span><span className="ai-outline-label">{turn.label}</span></button>
+          {turn.headings.length > 0 && turns.length > 4 && <button type="button" className="ai-outline-expand" aria-expanded={showHeadings} aria-label={t(showHeadings ? '收起小节' : '展开小节')} onClick={() => setExpandedTurnId(current => current === turn.id ? '' : turn.id)}>{turn.headings.length}</button>}</div>
+        {showHeadings && <ul className="ai-outline-sublist">{turn.headings.map(heading => <li key={heading.id} data-level={heading.level}><button type="button" className="ai-outline-subitem" data-active={heading.id === activeHeadingId ? 'true' : undefined} aria-current={heading.id === activeHeadingId ? 'location' : undefined} onClick={() => jumpToAnchor(heading.id)}>{heading.label}</button></li>)}</ul>}
+      </li>
+    })}</ol>
+  </nav>
+  const mobileToolbar = mobileToolbarRef?.current
+  const mobileTrigger = hasOutline && isMobile ? <button ref={triggerRef} type="button" className="ai-outline-mobile-trigger" data-docked={mobileToolbar ? 'true' : undefined} data-visible="true" aria-label={t('展开对话目录')} aria-expanded={panelOpen} aria-controls={panelId} data-tooltip={t('对话目录')} onClick={event => openPanel(event.currentTarget)}><UiIcon name="list" size={14} /><span>{t('目录')}</span></button> : null
   return <>
-    {/* 移动端专属目录入口：保持挂载并用透明度过渡，抽屉打开时柔和淡隐不挡关闭键，关闭后统一滞留 900ms 再淡出 */}
-    {hasOutline && (
-      <button
-        ref={triggerRef}
-        type="button"
-        className="ai-outline-mobile-trigger"
-        data-visible={!panelOpen && scrollingVisible ? 'true' : undefined}
-        aria-label={t('展开对话目录')}
-        aria-expanded={panelOpen}
-        aria-hidden={panelOpen || undefined}
-        tabIndex={panelOpen ? -1 : 0}
-        data-tooltip={t('对话目录')}
-        onClick={() => setPanelOpen(true)}
-      >
-        <UiIcon name="list" size={17} />
-      </button>
-    )}
-
-    {/* 移动端通过 Portal 挂到 document.body，绕开 .ai-message-area 的 container/overflow 裁切，以宽敞底部抽屉平滑滑入/滑出 */}
-    {hasOutline && panelRendered && isMobile && typeof document !== 'undefined' && createPortal(
-      <div ref={mobileSheetRef} className="ai-outline-mobile-portal" data-state={panelOpen ? 'open' : 'closing'}>
-        <div className="ai-outline-backdrop" aria-hidden="true" onClick={closePanel} />
-        <div className="ai-outline-sheet-wrap">{outlineNav}</div>
-      </div>,
-      document.body,
-    )}
-
-    {hasOutline && !isMobile && (
-      <div
-        ref={containerRef}
-        className="ai-outline-shell"
-        style={{ top: 16 + verticalOffset }}
-        data-visible={railVisible ? 'true' : undefined}
-        data-open={panelOpen ? 'true' : undefined}
-        onMouseEnter={handleShellEnter}
-        onMouseLeave={handleShellLeave}
-      >
-        {/* 桌面右侧极简刻度导轨：仅保留刻度横线，悬停展开目录卡片，点击直达对应轮次 */}
-        <div className="ai-outline-rail" aria-label={t('对话目录')}>
-          {turns.map(turn => {
-            const active = turn.id === activeTurnId
-            return (
-              <button
-                key={turn.id}
-                type="button"
-                className="ai-outline-tick"
-                data-active={active ? 'true' : undefined}
-                aria-label={`#${turn.index} ${turn.label}`}
-                data-tooltip={`#${turn.index} ${turn.label}`}
-                onFocus={() => setPanelOpen(true)}
-                onClick={() => {
-                  setPanelOpen(true)
-                  jumpToAnchor(turn.id, false)
-                }}
-              >
-                <span className="ai-outline-tick-bar" aria-hidden="true" />
-              </button>
-            )
-          })}
-        </div>
-
-        {/* 桌面悬浮目录卡片 */}
-        {panelRendered && outlineNav}
-      </div>
-    )}
-
-    {/* 底部正中单枚圆形回底图标（对齐 ChatGPT 样式），桌面与手机共用、绝无多余跳跃 */}
-    {showLatest && (
-      <button
-        type="button"
-        className="ai-jump-icon ai-jump-latest"
-        aria-label={t('跳到最新消息')}
-        data-tooltip={t('跳到最新消息')}
-        onClick={onJumpLatest}
-      >
-        <UiIcon name="up" size={17} />
-        <span className="sr-only">{t('最新消息')}</span>
-      </button>
-    )}
+    {mobileTrigger && (mobileToolbar ? createPortal(mobileTrigger, mobileToolbar) : mobileTrigger)}
+    {hasOutline && panelRendered && isMobile && createPortal(<div ref={mobileSheetRef} className="ai-outline-mobile-portal" data-state={panelOpen ? 'open' : 'closing'}>
+      <div className="ai-outline-backdrop" aria-hidden="true" onClick={() => closePanel()} />
+      <div className="ai-outline-sheet-wrap" role="dialog" aria-modal="true" aria-label={t('对话目录')}>{outlineNav}</div>
+    </div>, document.body)}
+    {hasOutline && !isMobile && <div ref={containerRef} className="ai-outline-shell" style={{ top: 16 + verticalOffset }} data-visible="true" data-open={panelOpen ? 'true' : undefined} data-preview={hoverPreview ? 'true' : undefined}
+      onMouseEnter={() => {
+        hovered.current = true; window.clearTimeout(hoverCloseTimer.current)
+      }}
+      onMouseLeave={() => { hovered.current = false; scheduleHoverClose() }}
+      onFocusCapture={() => window.clearTimeout(hoverCloseTimer.current)}
+      onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleHoverClose() }}>
+      <div className="ai-outline-rail" style={{ '--ai-outline-slots': railGroups.length } as CSSProperties} aria-label={t('对话目录')}>{railGroups.map(group => {
+        const first = group[0]!, last = group[group.length - 1]!
+        const label = group.length === 1 ? '#' + first.index + ' ' + first.label : '#' + first.index + '–#' + last.index + ' ' + t('对话目录')
+        const active = group.some(turn => turn.id === activeTurnId)
+        return <button key={first.id} type="button" className="ai-outline-tick" data-active={active ? 'true' : undefined} aria-label={label} aria-expanded={panelOpen} aria-controls={panelId} aria-describedby={hoverPreview?.id === first.id ? `${panelId}-preview` : undefined}
+          onMouseEnter={event => showPreview(first, event.currentTarget)} onFocus={event => showPreview(first, event.currentTarget)}
+          onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); openPanel(event.currentTarget, first.id) } }} onClick={event => {
+          lastTriggerRef.current = event.currentTarget
+          if (group.length > 1) openPanel(event.currentTarget, first.id)
+          else jumpToAnchor(first.id)
+        }}><span className="ai-outline-tick-bar" aria-hidden="true" /></button>
+      })}</div>
+      {hoverPreview && !panelRendered && <div id={`${panelId}-preview`} className="ai-outline-preview" role="tooltip" style={{ top: hoverPreview.top }}>
+        <strong><span>#{hoverPreview.index}</span>{hoverPreview.title}</strong>{hoverPreview.reply && <p>{hoverPreview.reply}</p>}
+      </div>}
+      {panelRendered && outlineNav}
+    </div>}
+    {showLatest && <button type="button" className="ai-jump-icon ai-jump-latest" aria-label={t('跳到最新消息')} data-tooltip={t('跳到最新消息')} onClick={() => { paneRef.current?.focus({ preventScroll: true }); onJumpLatest() }}><UiIcon name="up" size={17} /><span className="sr-only">{t('最新消息')}</span></button>}
   </>
 }

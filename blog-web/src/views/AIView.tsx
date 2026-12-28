@@ -22,23 +22,28 @@ import { useSessions } from '../hooks/useSessions'
 import { useI18n } from '../i18n'
 import useAIViewport from '../hooks/useAIViewport'
 import useAIConversationStream from '../hooks/useAIConversationStream'
-import useAIAnswerStyle from '../hooks/useAIAnswerStyle'
+import useMediaQuery from '../hooks/useMediaQuery'
+import { useAIWorkspaceLayout, type AIWorkspaceDraft } from '../components/AIWorkspaceLayoutContext'
+import { getSessions } from '../stores/session'
+import AIWorkspaceNavigation, { AIWorkspaceFocusActions } from '../components/AIWorkspaceNavigation'
 import useAIForkPlan from '../hooks/useAIForkPlan'
 import useAISharedRecord from '../hooks/useAISharedRecord'
 import { getElementTopInPane } from '../lib/aiOutline'
-import { AI_FILE_ACCEPT, attachmentImage, prepareAttachment } from '../lib/aiAttachments'
-import { prepareBridgeAttachment, verifyBridgeAttachment, type AIBridgeAttachmentDraft as BridgeFileDraft } from '../lib/aiBridgeAttachments'
+import { AI_FILE_ACCEPT, attachmentImage } from '../lib/aiAttachments'
+import { verifyBridgeAttachment } from '../lib/aiBridgeAttachments'
 import { mergeOriginalBridgeMessages } from '../lib/aiBridgeMessages'
 import { sharedMessages } from '../lib/aiSharedMessages'
-import { aiModelName, aiReplyModelName } from '../lib/aiModels'
+import { aiModelName, aiMessageLabel } from '../lib/aiModels'
 import { shouldShowLatest } from '../lib/aiInteraction'
-import { createAIPasteHandler } from '../lib/aiPasteHandler'
+import useAIAttachmentComposer from '../hooks/useAIAttachmentComposer'
+import { buildAIHistoryEntries } from '../lib/aiHistory'
 import useAIConversationActions from '../hooks/useAIConversationActions'
 import useAICloudChatRouting from '../hooks/useAICloudChatRouting'
 import AIImagePreviewDialog from '../components/AIImagePreviewDialog'
 import AIProjectResourcesDialog from '../components/AIProjectResourcesDialog'
 import AIActionHint from '../components/AIActionHint'
 import AIStudyStatus from '../components/AIStudyStatus'
+import AIAnswerStyleToggle from '../components/AIAnswerStyleToggle'
 import { aiStudyId } from '../lib/aiStudy'
 import './ai.css'
 import './ai-responsive.css'
@@ -54,7 +59,13 @@ function AIWorkspace() {
   useAIViewport()
   const { t } = useI18n()
   const { admin } = useSessions()
-  const { answerStyle, toggleAnswerStyle } = useAIAnswerStyle()
+  const layout = useAIWorkspaceLayout()
+  const [restored] = useState(() => layout.draftRef?.current || null)
+  const cachedDraft = useRef<AIWorkspaceDraft | null>(restored)
+  const routeScroll = useRef<number | null>(restored?.scrollTop ?? null)
+  const isMobile = useMediaQuery('(max-width: 760px)')
+  const historyCollapsed = false
+  const navigationSlot = useRef<HTMLDivElement>(null)
   const [overview, setOverview] = useState<AIOverview | null>(null)
   const [conversation, setConversation] = useState<AIConversation | null>(null)
   const conversationCache = useRef(new Map<string, AIConversation>())
@@ -62,25 +73,17 @@ function AIWorkspace() {
   const importHistoryCache = useRef(new Map<string, AIImportedThread>())
   const cacheImportHistory = useCallback((value: AIImportedThread) => { const cache = importHistoryCache.current; cache.delete(value.id); cache.set(value.id, value); if (cache.size > 20) { const oldest = cache.keys().next().value; if (oldest) cache.delete(oldest) } }, [])
   const liveStreamConnected = useRef(false)
-  const [selected, setSelected] = useState('')
-  const [input, setInput] = useState('')
-  const [attachments, setAttachments] = useState<AIAttachment[]>([])
-  const [bridgeAttachments, setBridgeAttachments] = useState<BridgeFileDraft[]>([])
-  const [pasteNoticeNames, setPasteNoticeNames] = useState<string[]>([])
+  const [selected, setSelected] = useState(restored?.selected ?? '')
+  const [input, setInput] = useState(restored?.input ?? '')
   const [bridgeUploading, setBridgeUploading] = useState(false)
-  const [attachmentBusy, setAttachmentBusy] = useState(false)
-  const attachmentLock = useRef(false)
-  const attachmentFile = useRef<HTMLInputElement>(null)
-  const cameraFile = useRef<HTMLInputElement>(null)
-  const attachmentMenu = useRef<HTMLDetailsElement>(null)
   const [imagePreview, setImagePreview] = useState<AIAttachment | null>(null)
   const [resourcesOpen, setResourcesOpen] = useState(false)
-  const [cloudOriginLinkID, setCloudOriginLinkID] = useState('')
-  const [cloudStudyID, setCloudStudyID] = useState('')
-  const [contextMode, setContextMode] = useState<AIContextMode>('general')
-  const [modelKey, setModelKey] = useState<AIModelKey>('default')
+  const [cloudOriginLinkID, setCloudOriginLinkID] = useState(restored?.cloudOriginLinkID ?? '')
+  const [cloudStudyID, setCloudStudyID] = useState(restored?.cloudStudyID ?? '')
+  const [contextMode, setContextMode] = useState<AIContextMode>(restored?.contextMode ?? 'general')
+  const [modelKey, setModelKey] = useState<AIModelKey>(restored?.modelKey ?? 'default')
   const modelChoice = useRef<{ revision: number; pending: AIModelKey | null }>({ revision: 0, pending: null })
-  const [sharedMode, setSharedMode] = useState(false)
+  const [sharedMode, setSharedMode] = useState(restored?.sharedMode ?? false)
   const disableSharedMode = useCallback(() => setSharedMode(false), [])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -92,12 +95,12 @@ function AIWorkspace() {
   const [imports, setImports] = useState<AIImportedThread[]>([])
   const [importsLoaded, setImportsLoaded] = useState(false)
   const [projectLinks, setProjectLinks] = useState<ProjectLink[]>([])
-  const [projectLinkID, setProjectLinkID] = useState('')
+  const [projectLinkID, setProjectLinkID] = useState(restored?.projectLinkID ?? '')
   const projectLinksRevision = useRef(0)
   const [unavailableImportID, setUnavailableImportID] = useState('')
-  const [importSelected, setImportSelected] = useState('')
+  const [importSelected, setImportSelected] = useState(restored?.importSelected ?? '')
   const [importHistory, setImportHistory] = useState<AIImportedThread | null>(null)
-  const [originImportID, setOriginImportID] = useState('')
+  const [originImportID, setOriginImportID] = useState(restored?.originImportID ?? '')
   const [importBusy, setImportBusy] = useState(false)
   const [importError, setImportError] = useState('')
   const [importDirectoryError, setImportDirectoryError] = useState('')
@@ -109,11 +112,11 @@ function AIWorkspace() {
   const bridgeReviewRequests = useRef(new Map<string, AbortController>())
   const bridgeReviewedJobs = useRef(new Map<string, string>())
   const bridgeFocusFrame = useRef(0)
-  const [localContinuation, setLocalContinuation] = useState(false)
-  const bridgeRequest = useRef<{ id: string; thread: string; content: string; attachmentIds: string[] } | null>(null)
+  const [localContinuation, setLocalContinuation] = useState(restored?.localContinuation ?? false)
+  const bridgeRequest = useRef<AIWorkspaceDraft['pendingBridgeRequest']>(restored?.pendingBridgeRequest ?? null)
   const acceptedBridgeRequests = useRef(new Set<string>())
   const [showLatest, setShowLatest] = useState(false)
-  const [readingMode, setReadingMode] = useState(false)
+  const [readingMode, setReadingMode] = useState(restored?.readingMode ?? false)
   const scrollIntent = useRef<'bottom' | 'pin-question' | 'manual'>('bottom')
   const lastProgrammaticTop = useRef<number | null>(null)
   const olderScroll = useRef<{ height: number; top: number } | null>(null)
@@ -130,7 +133,7 @@ function AIWorkspace() {
   const messageContent = useRef<HTMLDivElement>(null)
   const chatProgress = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
-  const request = useRef<{ id: string; conversation: string; content: string; contextMode: AIContextMode; modelKey: AIModelKey; importID: string; sharedRecordID: string; attachments: AIAttachment[]; forkID?: string; forkNotes?: string; originLinkID: string; studyID: string } | null>(null)
+  const request = useRef<AIWorkspaceDraft['pendingRequest']>(restored?.pendingRequest ?? null)
   const localThreadID = importSelected || originImportID
   const importUnavailable = Boolean(localThreadID && (unavailableImportID === localThreadID || (importsLoaded && !imports.some(item => item.id === localThreadID))))
   const importUnavailableHint = '这段聊天已归档或尚未完成同步。草稿已保留，请选择其他聊天或新建对话。'
@@ -150,13 +153,18 @@ function AIWorkspace() {
   const sharedAvailable = overview?.private_knowledge_enabled === true && admin?.profile.role === 0
   const bridgeFilesEnabled = admin?.profile.role === 0 && overview?.private_knowledge_enabled === true && bridge?.files_enabled === true
   const bridgeFileHint = admin?.profile.role !== 0 ? '只有超管可以发送文件到电脑。' : bridge?.files_enabled === false ? '电脑同步需要更新后才能发送文件。' : '电脑接续暂时只支持文字，请使用网页聊天发送附件。'
-  const bridgeFilesWaiting = bridgeAttachments.length > 0 || Boolean(bridge?.jobs.some(job => job.thread_id === localThreadID && job.attachments?.length && ['queued', 'claimed', 'running'].includes(job.status)))
-  const bridgeStatus = bridgeReadFailed ? '暂时无法读取电脑连接，请稍后重试。' : !bridge?.device_id ? '请先连接电脑，消息才能发送到 Codex 原聊天。' : !bridgeReady ? '这段原聊天尚未由电脑同步，请等待同步完成。' : bridge.online ? '消息将交给电脑里的 Codex，可按需求修改项目。' : bridgeFilesWaiting ? '电脑离线，带附件的消息将排队等待电脑处理。' : '电脑离线，将由服务器回复，使用最近同步的项目资料。'
   const isSwitchingWeb = Boolean(selected && !sharedMode && !importUnavailable && !activeHistoryID && conversation?.id !== selected)
   const isSwitchingImport = Boolean(activeHistoryID && !importUnavailable && !snapshotDraft && importHistory?.id !== activeHistoryID)
   const isSwitchingFork = Boolean(snapshotDraft && !forkPlan && !forkError)
   const isSwitchingChat = isSwitchingWeb || isSwitchingImport || isSwitchingFork
   const waiting = originalMode ? Boolean(bridge?.jobs.some(job => job.thread_id === localThreadID && job.executor === 'api' && ['queued', 'claimed', 'running'].includes(job.status))) : Boolean(selected && conversation?.id === selected && conversation.messages?.some(message => message.status === 'pending'))
+  const { attachments, setAttachments, bridgeAttachments, setBridgeAttachments, pasteNoticeNames, setPasteNoticeNames, attachmentBusy, attachmentLock, attachmentFile, cameraFile, attachmentMenu, addAttachments, handleQuestionPaste, selectFiles } = useAIAttachmentComposer({ restored, selected, localThreadID, originalMode, sharedMode, importUnavailable, bridgeFilesEnabled, bridgeFileHint, sending, waiting, importBusy, alive, setError })
+  cachedDraft.current = { input, selected, projectLinkID, importSelected, originImportID, localContinuation, sharedMode, cloudOriginLinkID, cloudStudyID, contextMode, modelKey, attachments, bridgeAttachments, historyCollapsed, readingMode, scrollTop: messagesPane.current?.scrollTop ?? cachedDraft.current?.scrollTop ?? 0, pendingRequest: request.current, pendingBridgeRequest: bridgeRequest.current }
+  useLayoutEffect(() => () => {
+    if (layout.draftRef && getSessions().admin?.token === admin?.token) layout.draftRef.current = cachedDraft.current
+  }, [layout.draftRef, admin?.token])
+  const bridgeFilesWaiting = bridgeAttachments.length > 0 || Boolean(bridge?.jobs.some(job => job.thread_id === localThreadID && job.attachments?.length && ['queued', 'claimed', 'running'].includes(job.status)))
+  const bridgeStatus = bridgeReadFailed ? '暂时无法读取电脑连接，请稍后重试。' : !bridge?.device_id ? '请先连接电脑，消息才能发送到 Codex 原聊天。' : !bridgeReady ? '这段原聊天尚未由电脑同步，请等待同步完成。' : bridge.online ? '消息将交给电脑里的 Codex，可按需求修改项目。' : bridgeFilesWaiting ? '电脑离线，带附件的消息将排队等待电脑处理。' : '电脑离线，将由服务器回复，使用最近同步的项目资料。'
   const desktopJobs = originalMode ? bridge?.jobs.filter(job => job.thread_id === localThreadID && !('executor' in job && job.executor === 'api')) || [] : []
   const pendingDesktopJobs = desktopJobs.filter(job => ['queued', 'claimed', 'running'].includes(job.status)).reverse()
   const latestDesktopProblem = [...desktopJobs].reverse().find(job => (job.status === 'failed' || job.status === 'uncertain') && !job.reviewed_at) || null
@@ -234,7 +242,8 @@ function AIWorkspace() {
   }, [])
 
   useEffect(() => {
-    if (!overview?.private_knowledge_enabled) { setImports([]); setImportsLoaded(false); setImportDirectoryError(''); setImportSelected(''); setImportHistory(null); return }
+    if (!overview) return
+    if (!overview.private_knowledge_enabled) { setImports([]); setImportsLoaded(false); setImportDirectoryError(''); setImportSelected(''); setImportHistory(null); return }
     const abort = new AbortController()
     void refreshImports(abort.signal)
     return () => abort.abort()
@@ -457,6 +466,7 @@ function AIWorkspace() {
   function updateScroll(fromUserScroll = false) {
     const pane = messagesPane.current
     if (!pane) return
+    if (cachedDraft.current) cachedDraft.current.scrollTop = pane.scrollTop
     const maximum = Math.max(0, pane.scrollHeight - pane.clientHeight)
     if (chatProgress.current) {
       chatProgress.current.hidden = maximum === 0
@@ -492,10 +502,33 @@ function AIWorkspace() {
     void readImport(activeHistoryID, importHistory.next_before)
   }
 
+  function toggleFocus() {
+    const pane = messagesPane.current
+    if (pane) olderScroll.current = { height: pane.scrollHeight, top: pane.scrollTop }
+    resumeQuestion.current = false
+    questionField.current?.blur()
+    if (layout.focusMode) setReadingMode(false)
+    layout.setFocusMode(!layout.focusMode)
+  }
+
+  useEffect(() => {
+    if (isMobile || !layout.focusMode) return
+    const exit = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open], .ai-outline-panel')) return
+      resumeQuestion.current = false
+      setReadingMode(false)
+      layout.setFocusMode(false)
+      questionField.current?.blur()
+    }
+    document.addEventListener('keydown', exit)
+    return () => document.removeEventListener('keydown', exit)
+  }, [isMobile, layout.focusMode, layout.setFocusMode])
+
   function toggleReading() {
     const pane = messagesPane.current
     if (pane && scrollIntent.current === 'manual') olderScroll.current = { height: pane.scrollHeight, top: pane.scrollTop }
     resumeQuestion.current = readingMode
+    if (!readingMode) questionField.current?.blur()
     setReadingMode(current => !current)
   }
 
@@ -511,7 +544,11 @@ function AIWorkspace() {
   useLayoutEffect(() => {
     const pane = messagesPane.current
     if (!pane) return
-    if (olderScroll.current) {
+    if (routeScroll.current !== null && visibleMessages?.length && !isSwitchingChat) {
+      setPaneScrollTop(pane, routeScroll.current)
+      routeScroll.current = null
+      scrollIntent.current = 'manual'
+    } else if (olderScroll.current) {
       setPaneScrollTop(pane, olderScroll.current.top + pane.scrollHeight - olderScroll.current.height)
       olderScroll.current = null
       scrollIntent.current = 'manual'
@@ -528,7 +565,7 @@ function AIWorkspace() {
       setPaneScrollTop(pane, pane.scrollHeight)
     }
     updateScroll(false)
-  }, [visibleMessages, waiting, liveStream?.content.length, liveStream?.status, originalMode ? bridge?.jobs : null, readingMode])
+  }, [visibleMessages, waiting, liveStream?.content.length, liveStream?.status, originalMode ? bridge?.jobs : null, readingMode, layout.focusMode])
 
   useLayoutEffect(() => {
     const field = questionField.current
@@ -747,49 +784,6 @@ function AIWorkspace() {
     finally { if (alive.current) setSending(false) }
   }
 
-  async function addAttachments(files: FileList | File[] | null) {
-    if (importUnavailable) return
-    if (originalMode && !bridgeFilesEnabled) { setError(t(bridgeFileHint)); return }
-    if (!files?.length || sending || waiting || importBusy || attachmentLock.current) return
-    if (originalMode) {
-      if (bridgeAttachments.length + files.length > 3) { setError(t('每次最多添加 3 个附件。')); return }
-      const prepared: BridgeFileDraft[] = [], failures: string[] = []
-      for (const file of Array.from(files)) {
-        try { prepared.push(prepareBridgeAttachment(file)) }
-        catch (cause) { failures.push(t('文件“{name}”未添加：{reason}', { name: file.name, reason: t(errorMessage(cause)) })) }
-      }
-      if (prepared.length) setBridgeAttachments(current => current.length + prepared.length <= 3 ? [...current, ...prepared] : current)
-      setError(failures.join('\n'))
-      return
-    }
-    if (attachments.length + files.length > 3) { setError(t('每次最多添加 3 个附件。')); return }
-    attachmentLock.current = true; setAttachmentBusy(true); setError('')
-    try {
-      const prepared: AIAttachment[] = []
-      for (const file of Array.from(files)) prepared.push(await prepareAttachment(file))
-      if (!alive.current) return
-      const next = [...attachments, ...prepared]
-      if (next.filter(a => a.media_type === 'text/plain').reduce((total, a) => total + [...a.data].length, 0) > 12000) throw new Error('本次文字附件合计最多 12000 字。')
-      setAttachments(next)
-    } catch (cause) { if (alive.current) setError(t(errorMessage(cause))) }
-    finally { attachmentLock.current = false; if (alive.current) setAttachmentBusy(false) }
-  }
-
-  const handleQuestionPaste = createAIPasteHandler({
-    attachments, bridgeAttachments, importUnavailable, originalMode, bridgeFilesEnabled, bridgeFileHint, t,
-    blockedMessage: attachmentBusy || attachmentLock.current ? '正在处理附件…' : importBusy ? '正在读取对话…' : sending || waiting ? '正在回答…' : '',
-    onImages: addAttachments, setAttachments, setBridgeAttachments, setError, setPasteNoticeNames,
-  })
-
-  function selectFiles(camera = false) {
-    if (attachmentMenu.current) attachmentMenu.current.open = false
-    if (importUnavailable) return
-    if (sending || waiting || importBusy || attachmentBusy || attachmentLock.current) { setError(t(attachmentBusy || attachmentLock.current ? '正在处理附件…' : importBusy ? '正在读取对话…' : '正在回答…')); return }
-    if (originalMode && !bridgeFilesEnabled) { setError(t(bridgeFileHint)); return }
-    const picker = camera ? cameraFile.current : attachmentFile.current
-    if (picker) { picker.value = ''; picker.click() }
-  }
-
   const { remove, messageAction, beginEdit, cancelEdit, finishEdit, editingId, actionBusy, actionTarget } = useAIConversationActions({
     selected, disabled: sending || waiting || importBusy || attachmentBusy, alive, draft: { input, attachments },
     onDraft: draft => { setInput(draft.input); setAttachments(draft.attachments); requestAnimationFrame(() => questionField.current?.focus({ preventScroll: true })) },
@@ -808,24 +802,8 @@ function AIWorkspace() {
   const hasComposerToggles = showProjectToggle
   const composerStatusText = bridgeUploading ? t('正在上传附件…') : attachmentBusy ? t('正在处理附件…') : ''
   const composerFallbackLabel = originalMode ? t('Codex 原聊天') : localThreadID ? t('网页副本 · 项目资料') : modelLabel
-  function messageLabel(message: AIMessage) {
-    if (message.shared_source) return `${message.role === 'user' ? t('你') + ' · ' : ''}${({ codex: 'Codex', claude: 'CC', web: t('网页') })[message.shared_source]}`
-    if (message.role === 'user') return t('你')
-    const source = aiReplyModelName(message.model_key, modelOptions)
-    return source ? `${source} · ${t('服务器回复')}` : t(message.id.startsWith('api-answer-') ? '服务器回复' : 'AI 助手')
-  }
-  const availableConversations = overview?.conversations.filter(item => !item.origin_import_id || importsLoaded && imports.some(value => value.id === item.origin_import_id)) || []
   const activeProjectLink = sharedAvailable && projectLinkID ? projectLinks.find(item => item.link_id === projectLinkID) || null : null
-  const historyEntries = [
-    ...availableConversations.map(item => ({ id: item.id, title: item.title, updatedAt: item.update_at, source: 'web' as const, model: item.model_key, link: undefined as ProjectLink | undefined })),
-    ...imports.map(item => ({ id: item.id, title: item.title, updatedAt: item.updated_at, source: 'codex' as const, model: undefined, link: undefined as ProjectLink | undefined })),
-    ...(sharedAvailable ? projectLinks.map(item => ({ id: item.link_id, title: item.workspace_label || item.project_id, updatedAt: item.updated_at, source: 'link' as const, model: undefined, link: item })) : []),
-  ].sort((a, b) => {
-    const aActiveLink = a.source === 'link' && a.link?.enabled ? 1 : 0
-    const bActiveLink = b.source === 'link' && b.link?.enabled ? 1 : 0
-    if (aActiveLink !== bActiveLink) return bActiveLink - aActiveLink
-    return (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || `${a.source}:${a.id}`.localeCompare(`${b.source}:${b.id}`)
-  })
+  const historyEntries = buildAIHistoryEntries(overview, imports, importsLoaded, projectLinks, sharedAvailable)
   const renderHistory = () => overview && <AIHistorySidebarContent
     overview={overview} privateKnowledge={privateKnowledge} projectLinkID={projectLinkID} originalMode={originalMode}
     localThreadID={localThreadID} selected={selected} sending={sending} importBusy={importBusy} attachmentBusy={attachmentBusy}
@@ -835,13 +813,12 @@ function AIWorkspace() {
     onSelectWeb={choose} onRefreshOverview={() => { void refreshOverview() }}
   />
 
-  return <section className="ai-page container workspace-page" data-reading={readingMode ? 'true' : undefined} aria-labelledby="ai-title">
+  const chatTitle = sharedMode ? t('模拟面试') : importUnavailable ? t('本地 Codex 历史') : activeHistoryID ? (importHistory?.id === activeHistoryID ? importHistory.title : imports.find(item => item.id === activeHistoryID)?.title) || t('本地 Codex 历史') : (conversation?.id === selected ? conversation.title : undefined) || (selected ? overview?.conversations.find(item => item.id === selected)?.title : undefined) || t(originImportID ? '继续本地对话' : '新建对话')
+  const focusActions = <AIWorkspaceFocusActions mobile={isMobile} focusMode={layout.focusMode} onExit={toggleFocus} />
+
+  return <section className="ai-page container workspace-page" data-focus={layout.focusMode ? 'true' : undefined} data-reading={readingMode ? 'true' : undefined} aria-labelledby="ai-title">
     <header className="ai-heading workspace-heading">
       <div className="ai-heading-title"><p className="eyebrow">YOUR WORKSPACE</p><h1 id="ai-title">{t('AI 助手')}<span className="accent-dot">.</span></h1></div>
-      <div className="ai-heading-actions">
-        <button type="button" className="icon-button ai-mobile-history" aria-label={t('历史对话')} onClick={() => historyDialog.current?.showModal()} disabled={!overview}><UiIcon name="clock" size={18} /></button>
-        {overview?.private_knowledge_enabled && <AIBridgePanel key={`${bridge?.device_id || ''}:${localThreadID}`} value={bridge} refresh={refreshBridge} jobs={desktopJobs} onViewOriginal={viewBridgeOriginal} onAcknowledge={acknowledgeBridge} actionsBusy={sending || importBusy || attachmentBusy || bridgeUploading} />}
-      </div>
     </header>
     <dialog ref={forkSourceDialog} className="ai-memory ai-fork-source" aria-label={t('查看固定原文')}>
       <button type="button" className="icon-button" aria-label={t('关闭')} onClick={closeForkSource}><UiIcon name="close" size={18} /></button>
@@ -854,8 +831,21 @@ function AIWorkspace() {
       {loading ? <StatePanel kind="loading" title={t('正在读取对话…')} /> : loadError ? <StatePanel kind="error" message={loadError} onRetry={() => { void load() }} /> : overview && <>
         <div className="ai-layout">
           <aside className="ai-sidebar">{renderHistory()}</aside>
-          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} adminToken={admin?.token || ''} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} modelOptions={modelOptions} cloudBusy={modelBusy} cloudError={error} onDeleted={id => { setProjectLinks(current => current.filter(item => item.link_id !== id)); if (projectLinkID === id) setProjectLinkID('') }} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat" data-answer-style={answerStyle}>
-            <div className="ai-chat-toolbar"><h2>{sharedMode ? t('模拟面试') : importUnavailable ? t('本地 Codex 历史') : activeHistoryID ? (importHistory?.id === activeHistoryID ? importHistory.title : imports.find(item => item.id === activeHistoryID)?.title) || t('本地 Codex 历史') : (conversation?.id === selected ? conversation.title : undefined) || (selected ? overview.conversations.find(item => item.id === selected)?.title : undefined) || t(originImportID ? '继续本地对话' : '新建对话')}</h2>{!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}<button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} data-tooltip={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}><span className="ai-style-dot" aria-hidden="true" /><span className="sr-only">{t(answerStyle === 'clean' ? '素雅' : '冰青')}</span></button><button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}</button>{selected && !originalMode && !importUnavailable && <button type="button" className="icon-button" aria-label={t('删除对话')} data-tooltip={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} /></button>}</div>
+          {sharedAvailable && projectLinkID ? <AIProjectLinkChat key={`${admin?.token || ''}:${projectLinkID}`} linkId={projectLinkID} adminToken={admin?.token || ''} initialLink={activeProjectLink} readingMode={readingMode} onToggleReading={toggleReading} onContinueCloud={continueInCloud} modelOptions={modelOptions} cloudBusy={modelBusy} cloudError={error} onToggleHistory={isMobile ? () => historyDialog.current?.showModal() : undefined} onToggleFocus={toggleFocus} focusActions={focusActions} onDeleted={id => { setProjectLinks(current => current.filter(item => item.link_id !== id)); if (projectLinkID === id) setProjectLinkID('') }} onLink={link => setProjectLinks(current => current.map(item => item.link_id === link.link_id ? link : item))} /> : <div className="ai-chat">
+            <div className="ai-chat-toolbar">
+              {isMobile && <button type="button" className="icon-button ai-mobile-history-trigger" aria-label={t('历史对话')} data-tooltip={t('历史对话')} aria-haspopup="dialog" onClick={() => historyDialog.current?.showModal()}><UiIcon name="clock" size={18} /></button>}
+              <h2 className="sr-only">{chatTitle}</h2><AIWorkspaceNavigation title={chatTitle} />
+              {!originalMode && <span className="ai-quota">{t('今日 {used} / {limit}', { used: overview.used, limit: overview.daily_limit })}</span>}
+              <div ref={navigationSlot} className="ai-chat-navigation-slot" />
+              <AIAnswerStyleToggle />
+              <button type="button" className="ai-tool-button ai-reading-toggle" aria-label={t(readingMode ? '继续提问' : '专注阅读')} data-tooltip={t(readingMode ? '继续提问' : '专注阅读')} aria-pressed={readingMode} aria-controls="ai-composer" onClick={toggleReading}><UiIcon name="book" size={16} /></button>
+              <button type="button" className="icon-button ai-focus-toggle" aria-label={t(layout.focusMode ? '退出专注' : '进入专注')} data-tooltip={t(layout.focusMode ? '退出专注' : '进入专注')} onClick={toggleFocus}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4" /></svg></button>
+              <details className="ai-workspace-tools"><summary aria-label={t('会话控制')} data-tooltip={t('会话控制')}>⋯</summary><div className="ai-workspace-tools-menu">
+                <button type="button" className="ai-tool-button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); toggleReading() }}>{t(readingMode ? '继续提问' : '专注阅读')}</button>
+        {overview?.private_knowledge_enabled && <AIBridgePanel key={`${bridge?.device_id || ''}:${localThreadID}`} value={bridge} refresh={refreshBridge} jobs={desktopJobs} onViewOriginal={viewBridgeOriginal} onAcknowledge={acknowledgeBridge} actionsBusy={sending || importBusy || attachmentBusy || bridgeUploading} />}
+                {selected && !originalMode && !importUnavailable && <button type="button" className="ai-tool-button" aria-label={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} />{t('删除对话')}</button>}
+              </div></details>
+            </div>
             {(cloudStudyID || conversation?.study_id) && cloudOriginLinkID && <AIStudyStatus originLinkId={cloudOriginLinkID} studyId={cloudStudyID || conversation?.study_id || ''} adminToken={admin?.token || ''} modelLabel={modelLabel} refreshKey={conversation?.update_at + ':' + visibleMessages?.map(item => item.status).join(',')} unsent={Boolean(input.trim() || attachments.length || request.current)} />}
             <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />{isSwitchingChat && !!visibleMessages?.length && !error && !importError && !forkError && <div className="ai-switch-bar" role="status">{t('正在切换对话…')}</div>}<div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content" data-switching={isSwitchingChat && !error && !importError && !forkError ? 'true' : undefined}>
               {!selected && !sharedMode && !importUnavailable && !activeHistoryID && !conversation?.messages?.length && <AIEmptyState privateKnowledge={privateKnowledge} onPickPrompt={question => { setInput(question); document.getElementById('ai-question')?.focus({ preventScroll: true }) }} />}
@@ -881,7 +871,7 @@ function AIWorkspace() {
                   key={message.role === 'user' && message.client_request_id ? `bridge-user-${message.client_request_id}` : message.id}
                   message={message}
                   activeStream={activeStream}
-                  label={messageLabel(displayMessage)}
+                  label={aiMessageLabel(displayMessage, modelOptions, t)}
                   privateKnowledge={privateKnowledge}
                   localThreadID={localThreadID}
                   canRetry={canRetryWeb}
@@ -898,6 +888,7 @@ function AIWorkspace() {
             </div></div><AIChatNavigator
               paneRef={messagesPane}
               contentRef={messageContent}
+              mobileToolbarRef={navigationSlot}
               programmaticTopRef={lastProgrammaticTop}
               contentKey={`${selected || activeHistoryID || (sharedMode ? 'shared' : 'new')}:${isSwitchingChat ? 'sw' : 'ok'}:${visibleMessages?.map(m => `${m.id}:${m.status}:${m.content.length}`).join('|') || ''}:${liveStream?.content.length || 0}`}
               streaming={Boolean(hasPendingWebReply && liveStream?.content)}
@@ -906,7 +897,8 @@ function AIWorkspace() {
               onManualScroll={() => { scrollIntent.current = 'manual' }}
             /></div>
             {!importUnavailable && originalMode && (pendingDesktopJobs.length > 0 || latestDesktopProblem) && <AIBridgeLiveStatusBar bridge={bridge} pendingDesktopJobs={pendingDesktopJobs} latestDesktopProblem={latestDesktopProblem} onDetails={() => { const dialog = document.getElementById('ai-bridge-dialog'); if (dialog instanceof HTMLDialogElement) dialog.showModal() }} />}
-            <form id="ai-composer" className="ai-composer" onSubmit={event => { void send(event) }} aria-busy={sending || waiting}>
+            {focusActions}
+            <form id="ai-composer" className="ai-composer" hidden={readingMode} onSubmit={event => { void send(event) }} aria-busy={sending || waiting}>
               {(composerFeedback || editingId) && <div className="ai-composer-feedback" role="status"><span>{t(editingId ? '重新编辑为新提问，原记录保留。' : composerFeedback)}</span>{editingId && <button type="button" className="ai-tool-button" disabled={sending} onClick={cancelEdit}>{t('取消编辑')}</button>}</div>}
               <div className="ai-input-box"><label className="sr-only" htmlFor="ai-question">{t('向 AI 提问')}</label>
                 <input ref={attachmentFile} type="file" multiple accept={originalMode ? undefined : AI_FILE_ACCEPT} hidden aria-label={t('选择附件')} onChange={event => { void addAttachments(event.target.files) }} />
@@ -920,7 +912,7 @@ function AIWorkspace() {
                       <small>{t(bridgeFileHint)}</small>
                       <small>{t('网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</small>
                       <button type="button" disabled={sending || waiting || importBusy || attachmentBusy} onClick={() => { if (attachmentMenu.current) attachmentMenu.current.open = false; continueImport() }}><UiIcon name="comment" size={16} />{t('切换到网页副本')}</button>
-                    </> : <><button type="button" onClick={() => selectFiles()}><UiIcon name="folder" size={16} />{t('照片或文件')}</button><button type="button" onClick={() => selectFiles(true)}><UiIcon name="eye" size={16} />{t('拍照提问')}</button><small>{t(originalMode ? '图片、文档与代码 · 最多 3 个，每个 5 MB' : '图片、PDF、文字与代码 · 最多 3 个')}</small>{!originalMode && <small>{t('PDF 在本机读取文字后发送，扫描件请用截图。')}</small>}</>}
+                    </> : <><button type="button" onClick={() => selectFiles()}><UiIcon name="folder" size={16} />{t('照片或文件')}</button><button type="button" onClick={() => selectFiles(true)}><UiIcon name="eye" size={16} />{t('拍照提问')}</button><small>{t(originalMode ? '图片、文档与代码 · 最多 3 个，每个 5 MB' : '图片、PDF、Word、Excel、文字与代码 · 最多 3 个')}</small>{!originalMode && <small>{t('文档在本机提取原文后发送，扫描件请用截图。')}</small>}</>}
                   </AIAttachmentMenu>
                   {hasComposerToggles && <div className="ai-input-toggles">
                     {showProjectToggle && <button type="button" className="ai-composer-toggle ai-project-toggle" aria-haspopup="dialog" aria-controls="ai-resources-dialog" data-tooltip={t('查看资料不会改变当前会话、草稿或阅读位置。')} onClick={() => setResourcesOpen(true)}><UiIcon name="folder" size={14} /><span>{t('项目资料')}</span></button>}

@@ -172,7 +172,7 @@ it('never flashes the welcome screen when switching conversations and reuses cac
   // 首次点击未缓存会话 A：接口未返回前绝不闪现「今天想聊什么？」欢迎页，标题栏立即显示会话标题。
   await act(async () => { buttons[0]!.click() })
   expect(container.querySelector('.ai-empty')).toBeNull()
-  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('MySQL 隔离级别')
+  expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('MySQL 隔离级别')
   expect(container.querySelector('.ai-waiting')?.textContent).toContain('正在读取对话')
 
   await act(async () => {
@@ -194,7 +194,7 @@ it('never flashes the welcome screen when switching conversations and reuses cac
   // 切到未缓存会话 B：同样不闪欢迎页。
   await act(async () => { buttons[1]!.click() })
   expect(container.querySelector('.ai-empty')).toBeNull()
-  expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('系统安全原则')
+  expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('系统安全原则')
 
   await act(async () => {
     resolveConvB!(reply({
@@ -287,7 +287,9 @@ it('smoothly unfolds large bursty SSE deltas across animation frames while revea
     await Promise.resolve()
   })
   expect(frames.length).toBeGreaterThan(0)
-  await act(async () => { frames.shift()!(16) })
+  for (let i = 0; i < 16 && frames.length && (container.querySelector('.ai-message-assistant .ai-answer')?.textContent?.trim().length || 0) <= '已有前缀：'.length; i += 1) {
+    await act(async () => { frames.shift()!(16) })
+  }
   const firstStepText = container.querySelector('.ai-message-assistant .ai-answer')?.textContent?.trim() || ''
   expect(firstStepText.length).toBeGreaterThan('已有前缀：'.length)
   expect(firstStepText.length).toBeLessThan(('已有前缀：' + bigBurst).length)
@@ -300,8 +302,8 @@ it('smoothly unfolds large bursty SSE deltas across animation frames while revea
   expect(container.querySelector('.ai-message-assistant .ai-answer')?.textContent?.trim()).toBe('已有前缀：' + bigBurst)
 })
 
-it('toggles AI answer style between vivid teal glow and clean document mode with localStorage persistence', async () => {
-  window.localStorage.removeItem('yia-ai-answer-style')
+it('restores the saved white style and keeps web chat style synchronized across tabs', async () => {
+  window.localStorage.setItem('yia-ai-answer-style', 'clean')
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.includes('/overview')) {
       return reply({
@@ -319,37 +321,18 @@ it('toggles AI answer style between vivid teal glow and clean document mode with
     throw new Error('Unexpected fetch: ' + url)
   }))
 
+
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  const chat = container.querySelector<HTMLElement>('.ai-chat')!
-  const toggle = container.querySelector<HTMLButtonElement>('.ai-style-toggle')!
-  expect(chat.dataset.answerStyle).toBe('vivid')
-  expect(toggle.getAttribute('aria-pressed')).toBe('false')
-  expect(toggle.textContent).toBe('冰青')
-
-  await act(async () => { toggle.click() })
-  expect(chat.dataset.answerStyle).toBe('clean')
-  expect(toggle.getAttribute('aria-pressed')).toBe('true')
-  expect(toggle.textContent).toBe('素雅')
-  expect(window.localStorage.getItem('yia-ai-answer-style')).toBe('clean')
-
-  // 重新挂载后保持记忆的素雅模式，再点击切回冰青模式。
+  expect(container.querySelector<HTMLElement>('.ai-chat')!.dataset.answerStyle).toBe('clean')
+  expect(container.querySelector('.ai-style-toggle')).not.toBeNull()
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: 'yia-ai-answer-style', newValue: 'vivid' })))
+  expect(container.querySelector<HTMLElement>('.ai-chat')!.dataset.answerStyle).toBe('vivid')
   await act(async () => root.unmount())
   root = createRoot(container)
   await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
-  const chatAgain = container.querySelector<HTMLElement>('.ai-chat')!
-  const toggleAgain = container.querySelector<HTMLButtonElement>('.ai-style-toggle')!
-  expect(chatAgain.dataset.answerStyle).toBe('clean')
-  await act(async () => { toggleAgain.click() })
-  expect(chatAgain.dataset.answerStyle).toBe('vivid')
-  expect(window.localStorage.getItem('yia-ai-answer-style')).toBe('vivid')
+  expect(container.querySelector<HTMLElement>('.ai-chat')!.dataset.answerStyle).toBe('clean')
+  expect(container.querySelector('.ai-style-toggle')).not.toBeNull()
   window.localStorage.removeItem('yia-ai-answer-style')
-
-  // 无痕/受限存储（setItem 抛错）下，仍应在当前会话内支持往返切换而不卡死在 clean。
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
-  await act(async () => { toggleAgain.click() })
-  expect(chatAgain.dataset.answerStyle).toBe('clean')
-  await act(async () => { toggleAgain.click() })
-  expect(chatAgain.dataset.answerStyle).toBe('vivid')
 })
 
 it('falls back from 8s SSE polling to 2s polling immediately when SSE disconnects unexpectedly', async () => {

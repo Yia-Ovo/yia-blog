@@ -1,21 +1,22 @@
 @media (max-width: 760px) {
-  /* 移动端目录入口独立停靠右上角，滑动柔和出现、抽屉打开时自动卸载不挡关闭按钮 */
+  /* 手机轻量目录优先停靠顶栏；展开后完整目录独立滚动。 */
   .ai-outline-mobile-trigger {
     position: absolute;
     top: 10px;
     right: 12px;
     z-index: 7;
-    display: grid;
-    place-items: center;
-    width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 52px;
     height: 44px;
     padding: 0;
-    border: 1px solid var(--border-strong);
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--surface-raised) 90%, var(--bg));
-    color: var(--text);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(8px);
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted-strong);
+    font-size: 11px;
     cursor: pointer;
     opacity: 0;
     pointer-events: none;
@@ -28,6 +29,9 @@
     pointer-events: auto;
     transition: opacity 160ms ease, border-color 140ms ease, color 140ms ease;
   }
+
+  .ai-outline-mobile-trigger[data-docked="true"] { position: static; flex-shrink: 0; }
+  .ai-outline-mobile-trigger[aria-expanded="true"] { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
   /* 移动端通过 Portal 挂到 document.body，按完整可见视口弹出宽敞底部抽屉（最高 68dvh），彻底告别拥挤 */
   .ai-outline-mobile-portal {

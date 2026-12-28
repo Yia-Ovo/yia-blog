@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIProjectLinkChat from '../src/components/AIProjectLinkPanel'
@@ -81,6 +82,26 @@ beforeEach(() => {
   }))
 })
 afterEach(() => { cleanup(); clearSession('admin'); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
+
+it('keeps the project reading icon and input draft while hiding and restoring its composer', async () => {
+  state.inputs = state.inputs.map(item => ({ ...item, status: 'completed', answer: '项目回复原文' }))
+  function ReadingChat() {
+    const [reading, setReading] = useState(false)
+    return <section className="ai-page" data-reading={reading ? 'true' : undefined}><AIProjectLinkChat linkId={link.link_id} initialLink={state.link} readingMode={reading} onToggleReading={() => setReading(value => !value)} /></section>
+  }
+  const { container } = render(<ReadingChat />)
+  await screen.findByText('Question 1')
+  const field = container.querySelector<HTMLTextAreaElement>('#project-link-input')!
+  fireEvent.change(field, { target: { value: '项目未发送草稿' } })
+  const form = container.querySelector<HTMLFormElement>('#project-link-composer')!, button = container.querySelector<HTMLButtonElement>('.ai-reading-toggle')!, icon = button.querySelector('svg')!
+  fireEvent.click(button)
+  expect(form.hidden).toBe(true); expect(button.querySelector('svg')).toBe(icon)
+  expect(button.getAttribute('data-tooltip')).toBe('继续提问'); expect(field.value).toBe('项目未发送草稿')
+  fireEvent.click(button)
+  expect(form.hidden).toBe(false); expect(container.querySelector('#project-link-input')).toBe(field)
+  expect(button.querySelector('svg')).toBe(icon); expect(field.value).toBe('项目未发送草稿')
+  expect(requests).toEqual([])
+})
 
 it('parses split UTF-8, CRLF, multiline SSE data and comments with admin auth; aborts on logout', async () => {
   const snapshot = vi.fn(), onEvent = vi.fn(), controller = new AbortController()

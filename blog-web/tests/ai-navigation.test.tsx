@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import AIProjectLinkChat, { clearProjectDetailCache } from '../src/components/AI
 import { extractChatOutline } from '../src/lib/aiOutline'
 import { clearSession, saveSession } from '../src/stores/session'
 import { setLocale } from '../src/i18n'
+import { AIWorkspaceLayoutContext, type AIWorkspaceDraft } from '../src/components/AIWorkspaceLayoutContext'
 
 let container: HTMLDivElement
 let root: Root
@@ -135,7 +136,7 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
     // 切到未缓存会话 B：不白屏、不闪欢迎页，保持 A 淡化预览 + 顶部切换状态条，且禁止在切换中误发消息。
     await act(async () => { buttons[1]!.click() })
     expect(container.querySelector('.ai-empty')).toBeNull()
-    expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('会话 B')
+    expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('会话 B')
     expect(container.querySelector('.ai-message-content')?.getAttribute('data-switching')).toBe('true')
     expect(container.querySelector('.ai-switch-bar')?.textContent).toContain('正在切换对话')
     expect(container.textContent).toContain('A 的回答')
@@ -190,7 +191,7 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
 
     // 首次打开 imp-1：请求未返回前工具栏已立刻显示真实标题，不闪「本地 Codex 历史」。
     await act(async () => { codexButtons[0]!.click() })
-    expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('健身规划原聊天')
+    expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('健身规划原聊天')
     await act(async () => {
       resolveImp1(reply({
         id: 'imp-1', title: '健身规划原聊天', total_messages: 2, next_before: 0,
@@ -205,7 +206,7 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
 
     // 切到未缓存的 imp-2：保留 imp-1 淡化预览，标题立刻切到「架构复盘原聊天」。
     await act(async () => { codexButtons[1]!.click() })
-    expect(container.querySelector('.ai-chat-toolbar h2')?.textContent).toBe('架构复盘原聊天')
+    expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('架构复盘原聊天')
     expect(container.querySelector('.ai-message-content')?.getAttribute('data-switching')).toBe('true')
     expect(container.textContent).toContain('每周三次力量训练')
     await act(async () => {
@@ -392,66 +393,28 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     // 超出一屏后，「最新消息 ↓」按钮自动出现
     expect(container.querySelector('.ai-jump-latest')).not.toBeNull()
 
-    // 目录导轨在用户未主动滑动前保持隐藏（data-visible 为空），即使刚发生过程序性定位！
+    // 桌面薄刻度一直可见，悬停显示单轮预览；单刻度直接定位。
     const outlineShell = container.querySelector<HTMLElement>('.ai-outline-shell')!
-    expect(outlineShell).not.toBeNull()
-    expect(outlineShell.dataset.visible).toBeUndefined()
-
-    // 用户往下滑动到长回答深处（scrollTop = 1800）：
-    // 1. 滑动瞬间目录导轨渐显（data-visible="true"），且已移除多余的 ↑ 往上按钮；
-    // 2. 停滑超过 1600ms 后导轨自动淡隐。
-    scrollTopValue = 1800
-    await act(async () => {
-      pane.dispatchEvent(new Event('scroll'))
-      vi.advanceTimersByTime(32)
-    })
     expect(outlineShell.dataset.visible).toBe('true')
-    expect(container.querySelector('.ai-jump-turn-start')).toBeNull()
-
-    // 停止滑动超过 1600ms 且未悬停/未展开目录：导轨自动淡出隐藏
-    await act(async () => { vi.advanceTimersByTime(1700) })
-    expect(outlineShell.dataset.visible).toBeUndefined()
-
-    // 再次滑动 -> 桌面端右侧刻度导轨无冗余列表按钮，悬停导轨经过防误触延迟（90ms）平滑展开目录卡片 -> 点击第一轮平滑跳回并收起未固定卡片
-    expect(container.querySelector('.ai-outline-rail-open')).toBeNull()
+    expect(container.querySelector('.ai-outline-mobile-trigger')).toBeNull()
     scrollTopValue = 900
     await act(async () => {
       pane.dispatchEvent(new Event('scroll'))
       vi.advanceTimersByTime(32)
-    })
-    expect(outlineShell.dataset.visible).toBe('true')
-    await act(async () => {
       outlineShell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       vi.advanceTimersByTime(100)
     })
-    expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
-    // 目录打开时移动端右上角触发按钮淡隐不可交互，绝不遮挡关闭按钮
-    expect(container.querySelector('.ai-outline-mobile-trigger')?.getAttribute('data-visible')).toBeNull()
-    const firstTurnItem = container.querySelectorAll<HTMLButtonElement>('.ai-outline-item')[0]!
-    expect(firstTurnItem.textContent).toContain('#1')
-    expect(firstTurnItem.textContent).toContain('第一轮问题')
-    await act(async () => { firstTurnItem.click() })
-    expect(container.querySelector('.ai-outline-panel')?.getAttribute('data-state')).toBe('closing')
-    await act(async () => { vi.advanceTimersByTime(180) })
-    expect(scrollTopValue).toBe(8) // 20 - 12
+    expect(container.querySelector('.ai-outline-panel')).toBeNull()
+    expect(container.querySelector('.ai-outline-rail-open')).toBeNull()
+    const firstTick = container.querySelector<HTMLButtonElement>('.ai-outline-tick')!
+    expect(firstTick.getAttribute('aria-label')).toContain('第一轮问题')
+    await act(async () => firstTick.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(container.querySelector('.ai-outline-preview')?.textContent).toContain('第一轮问题')
+    await act(async () => { firstTick.click() })
+    await act(async () => { vi.advanceTimersByTime(220) })
+    expect(scrollTopValue).toBe(8)
     expect(container.querySelector('.ai-outline-panel')).toBeNull()
 
-    // 桌面端固定目录后 Escape 不关闭、取消固定后 Escape 平滑收起
-    await act(async () => {
-      outlineShell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-      vi.advanceTimersByTime(100)
-    })
-    await act(async () => { container.querySelector<HTMLButtonElement>('.ai-outline-pin')!.click() })
-    await act(async () => { vi.advanceTimersByTime(2000) })
-    expect(outlineShell.dataset.visible).toBe('true')
-    expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
-    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
-    // 取消固定后按 Escape 平滑收起并卸载
-    await act(async () => { container.querySelector<HTMLButtonElement>('.ai-outline-pin')!.click() })
-    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    await act(async () => { vi.advanceTimersByTime(180) })
-    expect(container.querySelector('.ai-outline-panel')).toBeNull()
   })
 
   it('supports copy & safe web retry without rendering any jump-up button or silent Codex retry', async () => {
@@ -599,7 +562,7 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     const portal = document.body.querySelector('.ai-outline-mobile-portal')
     expect(portal).not.toBeNull()
     expect(container.querySelector('.ai-outline-mobile-portal')).toBeNull()
-    expect(trigger.getAttribute('data-visible')).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
     expect(portal!.querySelectorAll('.ai-outline-item')).toHaveLength(3)
 
     // 点击遮罩触发平滑关闭动画：抽屉 160ms 后卸载，同时目录按钮保持可见并随后统一淡出（不会和弹窗一起闪没）
@@ -642,11 +605,33 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     expect(container.querySelector('.ai-outline-shell')).toBeNull()
     expect(container.querySelector('.ai-outline-mobile-trigger')).toBeNull()
 
-    // 顶栏排版切换改为纯闪烁圆点按钮（保留无障碍文本与状态切换）
-    const styleBtn = container.querySelector<HTMLButtonElement>('.ai-style-toggle')!
-    expect(styleBtn.querySelector('.ai-style-dot')).not.toBeNull()
-    expect(styleBtn.dataset.style).toBe('vivid')
-    await act(async () => { styleBtn.click() })
-    expect(styleBtn.dataset.style).toBe('clean')
+    expect(container.querySelector('.ai-style-toggle')).not.toBeNull()
+    expect(container.querySelector<HTMLElement>('.ai-chat')?.dataset.answerStyle).toBe('vivid')
   })
+})
+
+it('restores the same account draft and chat without restoring the removed collapsed sidebar', async () => {
+  const cache = createRef<AIWorkspaceDraft | null>()
+  const chat = { id: 'return-chat', title: '返回前的聊天', context_mode: 'general', model_key: 'sol', update_at: '2026-12-27T00:00:00Z', messages: [{ id: 'original-reply', role: 'assistant', content: '完整历史原文', status: 'completed', create_at: '2026-12-27T00:00:00Z', sources: [] }] }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/overview')) return reply({ model: 'gpt-6.1-sol', models: [{ id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' }], private_knowledge_enabled: false, conversations: [chat], memory: '', daily_limit: 50, used: 0, knowledge_documents: 0 })
+    if (url.includes('/conversation')) return reply(chat)
+    throw new Error('Unexpected fetch: ' + url)
+  }))
+  const view = <MemoryRouter><AIWorkspaceLayoutContext.Provider value={{ focusMode: true, setFocusMode: vi.fn(), draftRef: cache }}><AIView /></AIWorkspaceLayoutContext.Provider></MemoryRouter>
+  await act(async () => root.render(view))
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
+  await act(async () => setInput('跨栏目仍保留的完整草稿'))
+  await act(async () => root.unmount())
+  expect(cache.current?.input).toBe('跨栏目仍保留的完整草稿')
+  expect(cache.current?.selected).toBe('return-chat')
+  cache.current = { ...cache.current!, historyCollapsed: true }
+  root = createRoot(container)
+  await act(async () => root.render(view))
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('跨栏目仍保留的完整草稿')
+  expect(container.querySelector('.ai-page')?.getAttribute('data-history-collapsed')).toBeNull()
+  expect(container.querySelector('.ai-history-toggle')).toBeNull()
+  expect(container.querySelector('.ai-sidebar')).not.toBeNull()
+  expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('返回前的聊天')
+  expect(container.querySelector('.ai-answer')?.textContent?.trim()).toBe('完整历史原文')
 })

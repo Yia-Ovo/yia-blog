@@ -1,4 +1,4 @@
-/* 对话目录（Conversation Outline）与居中回底圆钮：桌面滑动显刻度，手机宽敞底部抽屉，零拥挤零抖动。 */
+/* 桌面刻度悬停显示当前问答预览，分组点击展开完整目录；手机使用抽屉。 */
 .ai-outline-backdrop,
 .ai-outline-sheet-handle,
 .ai-outline-mobile-trigger {
@@ -27,31 +27,36 @@
 
 .ai-outline-rail {
   pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  display: grid;
+  grid-template-rows: repeat(var(--ai-outline-slots, 1), minmax(0, 1fr));
+  gap: 2px;
+  width: 18px;
+  height: min(280px, 100%);
   max-height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-raised) 72%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
-  backdrop-filter: blur(8px);
-  scrollbar-width: none;
+  padding: 0;
+  background: transparent;
 }
 
-.ai-outline-rail::-webkit-scrollbar {
-  display: none;
+/* 跨过刻度与面板之间的间隙时保持悬停，不生成额外滚动区域。 */
+.ai-outline-shell[data-open="true"]::before,
+.ai-outline-shell[data-preview="true"]::before {
+  content: '';
+  position: absolute;
+  inset: 0 18px 0 auto;
+  width: 16px;
+  pointer-events: auto;
 }
+.ai-outline-preview { position: absolute; right: 34px; width: min(320px, calc(100vw - 88px)); max-height: min(136px, 100%); padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); overflow: hidden; pointer-events: auto; }
+.ai-outline-preview strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: 600 12px/1.5 var(--sans); }
+.ai-outline-preview strong span { margin-right: 6px; color: var(--muted); font: 500 10px/1.5 var(--mono); }
+.ai-outline-preview p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 5px 0 0; color: var(--muted-strong); font: 400 12px/1.5 var(--sans); }
 
 .ai-outline-tick {
   display: grid;
-  place-items: center end;
-  width: 22px;
-  min-height: 14px;
-  padding: 3px 2px;
+  place-items: center;
+  width: 18px;
+  min-height: 0;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -60,8 +65,8 @@
 
 .ai-outline-tick-bar {
   display: block;
-  width: 10px;
-  height: 3px;
+  width: 6px;
+  height: 2px;
   border-radius: 999px;
   background: var(--muted);
   opacity: .55;
@@ -70,13 +75,13 @@
 
 .ai-outline-tick:hover .ai-outline-tick-bar,
 .ai-outline-tick:focus-visible .ai-outline-tick-bar {
-  width: 16px;
+  width: 12px;
   background: var(--text);
   opacity: .9;
 }
 
 .ai-outline-tick[data-active="true"] .ai-outline-tick-bar {
-  width: 18px;
+  width: 14px;
   background: var(--accent-strong);
   opacity: 1;
 }

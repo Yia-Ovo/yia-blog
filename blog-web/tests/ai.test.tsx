@@ -46,6 +46,35 @@ async function change(selector: string, text: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, text); element.dispatchEvent(new Event('input', { bubbles: true })) })
 }
 
+it('keeps the reading icon in place and hides the composer without losing the original answer or drafts', async () => {
+  const { saved, bodies } = existingModelChat()
+  await open()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
+  await change('#ai-question', '未发送的阅读草稿')
+  const field = container.querySelector<HTMLTextAreaElement>('#ai-question')!, form = container.querySelector<HTMLFormElement>('#ai-composer')!
+  const answer = container.querySelector('.ai-answer')!, text = answer.textContent
+  const button = container.querySelector<HTMLButtonElement>('.ai-reading-toggle')!, icon = button.querySelector('svg')!
+  expect(saved.messages).toHaveLength(2)
+  expect(container.querySelector('.ai-website-navigation')).toBeNull()
+  expect(container.querySelector('.ai-workspace-navigation')?.tagName).toBe('DIV')
+  expect(container.querySelector('.ai-history-toggle')).toBeNull()
+  for (const control of [button, container.querySelector('.ai-focus-toggle')!, container.querySelector('.ai-workspace-tools summary')!]) {
+    expect(control.getAttribute('data-tooltip')).toBe(control.getAttribute('aria-label'))
+  }
+  await act(async () => button.click())
+  expect(form.hidden).toBe(true)
+  expect(container.querySelector('.ai-reading-toggle')).toBe(button)
+  expect(button.querySelector('svg')).toBe(icon)
+  expect(button.getAttribute('aria-pressed')).toBe('true')
+  expect(button.getAttribute('data-tooltip')).toBe('继续提问')
+  expect(container.querySelector('#ai-question')).toBe(field); expect(field.value).toBe('未发送的阅读草稿')
+  expect(container.querySelector('.ai-answer')).toBe(answer); expect(answer.textContent).toBe(text)
+  await act(async () => button.click())
+  expect(form.hidden).toBe(false); expect(button.querySelector('svg')).toBe(icon)
+  expect(field.value).toBe('未发送的阅读草稿'); expect(button.getAttribute('data-tooltip')).toBe('专注阅读')
+  expect(bodies).toEqual([])
+})
+
 function existingModelChat(failFirst = false, shared = false) {
   const saved = { ...completed, context_mode: shared ? 'project' : 'general', model_key: 'default', ...(shared ? { shared_record_id: 'shared-go-interview' } : {}) }
   const bodies: Record<string, unknown>[] = []
@@ -419,8 +448,14 @@ it.each([false, true])('removes manual history upload on desktop and mobile whil
   })
   await open(); await change('#ai-question', '保留手动上传前的草稿')
   expect(Array.from(container.querySelectorAll('.ai-sidebar button')).some(button => button.textContent === '同步本地历史')).toBe(false)
-  await act(async () => container.querySelector<HTMLButtonElement>('.ai-mobile-history')!.click())
   const dialog = container.querySelector<HTMLDialogElement>('.ai-history-dialog')!
+  if (mobile) {
+    await act(async () => container.querySelector<HTMLButtonElement>('.ai-mobile-history-trigger')!.click())
+    expect(dialog.open).toBe(true)
+  } else {
+    expect(container.querySelector('.ai-mobile-history-trigger')).toBeNull()
+    expect(dialog.open).toBe(false)
+  }
   const sync = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '同步本地历史')
   expect(sync).toBeUndefined()
   expect(container.querySelector('input[aria-label="同步本地历史"]')).toBeNull()
@@ -608,6 +643,47 @@ it('previews a selected web-chat image locally and keeps the question and attach
   expect(container.querySelector('.ai-attachment-draft')?.textContent).toContain(file.name)
   await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
   expect(sent).toMatchObject({ content: '这张图怎么样？', attachments: [file] })
+})
+
+it('pastes a screenshot once before sending despite its second clipboard representation', async () => {
+  privateKnowledge = false
+  const attachment = { name: 'photo.png', media_type: 'image/png' as const, data: 'iVBORw0KGgo=' }
+  const prepare = vi.spyOn(attachmentTools, 'prepareAttachment').mockResolvedValue(attachment)
+  await open()
+  await change('#ai-question', '分析这张图片')
+  const first = new File(['pixels'], 'photo.png', { type: 'image/png', lastModified: 1 })
+  const second = new File(['pixels'], 'clipboard.png', { type: 'image/png', lastModified: 2 })
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: {
+    files: [first], items: [{ kind: 'file', type: 'image/png', getAsFile: () => second }], getData: () => '',
+  } })
+  await act(async () => container.querySelector('#ai-question')!.dispatchEvent(event))
+  expect(event.defaultPrevented).toBe(true)
+  expect(prepare).toHaveBeenCalledOnce()
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(1)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')!.value).toBe('分析这张图片')
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(sent).toMatchObject({ content: '分析这张图片', attachments: [attachment] })
+})
+
+it('retains files explicitly pasted twice and reports invalid files without losing valid ones', async () => {
+  privateKnowledge = false
+  const attachment = { name: 'notes.txt', media_type: 'text/plain' as const, data: '原文内容' }
+  vi.spyOn(attachmentTools, 'prepareAttachment').mockImplementation(async file => {
+    if (file.name === 'bad.zip') throw new Error('无法读取此文件')
+    return attachment
+  })
+  await open()
+  const file = new File(['原文内容'], 'notes.txt', { type: 'text/plain' })
+  for (const files of [[file, new File(['binary'], 'bad.zip')], [file]]) {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { files, items: [], getData: () => '' } })
+    await act(async () => container.querySelector('#ai-question')!.dispatchEvent(event))
+    if (files.length === 2) expect(container.textContent).toContain('文件“bad.zip”未添加：无法读取此文件')
+  }
+  expect(container.querySelectorAll('.ai-attachment-draft')).toHaveLength(2)
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  expect(sent).toMatchObject({ attachments: [attachment, attachment] })
 })
 
 it('blocks stale file-picker actions while an attachment is being prepared', async () => {

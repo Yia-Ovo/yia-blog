@@ -197,7 +197,7 @@ it.each([true, false])('preserves a lost web-copy request only when explicitly r
     if (url.endsWith('/send')) { requests.push(JSON.parse(options.body as string)); throw new TypeError('accepted response lost') }
     return basic(url)
   }))
-  const chooseCopy = async (index: number) => { await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')).find(button => button.querySelector('strong')?.textContent === [savedCopy, differentCopy][index]!.title)!.click()) }
+  const chooseCopy = async (index: number) => { await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')).find(button => (button.getAttribute('data-tooltip') || button.querySelector('strong')?.textContent) === [savedCopy, differentCopy][index]!.title)!.click()) }
   await open(); await chooseCopy(0); await draft('同一网页请求的原问题')
   const filePicker = container.querySelector<HTMLInputElement>('[aria-label="选择附件"]')!
   Object.defineProperty(filePicker, 'files', { configurable: true, value: [new File(['fixture'], attachment.name, { type: 'text/plain' })] })

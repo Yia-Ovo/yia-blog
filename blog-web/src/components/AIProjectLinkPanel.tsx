@@ -1,15 +1,16 @@
 import '../i18n/ai'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { AIModelKey, AIModelOption } from '../api/ai'
 import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from '../api/aiProjectLink'
 import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectHandoff, ProjectInput, ProjectLink, TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
-import useAIAnswerStyle from '../hooks/useAIAnswerStyle'
-import { renderAIAnswer } from '../lib/aiAnswer'
+import { useAIWorkspaceLayout } from './AIWorkspaceLayoutContext'
+import AIWorkspaceNavigation from './AIWorkspaceNavigation'
 import { getElementTopInPane } from '../lib/aiOutline'
 import AIChatNavigator from './AIChatNavigator'
+import AIAnswerContent from './AIAnswerContent'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 import './ai-project-link.css'
@@ -19,6 +20,7 @@ import useAIProjectInputDraft, { clearProjectInputDrafts } from '../hooks/useAIP
 import AIStudyStatus from './AIStudyStatus'
 import AIActionHint from './AIActionHint'
 import AIModelPicker from './AIModelPicker'
+import AIAnswerStyleToggle from './AIAnswerStyleToggle'
 
 const ENGINE_LABELS: Record<ProjectLink['engine'], string> = { sol: 'Sol', cc: 'CC', neon: 'Neon' }
 const PROJECT_DETAIL_CACHE_MAX = 20
@@ -55,10 +57,6 @@ export function clearProjectDetailCache() {
   clearProjectInputDrafts()
 }
 
-function renderAnswer(source: string) {
-  return renderAIAnswer(source)
-}
-
 export function projectLinkEngineLabel(engine: ProjectLink['engine']): string {
   return ENGINE_LABELS[engine] || engine
 }
@@ -78,11 +76,14 @@ export interface AIProjectLinkChatProps {
   modelOptions?: AIModelOption[]
   cloudBusy?: boolean
   cloudError?: string
+  onToggleHistory?: () => void
+  onToggleFocus?: () => void
+  focusActions?: ReactNode
   onDeleted?: (linkId: string) => void
   onLink?: (link: ProjectLink) => void
 }
 
-export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, modelOptions = [], cloudBusy = false, cloudError = '', onDeleted, onLink }: AIProjectLinkChatProps) {
+export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, modelOptions = [], cloudBusy = false, cloudError = '', onToggleHistory, onToggleFocus, focusActions, onDeleted, onLink }: AIProjectLinkChatProps) {
   const { t } = useI18n()
   const [detail, setDetail] = useState<ProjectDetail | null>(() => readCachedProjectDetail(adminToken, linkId))
   const [approvals, setApprovals] = useState<Record<string, ProjectApproval>>({})
@@ -90,7 +91,8 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [tools, setTools] = useState<ProjectEvent[]>([])
   const [handoff, setHandoff] = useState<Partial<ProjectHandoff> | null>(null)
   const [controlsOpen, setControlsOpen] = useState(false)
-  const { answerStyle, toggleAnswerStyle } = useAIAnswerStyle()
+  const layout = useAIWorkspaceLayout()
+  const navigationSlot = useRef<HTMLDivElement>(null)
   const { content, setContent, pending } = useAIProjectInputDraft(adminToken, linkId)
   const [error, setError] = useState('')
   const [streamError, setStreamError] = useState('')
@@ -257,7 +259,8 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
   useLayoutEffect(() => {
     const field = questionField.current
-    if (!field || readingMode) return
+    if (readingMode) { field?.blur(); return }
+    if (!field) return
     field.style.height = 'auto'
     field.style.height = `${field.scrollHeight}px`
   }, [content, readingMode])
@@ -304,23 +307,24 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     stale_archived: '旧版本迟到归档',
   }[status] || status)
 
-  return <div className="ai-chat ai-project-link-chat" data-answer-style={answerStyle} aria-label={t('项目互通详情')}>
+  return <div className="ai-chat ai-project-link-chat" aria-label={t('项目互通详情')}>
     <div className="ai-chat-toolbar">
-      <h2>{activeLink ? activeLink.workspace_label : t('项目双端互通')}</h2>
+      {onToggleHistory && <button type="button" className="icon-button ai-mobile-history-trigger" aria-label={t('历史对话')} data-tooltip={t('历史对话')} aria-haspopup="dialog" onClick={onToggleHistory}><UiIcon name="clock" size={18} /></button>}
+      <h2 className="sr-only">{activeLink ? activeLink.workspace_label : t('项目双端互通')}</h2><AIWorkspaceNavigation title={activeLink ? activeLink.workspace_label : t('项目双端互通')} />
       {activeLink && <span className={`ai-quota${activeLink.enabled && activeLink.online ? ' ai-history-link-online' : ''}`}>
         {engineLabel} · {t(projectLinkStateLabel(activeLink))}
       </span>}
-      <button type="button" className="ai-tool-button ai-style-toggle" data-style={answerStyle} aria-pressed={answerStyle === 'clean'} aria-label={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} data-tooltip={t(answerStyle === 'clean' ? '切换为冰青微光排版' : '切换为素雅文档排版')} onClick={toggleAnswerStyle}>
-        <span className="ai-style-dot" aria-hidden="true" /><span className="sr-only">{t(answerStyle === 'clean' ? '素雅' : '冰青')}</span>
-      </button>
-      <button type="button" className="ai-tool-button" aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
-        <UiIcon name="code" size={15} />{t('会话控制')}
+      <div ref={navigationSlot} className="ai-chat-navigation-slot" />
+      <AIAnswerStyleToggle />
+      <button type="button" className="icon-button ai-focus-toggle" aria-label={t(layout.focusMode ? '退出专注' : '进入专注')} data-tooltip={t(layout.focusMode ? '退出专注' : '进入专注')} onClick={onToggleFocus || (() => layout.setFocusMode(!layout.focusMode))}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4" /></svg></button>
+      <button type="button" className="ai-tool-button ai-project-controls-toggle" data-tooltip={t('会话控制')} aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
+        <UiIcon name="code" size={15} /><span>{t('会话控制')}</span>
       </button>
       {detail && !detail.link.enabled && <button type="button" className="icon-button" aria-label={t('删除此记录')} data-tooltip={t('删除此记录')} disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>
         <UiIcon name="trash" size={16} />
       </button>}
-      {onToggleReading && <button type="button" className="ai-tool-button ai-reading-toggle" aria-pressed={readingMode} aria-controls="project-link-composer" onClick={onToggleReading}>
-        <UiIcon name={readingMode ? 'comment' : 'book'} size={16} />{t(readingMode ? '继续提问' : '专注阅读')}
+      {onToggleReading && <button type="button" className="ai-tool-button ai-reading-toggle" aria-label={t(readingMode ? '继续提问' : '专注阅读')} data-tooltip={t(readingMode ? '继续提问' : '专注阅读')} aria-pressed={readingMode} aria-controls="project-link-composer" onClick={onToggleReading}>
+        <UiIcon name="book" size={16} />
       </button>}
     </div>
 
@@ -396,7 +400,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
                   {engineLabel} · {t(statusText(item.status))} · {t('执行版本')} {item.switch_epoch}
                 </span>
                 {waitingReply && <p className="ai-waiting" role="status">{t(item.status === 'queued' ? '等待电脑领取…' : '正在实时回答…')}</p>}
-                {answerText && <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(answerText) }} />}
+                {answerText && <AIAnswerContent source={answerText} />}
                 {displayMessage && <p className={item.status === 'failed' || item.status === 'uncertain' ? 'form-error' : 'small-help'}>{displayMessage}</p>}
                 {answerText && !['queued', 'claimed', 'running'].includes(item.status) && <AIMessageActions copyText={answerText} />}
               </article>}
@@ -405,7 +409,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
           {orphanStreams.map(([id, text]) => <article className="ai-message ai-message-assistant" key={id}>
             <span className="ai-message-label"><span className="ai-author-mark" aria-hidden="true">Y.</span>{engineLabel} · {t('正在实时回答…')}</span>
-            <div className="reading-content ai-answer" dangerouslySetInnerHTML={{ __html: renderAnswer(text) }} />
+            <AIAnswerContent source={text} />
           </article>)}
 
           {!!tools.length && <details className="ai-project-link-tools">
@@ -434,6 +438,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       </div>
       <AIChatNavigator
         paneRef={messagesPane}
+        mobileToolbarRef={navigationSlot}
         contentRef={messageContent}
         programmaticTopRef={lastProgrammaticTop}
         contentKey={`${linkId}:${sortedInputs.map(item => `${item.request_id}:${item.status}:${item.answer?.length || 0}`).join('|')}:${Object.entries(streams).map(([k, v]) => `${k}:${v.length}`).join('|')}`}
@@ -468,7 +473,8 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       </div>
     </div>}
 
-    <form id="project-link-composer" className="ai-composer" onSubmit={send} aria-busy={busy || cloudBusy}>
+    {focusActions}
+    <form id="project-link-composer" className="ai-composer" hidden={readingMode} onSubmit={send} aria-busy={busy || cloudBusy}>
       <div className="ai-input-box">
         <label className="sr-only" htmlFor="project-link-input">{t('向项目发送输入')}</label>
         <div className="ai-input-row"><span className="ai-input-prompt" aria-hidden="true">&gt;</span><textarea ref={questionField} id="project-link-input" value={content} rows={1} maxLength={4000} placeholder={t(detail?.link.enabled ? '输入指令，同步到本机对话…' : '互通已关闭，历史保留')} disabled={!canSend || !!pending.current || cloudBusy} onChange={event => setContent(event.target.value)} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} /></div>
