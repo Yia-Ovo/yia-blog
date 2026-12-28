@@ -1,12 +1,11 @@
 import '../i18n/ai'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { AIModelKey, AIModelOption } from '../api/ai'
-import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents } from '../api/aiProjectLink'
-import type { ProjectApproval, ProjectDetail, ProjectEvent, ProjectHandoff, ProjectInput, ProjectLink, TriggerReason } from '../api/aiProjectLink'
+import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents, type ProjectApproval, type ProjectDetail, type ProjectEvent, type ProjectHandoff, type ProjectInput, type ProjectLink, type TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
 import { useI18n } from '../i18n'
 import { useAIWorkspaceLayout } from './AIWorkspaceLayoutContext'
+import useMediaQuery from '../hooks/useMediaQuery'
 import AIWorkspaceNavigation from './AIWorkspaceNavigation'
 import { getElementTopInPane } from '../lib/aiOutline'
 import AIChatNavigator from './AIChatNavigator'
@@ -14,7 +13,7 @@ import AIAnswerContent from './AIAnswerContent'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 import './ai-project-link.css'
-import { shouldShowLatest } from '../lib/aiInteraction'
+import useAILatestButton from '../hooks/useAILatestButton'
 import { aiStudyId, isAIStudySaveKeyword } from '../lib/aiStudy'
 import useAIProjectInputDraft, { clearProjectInputDrafts } from '../hooks/useAIProjectInputDraft'
 import AIStudyStatus from './AIStudyStatus'
@@ -78,12 +77,11 @@ export interface AIProjectLinkChatProps {
   cloudError?: string
   onToggleHistory?: () => void
   onToggleFocus?: () => void
-  focusActions?: ReactNode
   onDeleted?: (linkId: string) => void
   onLink?: (link: ProjectLink) => void
 }
 
-export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, modelOptions = [], cloudBusy = false, cloudError = '', onToggleHistory, onToggleFocus, focusActions, onDeleted, onLink }: AIProjectLinkChatProps) {
+export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink, readingMode = false, onToggleReading, onContinueCloud, modelOptions = [], cloudBusy = false, cloudError = '', onToggleHistory, onToggleFocus, onDeleted, onLink }: AIProjectLinkChatProps) {
   const { t } = useI18n()
   const [detail, setDetail] = useState<ProjectDetail | null>(() => readCachedProjectDetail(adminToken, linkId))
   const [approvals, setApprovals] = useState<Record<string, ProjectApproval>>({})
@@ -92,6 +90,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [handoff, setHandoff] = useState<Partial<ProjectHandoff> | null>(null)
   const [controlsOpen, setControlsOpen] = useState(false)
   const layout = useAIWorkspaceLayout()
+  const isMobile = useMediaQuery('(max-width: 760px)')
   const navigationSlot = useRef<HTMLDivElement>(null)
   const { content, setContent, pending } = useAIProjectInputDraft(adminToken, linkId)
   const [error, setError] = useState('')
@@ -102,7 +101,6 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [retry, setRetry] = useState(0)
   const [reason, setReason] = useState<TriggerReason>('user_manual')
   const [target, setTarget] = useState('')
-  const [showLatest, setShowLatest] = useState(false)
   const operationLock = useRef(false)
   const abort = useRef<AbortController | null>(null)
   const revision = useRef(0)
@@ -111,6 +109,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const scrollIntent = useRef<'bottom' | 'pin-question' | 'manual'>('bottom')
   const lastProgrammaticTop = useRef<number | null>(null)
   const messagesPane = useRef<HTMLDivElement>(null)
+  const { showLatest, resetLatest, updateLatest, markUserScroll, markScrollKey, markScrollbarScroll } = useAILatestButton(messagesPane, linkId + ':' + adminToken)
   const messageContent = useRef<HTMLDivElement>(null)
   const chatProgress = useRef<HTMLDivElement>(null)
   const questionField = useRef<HTMLTextAreaElement>(null)
@@ -221,9 +220,10 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     }
     const distanceFromBottom = pane.scrollHeight - pane.clientHeight - pane.scrollTop
     const away = !!pane.querySelector('.ai-message') && distanceFromBottom > 100
-    setShowLatest(current => !!pane.querySelector('.ai-message') && shouldShowLatest(distanceFromBottom, pane.clientHeight, current))
+    const programmatic = fromUserScroll && lastProgrammaticTop.current !== null && Math.abs(pane.scrollTop - lastProgrammaticTop.current) <= 2
+    updateLatest(fromUserScroll && !programmatic)
     if (fromUserScroll) {
-      if (lastProgrammaticTop.current !== null && Math.abs(pane.scrollTop - lastProgrammaticTop.current) <= 2) {
+      if (programmatic) {
         lastProgrammaticTop.current = null
         return
       }
@@ -234,6 +234,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   }
 
   const jumpToLatest = () => {
+    resetLatest()
     scrollIntent.current = 'bottom'
     const pane = messagesPane.current
     if (!pane) return
@@ -271,7 +272,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     if (!pending.current && isAIStudySaveKeyword(content) && onContinueCloud) { onContinueCloud(content); return }
     if (!pending.current && !detail?.link.online) { setError(t('电脑离线，输入已保留；请使用“云端继续刷题”。')); return }
     if (!pending.current) pending.current = createProjectInput(linkId, content)
-    scrollIntent.current = 'pin-question'
+    resetLatest(); scrollIntent.current = 'pin-question'
     void act(async signal => {
       const input = await aiProjectLinkApi.send(pending.current!, signal)
       if (signal.aborted) return
@@ -329,6 +330,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     </div>
 
     {controlsOpen && <section id="project-link-controls" className="ai-project-link-drawer" aria-label={t('会话控制')}>
+      {isMobile && layout.focusMode && <button type="button" className="ai-tool-button" onClick={() => { setControlsOpen(false); if (onToggleFocus) onToggleFocus(); else layout.setFocusMode(false) }}>{t('退出专注')}</button>}
       {detail ? <>
         {onContinueCloud && <AIStudyStatus originLinkId={linkId} studyId={aiStudyId(detail.link.project_id)} adminToken={adminToken} unsent={Boolean(content)} disabled={busy || Boolean(pending.current) || cloudBusy} onContinue={() => onContinueCloud(content)} />}
         <div className="ai-project-link-drawer-row">
@@ -374,7 +376,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
     <div className="ai-message-area">
       <div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />
-      <div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={() => updateScroll(true)} aria-live="polite" aria-relevant="additions text">
+      <div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={() => updateScroll(true)} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markScrollKey} onPointerDown={markScrollbarScroll} onPointerMove={markScrollbarScroll} aria-live="polite" aria-relevant="additions text">
         <div ref={messageContent} className="ai-message-content">
           {!detail && !error && <p className="ai-waiting" role="status">{t('正在读取项目…')}</p>}
 
@@ -445,7 +447,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
         streaming={sortedInputs.some(item => item.status === 'running') || orphanStreams.length > 0}
         showLatest={showLatest}
         onJumpLatest={jumpToLatest}
-        onManualScroll={() => { scrollIntent.current = 'manual' }}
+        onManualScroll={() => { resetLatest(); scrollIntent.current = 'manual' }}
       />
     </div>
 
@@ -473,7 +475,6 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       </div>
     </div>}
 
-    {focusActions}
     <form id="project-link-composer" className="ai-composer" hidden={readingMode} onSubmit={send} aria-busy={busy || cloudBusy}>
       <div className="ai-input-box">
         <label className="sr-only" htmlFor="project-link-input">{t('向项目发送输入')}</label>

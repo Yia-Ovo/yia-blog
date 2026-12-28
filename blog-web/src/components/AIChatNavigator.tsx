@@ -32,6 +32,7 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
   const [activeTurnId, setActiveTurnId] = useState('')
   const [activeHeadingId, setActiveHeadingId] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
+  const [focusRequest, setFocusRequest] = useState(0)
   const [panelRendered, setPanelRendered] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ id: string; index: number; title: string; reply: string; top: number } | null>(null)
   const [pinned, setPinned] = useState(false)
@@ -170,6 +171,7 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     window.clearTimeout(hoverCloseTimer.current)
     if (focusFrame.current) { cancelAnimationFrame(focusFrame.current); focusFrame.current = 0 }
     focusOnOpen.current = moveFocus
+    if (moveFocus) setFocusRequest(value => value + 1)
     setHoverPreview(null)
     lastTriggerRef.current = trigger; requestedAnchor.current = anchorId
     if (anchorId) setExpandedTurnId(anchorId)
@@ -194,7 +196,7 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     const host = isMobile ? mobileSheetRef.current : containerRef.current
     const target = requestedAnchor.current ? host?.querySelector<HTMLButtonElement>('[data-outline-target="' + requestedAnchor.current + '"]') : host?.querySelector<HTMLButtonElement>('.ai-outline-item[aria-current], .ai-outline-item')
     target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ block: 'nearest' }); requestedAnchor.current = ''
-  }, [panelOpen, panelRendered, isMobile])
+  }, [panelOpen, panelRendered, isMobile, focusRequest])
   useEffect(() => {
     if (!isMobile || !panelOpen || !panelRendered) return
     const background = paneRef.current?.closest<HTMLElement>('.ai-chat')
@@ -271,6 +273,8 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     {hasOutline && !isMobile && <div ref={containerRef} className="ai-outline-shell" style={{ top: 16 + verticalOffset }} data-visible="true" data-open={panelOpen ? 'true' : undefined} data-preview={hoverPreview ? 'true' : undefined}
       onMouseEnter={() => {
         hovered.current = true; window.clearTimeout(hoverCloseTimer.current)
+        const trigger = containerRef.current?.querySelector<HTMLButtonElement>('.ai-outline-tick[data-active="true"], .ai-outline-tick')
+        if (!panelOpen && trigger) openPanel(trigger, '', false)
       }}
       onMouseLeave={() => { hovered.current = false; scheduleHoverClose() }}
       onFocusCapture={() => window.clearTimeout(hoverCloseTimer.current)}
@@ -280,7 +284,7 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
         const label = group.length === 1 ? '#' + first.index + ' ' + first.label : '#' + first.index + '–#' + last.index + ' ' + t('对话目录')
         const active = group.some(turn => turn.id === activeTurnId)
         return <button key={first.id} type="button" className="ai-outline-tick" data-active={active ? 'true' : undefined} aria-label={label} aria-expanded={panelOpen} aria-controls={panelId} aria-describedby={hoverPreview?.id === first.id ? `${panelId}-preview` : undefined}
-          onMouseEnter={event => showPreview(first, event.currentTarget)} onFocus={event => showPreview(first, event.currentTarget)}
+          onMouseEnter={event => { if (!panelOpen) openPanel(event.currentTarget, first.id, false) }} onFocus={event => showPreview(first, event.currentTarget)}
           onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); openPanel(event.currentTarget, first.id) } }} onClick={event => {
           lastTriggerRef.current = event.currentTarget
           if (group.length > 1) openPanel(event.currentTarget, first.id)

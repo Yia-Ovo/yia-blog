@@ -39,7 +39,7 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try { return localStorage.getItem('yia.theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
   })
-  const [aiFocus, setAIFocus] = useState(true)
+  const [aiFocus, setAIFocus] = useState(false)
   const aiDraft = useRef<AIWorkspaceDraft | null>(null)
   const draftIdentity = useRef('')
   if (draftIdentity.current !== (sessions.admin?.token || '')) {

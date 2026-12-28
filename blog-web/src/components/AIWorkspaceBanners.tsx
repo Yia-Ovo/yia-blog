@@ -1,5 +1,5 @@
 import '../i18n/aiWorkspace'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AIBridge, AIBridgeJob, AIForkPlan, AIImportedThread, AISharedView } from '../api/ai'
 import { useI18n } from '../i18n'
 
@@ -129,24 +129,32 @@ export function AIBridgeLiveStatusBar({
 }) {
   const { t } = useI18n()
   const [collapsed, setCollapsed] = useState(false)
+  const currentJob = pendingDesktopJobs[pendingDesktopJobs.length - 1]
+  const pendingID = currentJob?.id || ''
+  const problemKey = latestDesktopProblem ? `${latestDesktopProblem.id}:${latestDesktopProblem.status}` : ''
+  const previousNotice = useRef({ pendingID, problemKey })
   useEffect(() => {
-    setCollapsed(false)
-    if (pendingDesktopJobs.length || !latestDesktopProblem) return
+    const newProblem = !!problemKey && problemKey !== previousNotice.current.problemKey
+    if (pendingID !== previousNotice.current.pendingID || newProblem) setCollapsed(false)
+    previousNotice.current = { pendingID, problemKey }
+    if (currentJob || !latestDesktopProblem) return
     const timer = window.setTimeout(() => setCollapsed(true), 30000)
     return () => window.clearTimeout(timer)
-  }, [pendingDesktopJobs.length, latestDesktopProblem?.id])
-  return <div data-collapsed={collapsed ? 'true' : undefined} className={`ai-bridge-live-status${!pendingDesktopJobs.length && latestDesktopProblem ? ' ai-bridge-live-status-error' : ''}`} role="status">
-    {pendingDesktopJobs.length > 0 ? (() => {
-      const currentJob = pendingDesktopJobs[pendingDesktopJobs.length - 1]!
+  }, [pendingID, problemKey])
+  // 手动收起隐藏整条提示，任务记录仍可从手机顶栏打开。
+  if (collapsed) return null
+  return <div className={`ai-bridge-live-status${!currentJob && latestDesktopProblem ? ' ai-bridge-live-status-error' : ''}`} role="status">
+    {currentJob ? (() => {
       const label = currentJob.status === 'running' ? 'Codex 正在本机处理，请稍候…' : currentJob.status === 'claimed' ? '电脑已领取，正在准备原聊天与附件…' : bridge?.online ? '已入队，等待电脑 Codex 领取…' : '电脑桥接当前离线，已排队等待重连…'
-      return <><strong>{t(label)}</strong>{!collapsed && currentJob.message && <span>{currentJob.message}</span>}</>
+      return <><strong>{t(label)}</strong>{currentJob.message && <span>{currentJob.message}</span>}</>
     })() : latestDesktopProblem && <>
       <strong>{t(latestDesktopProblem.status === 'uncertain' ? '上次 Codex 任务状态待本机核对' : '上次 Codex 任务未完成')}</strong>
-      {!collapsed && latestDesktopProblem.message && <span>{latestDesktopProblem.message}</span>}
+      {latestDesktopProblem.message && <span>{latestDesktopProblem.message}</span>}
     </>}
+    {currentJob && latestDesktopProblem && <span className="ai-bridge-problem-hint">{t(latestDesktopProblem.status === 'uncertain' ? '上次 Codex 任务状态待本机核对' : '上次 Codex 任务未完成')}</span>}
     <div className="ai-bridge-status-actions">
       {onDetails && <button type="button" className="ai-tool-button" onClick={onDetails}>{t('查看任务详情')}</button>}
-      <button type="button" className="ai-tool-button" aria-expanded={!collapsed} onClick={() => setCollapsed(current => !current)}>{t(collapsed ? '展开待核对提示' : '收起提示（保留状态）')}</button>
+      <button type="button" className="ai-tool-button" aria-expanded="true" onClick={() => setCollapsed(true)}>{t('收起提示（保留状态）')}</button>
     </div>
   </div>
 }

@@ -2,6 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIBridgePanel from '../src/components/AIBridgePanel'
+import { AIBridgeLiveStatusBar } from '../src/components/AIWorkspaceBanners'
 import { aiApi, type AIBridgeJob } from '../src/api/ai'
 import { ApiError } from '../src/api/http'
 import { saveSession, clearSession } from '../src/stores/session'
@@ -34,7 +35,7 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove(); clearSession('admin'); clearSession('user')
   delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal
   delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).close
-  vi.unstubAllGlobals(); vi.restoreAllMocks()
+  vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers()
 })
 
 it('counts only unreviewed failures and keeps original, reviewed and completed records separately', async () => {
@@ -199,4 +200,87 @@ it('folds setup guide when paired and expands it when unpaired', async () => {
   const unpairedSetup = dialog().querySelector<HTMLDetailsElement>('.ai-bridge-setup')!
   expect(unpairedSetup.open).toBe(true)
   expect(unpairedSetup.textContent).toContain('生成配对码')
+})
+
+async function renderStatus(pending: AIBridgeJob[], problem: AIBridgeJob | null = null, details = vi.fn()) {
+  await act(async () => root.render(<AIBridgeLiveStatusBar bridge={value} pendingDesktopJobs={pending} latestDesktopProblem={problem} onDetails={details} />))
+}
+
+it('hides the complete live notice even when the task has no diagnostic text', async () => {
+  const current = { ...job('running', 'running'), message: '' }, details = vi.fn()
+  await renderStatus([current], null, details)
+  expect(container.querySelector('.ai-bridge-live-status')?.textContent).toContain('Codex 正在本机处理')
+  await click('收起提示（保留状态）')
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  expect(container.querySelector('[role="status"]')).toBeNull()
+  expect(details).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled()
+  expect(current.status).toBe('running')
+})
+
+it('keeps a manual collapse through polling and queue growth, but shows the next current task', async () => {
+  const current = job('current', 'running')
+  await renderStatus([current]); await click('收起提示（保留状态）')
+  await renderStatus([job('queued-next', 'queued'), { ...current, message: '新的进度', updated_at: 'later' }])
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  await renderStatus([job('queued-next', 'running')])
+  expect(container.querySelector('.ai-bridge-live-status')).not.toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('shows a new failure state after collapse without treating a message refresh as a new warning', async () => {
+  const failed = job('failure', 'failed')
+  await renderStatus([], failed); await click('收起提示（保留状态）')
+  await renderStatus([], { ...failed, message: '补充诊断' })
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  await renderStatus([], { ...failed, status: 'uncertain' })
+  expect(container.querySelector('.ai-bridge-live-status')?.textContent).toContain('状态待本机核对')
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('automatically hides a terminal warning after thirty seconds while preserving its record', async () => {
+  vi.useFakeTimers()
+  const failed = job('terminal-warning', 'failed')
+  await renderStatus([], failed)
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  expect(failed.status).toBe('failed'); expect(failed.reviewed_at).toBeUndefined()
+})
+
+it('opens pending and review records from the compact icon without sending or acknowledging', async () => {
+  const running = job('pending-icon', 'running'), failed = job('review-icon'), api = { ...job('api', 'queued'), executor: 'api' as const }
+  const onView = vi.fn((_id: string) => true), onReview = vi.fn((_id: string) => Promise.resolve())
+  const original = structuredClone([running, failed, api])
+  await act(async () => root.render(<AIBridgePanel compact value={value} jobs={[running, failed, api]} refresh={vi.fn(() => Promise.resolve())} onViewOriginal={onView} onAcknowledge={onReview} />))
+  const trigger = container.querySelector<HTMLButtonElement>('.ai-bridge-open-compact')!
+  expect(trigger.getAttribute('aria-label')).toBe('查看任务详情')
+  expect(trigger.querySelector('small')?.textContent).toBe('2')
+  await act(async () => trigger.click())
+  expect(dialog().open).toBe(true)
+  const pending = dialog().querySelector<HTMLDetailsElement>('.ai-bridge-pending-records')!
+  expect(pending.open).toBe(true); expect(pending.textContent).toContain(running.content)
+  expect(dialog().querySelector<HTMLDetailsElement>('.ai-bridge-review:not(.ai-bridge-pending-records)')?.open).toBe(true)
+  expect(dialog().textContent).toContain(failed.content)
+  expect(dialog().textContent).not.toContain(api.content)
+  expect(dialog().textContent).not.toContain('当前没有待核对或近期同步记录')
+  expect(onView).not.toHaveBeenCalled(); expect(onReview).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled()
+  expect([running, failed, api]).toEqual(original)
+  await act(async () => pending.querySelector<HTMLButtonElement>('button')!.click())
+  expect(onView).toHaveBeenCalledExactlyOnceWith(running.thread_id)
+  expect(dialog().open).toBe(false); expect(onReview).not.toHaveBeenCalled()
+})
+
+it('reopens for a new review problem during another pending task, but not for progress or problem removal', async () => {
+  const current = job('processing', 'running'), failure = job('new-failure', 'failed')
+  await renderStatus([current]); await click('收起提示（保留状态）')
+  await renderStatus([current], failure)
+  expect(container.querySelector('.ai-bridge-live-status')).not.toBeNull()
+  expect(container.querySelector('.ai-bridge-problem-hint')?.textContent).toContain('任务未完成')
+  await click('收起提示（保留状态）')
+  await renderStatus([{ ...current, message: '进度更新' }], { ...failure, message: '诊断更新' })
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  await renderStatus([current], null)
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  await renderStatus([current], { ...failure, status: 'uncertain' })
+  expect(container.querySelector('.ai-bridge-problem-hint')?.textContent).toContain('状态待本机核对')
+  expect(fetch).not.toHaveBeenCalled()
 })

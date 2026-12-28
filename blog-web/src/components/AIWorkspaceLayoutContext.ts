@@ -32,5 +32,5 @@ export interface AIWorkspaceLayout {
   draftRef?: RefObject<AIWorkspaceDraft | null>
 }
 
-export const AIWorkspaceLayoutContext = createContext<AIWorkspaceLayout>({ focusMode: true, setFocusMode: () => {} })
+export const AIWorkspaceLayoutContext = createContext<AIWorkspaceLayout>({ focusMode: false, setFocusMode: () => {} })
 export function useAIWorkspaceLayout() { return useContext(AIWorkspaceLayoutContext) }

@@ -390,8 +390,10 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
       await Promise.resolve()
     })
     expect(scrollTopValue).toBe(588)
-    // 超出一屏后，「最新消息 ↓」按钮自动出现
-    expect(container.querySelector('.ai-jump-latest')).not.toBeNull()
+    // 回答增长与程序定位不显示回底按钮。
+    expect(container.querySelector('.ai-jump-latest')).toBeNull()
+    await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); scrollTopValue = 638; pane.dispatchEvent(new Event('scroll')) })
+    expect(container.querySelector('.ai-jump-latest')).toBeNull()
 
     // 桌面薄刻度一直可见，悬停显示单轮预览；单刻度直接定位。
     const outlineShell = container.querySelector<HTMLElement>('.ai-outline-shell')!
@@ -399,17 +401,19 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     expect(container.querySelector('.ai-outline-mobile-trigger')).toBeNull()
     scrollTopValue = 900
     await act(async () => {
+      pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
       pane.dispatchEvent(new Event('scroll'))
       vi.advanceTimersByTime(32)
       outlineShell.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       vi.advanceTimersByTime(100)
     })
-    expect(container.querySelector('.ai-outline-panel')).toBeNull()
+    expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
+    expect(container.querySelector('.ai-jump-latest')).not.toBeNull()
     expect(container.querySelector('.ai-outline-rail-open')).toBeNull()
     const firstTick = container.querySelector<HTMLButtonElement>('.ai-outline-tick')!
     expect(firstTick.getAttribute('aria-label')).toContain('第一轮问题')
     await act(async () => firstTick.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect(container.querySelector('.ai-outline-preview')?.textContent).toContain('第一轮问题')
+    expect(container.querySelector('.ai-outline-panel')?.textContent).toContain('第一轮问题')
     await act(async () => { firstTick.click() })
     await act(async () => { vi.advanceTimersByTime(220) })
     expect(scrollTopValue).toBe(8)

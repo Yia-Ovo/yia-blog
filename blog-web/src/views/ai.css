@@ -154,16 +154,16 @@
 .ai-bridge-dialog p { overflow-wrap: anywhere; }
 .ai-bridge-dialog > header { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .ai-bridge-dialog > header > .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
-.ai-bridge-history, .ai-bridge-review { margin: 16px 0; border: 1px solid var(--border); border-radius: 10px; }
-.ai-bridge-history > summary, .ai-bridge-review > summary { padding: 10px 12px; color: var(--muted-strong); font-size: 12px; cursor: pointer; }
-.ai-bridge-history > ol, .ai-bridge-review > ol, .ai-bridge-pending > ol { max-height: min(280px, 40dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0 12px; list-style: none; }
+.ai-bridge-history, .ai-bridge-review, .ai-bridge-pending-records { margin: 16px 0; border: 1px solid var(--border); border-radius: 10px; }
+.ai-bridge-history > summary, .ai-bridge-review > summary, .ai-bridge-pending-records > summary { padding: 10px 12px; color: var(--muted-strong); font-size: 12px; cursor: pointer; }
+.ai-bridge-history > ol, .ai-bridge-review > ol, .ai-bridge-pending > ol, .ai-bridge-pending-records > ol { max-height: min(280px, 40dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0 12px; list-style: none; }
 .ai-bridge-review-actions { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; }
 .ai-bridge-review-actions > .ai-tool-button { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
-.ai-bridge-history li, .ai-bridge-review li, .ai-bridge-pending li { padding: 10px 0; border-top: 1px solid var(--border); }
-.ai-bridge-history li > p, .ai-bridge-review li > p, .ai-bridge-pending li > p { margin: 0 0 6px; white-space: pre-wrap; font-size: 12px; line-height: 1.7; }
-.ai-bridge-history li > small, .ai-bridge-review li > small, .ai-bridge-pending li > small { color: var(--accent-strong); font-size: 11px; }
+.ai-bridge-history li, .ai-bridge-review li, .ai-bridge-pending li, .ai-bridge-pending-records li { padding: 10px 0; border-top: 1px solid var(--border); }
+.ai-bridge-history li > p, .ai-bridge-review li > p, .ai-bridge-pending li > p, .ai-bridge-pending-records li > p { margin: 0 0 6px; white-space: pre-wrap; font-size: 12px; line-height: 1.7; }
+.ai-bridge-history li > small, .ai-bridge-review li > small, .ai-bridge-pending li > small, .ai-bridge-pending-records li > small { color: var(--accent-strong); font-size: 11px; }
 .ai-bridge-review-count { color: var(--muted); font-size: 11px; }
-.ai-bridge-review .ai-bridge-diagnostic { color: var(--muted-strong); }
+.ai-bridge-review .ai-bridge-diagnostic, .ai-bridge-pending-records .ai-bridge-diagnostic { color: var(--muted-strong); }
 .ai-bridge-command { overflow: auto; font-size: 11px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .ai-bridge-setup { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .ai-bridge-setup > summary { cursor: pointer; font-size: 12px; color: var(--muted-strong); padding: 4px 0; }
@@ -176,7 +176,9 @@
 .ai-bridge-live-status span { color: var(--muted-strong); font-size: 12px; line-height: 1.5; padding-left: 18px; }
 .ai-bridge-live-status-error { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); border-inline-start: 3px solid var(--danger); }
 .ai-bridge-live-status-error strong::before { color: var(--danger); }
-@media (max-width: 760px) { .ai-bridge-live-status { padding: 8px 16px; } }
+.ai-chat-toolbar .ai-bridge-open-compact { position: relative; flex-shrink: 0; width: 32px; height: 32px; min-height: 32px; padding: 0; }
+.ai-bridge-open-compact .ai-bridge-review-count { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--surface-soft); color: var(--text); font-size: 10px; }
+@media (max-width: 760px) { .ai-bridge-live-status { padding: 8px 16px; } .ai-chat-toolbar .ai-bridge-open-compact { width: 44px; height: 44px; min-height: 44px; } }
 .ai-bridge-pending { width: min(740px, 100%); margin: 10px auto; color: var(--muted-strong); overflow-wrap: anywhere; }
 .ai-bridge-pending > summary { padding: 6px 0; font-size: 12px; cursor: pointer; }
 @media (max-width: 680px) { .ai-heading { flex-wrap: wrap; gap: 8px; } .ai-heading-actions { flex-wrap: wrap; gap: 2px; } }

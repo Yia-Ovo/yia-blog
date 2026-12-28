@@ -1,8 +1,9 @@
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIView from '../src/views/AIView'
+import { AIWorkspaceLayoutContext } from '../src/components/AIWorkspaceLayoutContext'
 import { clearSession, saveSession } from '../src/stores/session'
 import { setLocale } from '../src/i18n'
 import * as attachmentTools from '../src/lib/aiAttachments'
@@ -719,5 +720,70 @@ it('loads older messages once near the top and preserves the message position wh
   await act(async () => { resolveOlder(reply({ ...local, total_messages: 4, next_before: 0, messages: older })); await olderResponse })
   expect(container.querySelectorAll('.ai-message')).toHaveLength(4)
   expect(pane.scrollTop).toBe(800)
+  expect(container.querySelector('.ai-jump-latest')).toBeNull()
+  await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); pane.scrollTop = 850; pane.dispatchEvent(new Event('scroll')) })
+  expect(container.querySelector('.ai-jump-latest')).toBeNull()
+  await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); pane.scrollTop = 940; pane.dispatchEvent(new Event('scroll')) })
   expect(container.querySelector('.ai-jump-latest')?.textContent).toContain('最新消息')
+})
+
+it('keeps the mobile records icon in the toolbar after hiding the processing notice', async () => {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 760px)', media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  const current = { id: 'mobile-running-01', thread_id: local.id, executor: 'desktop', status: 'running', content: '待电脑处理的原文', message: '', created_at: local.updated_at, updated_at: local.updated_at }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply({ ...paired([current]), online: true })
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    if (url.includes('/link/list')) return reply({ links: [] })
+    return reply(null)
+  }))
+  await openView()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
+  await changeQuestion('保留原草稿')
+  const trigger = container.querySelector<HTMLButtonElement>('.ai-chat-toolbar .ai-bridge-open-compact')!
+  expect(trigger).not.toBeNull(); expect(trigger.closest('.ai-workspace-tools')).toBeNull()
+  expect(container.querySelectorAll('#ai-bridge-dialog')).toHaveLength(1)
+  await click('收起提示（保留状态）')
+  expect(container.querySelector('.ai-bridge-live-status')).toBeNull()
+  expect(container.querySelector('.ai-chat-toolbar .ai-bridge-open-compact')).toBe(trigger)
+  await act(async () => trigger.click())
+  expect(container.querySelector<HTMLDialogElement>('#ai-bridge-dialog')?.open).toBe(true)
+  expect(container.querySelector('.ai-bridge-pending-records')?.textContent).toContain(current.content)
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('保留原草稿')
+  expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+})
+
+it('keeps style and focus actions reachable from the narrow mobile menu without losing the draft', async () => {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: ['(max-width: 760px)', '(max-width: 360px)'].includes(query), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/bridge')) return reply({ ...paired(), online: true })
+    if (url.includes('/overview')) return reply(ownerOverview())
+    if (url.includes('/imports')) return reply([local])
+    if (url.includes('/import?')) return reply(local)
+    if (url.includes('/link/list')) return reply({ links: [] })
+    return reply(null)
+  }))
+  function View() {
+    const [focusMode, setFocusMode] = useState(true)
+    return <AIWorkspaceLayoutContext.Provider value={{ focusMode, setFocusMode }}><AIView /></AIWorkspaceLayoutContext.Provider>
+  }
+  await act(async () => root.render(<MemoryRouter><View /></MemoryRouter>))
+  await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="codex"]')!.click())
+  await changeQuestion('窄屏未发送草稿')
+  expect(container.querySelector('.ai-chat-toolbar > .ai-style-toggle')).toBeNull()
+  const menu = container.querySelector<HTMLDetailsElement>('.ai-workspace-tools')!
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  const style = menu.querySelector<HTMLButtonElement>('.ai-style-toggle')!, previous = style.dataset.style
+  expect(style.textContent).toMatch(/冰青|素雅/)
+  await act(async () => style.click())
+  expect(menu.open).toBe(false); expect(style.dataset.style).not.toBe(previous)
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  await click('退出专注')
+  expect(menu.open).toBe(false); expect(container.querySelector('.ai-page')?.getAttribute('data-focus')).toBeNull()
+  await act(async () => menu.querySelector<HTMLElement>('summary')!.click())
+  await click('进入专注')
+  expect(menu.open).toBe(false); expect(container.querySelector('.ai-page')?.getAttribute('data-focus')).toBe('true')
+  expect(container.querySelector<HTMLTextAreaElement>('#ai-question')?.value).toBe('窄屏未发送草稿')
+  expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })

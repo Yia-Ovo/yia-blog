@@ -58,32 +58,31 @@ it('reuses geometry under StrictMode and detects same-length original text chang
   await act(async () => { f.content.querySelector('p')!.textContent = '改题 1'; await Promise.resolve() }); await flush()
   expect(container.querySelector('.ai-outline-tick')?.getAttribute('aria-label')).toContain('改题 1')
 })
-it('previews one desktop question and reply on hover without moving focus or opening a scrolling directory', async () => {
+it('expands the complete desktop directory on hover without taking focus and keeps it open inside', async () => {
   const f = fixture(80)
-  const originalQuestion = '第一轮完整提问：需要核验的原文细节与后续决定。'.repeat(3)
-  f.content.querySelector('p')!.textContent = originalQuestion
-  const answer = document.createElement('article'); answer.className = 'ai-message ai-message-assistant'
-  answer.innerHTML = '<div class="ai-answer"><p>第一轮回复的完整开头，不是生成摘要。</p></div>'
-  f.content.firstElementChild!.after(answer)
   const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="hover" showLatest={false} onJumpLatest={vi.fn()} />)
   await flush()
   const shell = container.querySelector('.ai-outline-shell')!
   const input = document.createElement('input'); document.body.append(input); input.focus()
   fireEvent.mouseEnter(shell); await flush()
-  fireEvent.mouseEnter(container.querySelector('.ai-outline-tick')!); await flush()
-  expect(container.querySelector('.ai-outline-preview')?.textContent).toContain(originalQuestion)
-  expect(container.querySelector('.ai-outline-preview')?.textContent).toContain('第一轮回复的完整开头')
-  expect(container.querySelector('.ai-outline-panel')).toBeNull()
+  expect(container.querySelectorAll('.ai-outline-item')).toHaveLength(80)
   expect(document.activeElement).toBe(input)
   fireEvent.mouseLeave(shell)
   await act(async () => vi.advanceTimersByTime(150))
-  expect(container.querySelector('.ai-outline-preview')).not.toBeNull()
-  fireEvent.mouseEnter(shell)
-  await act(async () => vi.advanceTimersByTime(300))
-  expect(container.querySelector('.ai-outline-preview')).not.toBeNull()
+  expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
+  fireEvent.mouseEnter(container.querySelector('.ai-outline-panel')!); await flush()
+  expect(container.querySelector('.ai-outline-panel')).not.toBeNull()
   fireEvent.mouseLeave(shell); await flush()
-  expect(container.querySelector('.ai-outline-preview')).toBeNull()
+  expect(container.querySelector('.ai-outline-panel')).toBeNull()
   expect(container.querySelectorAll('.ai-outline-tick')).toHaveLength(32)
+})
+it('moves focus when explicitly opening a directory that was already opened by hovering', async () => {
+  const f = fixture(3)
+  const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="explicit-hover" showLatest={false} onJumpLatest={vi.fn()} />)
+  await flush()
+  fireEvent.mouseEnter(container.querySelector('.ai-outline-shell')!); await flush()
+  fireEvent.keyDown(container.querySelector('.ai-outline-tick')!, { key: 'ArrowRight' }); await flush()
+  expect(container.querySelector('.ai-outline-panel')!.contains(document.activeElement)).toBe(true)
 })
 it('keeps a pinned desktop directory open and returns keyboard focus without reopening it', async () => {
   const f = fixture(3)
