@@ -45,7 +45,7 @@ function outlineViewport(count: number, scale = 1) {
     return { top: 0, bottom: 0, height: 0 } as DOMRect
   })
 }
-it('aggregates eighty desktop turns and opens the complete last group on click', async () => {
+it('aggregates eighty desktop turns and jumps directly to the final turn from the last tick', async () => {
   const f = fixture(80), manual = vi.fn()
   const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="eighty" showLatest={false} onJumpLatest={vi.fn()} onManualScroll={manual} />)
   await flush()
@@ -53,9 +53,10 @@ it('aggregates eighty desktop turns and opens the complete last group on click',
   expect(ticks).toHaveLength(32); expect(last.getAttribute('aria-label')).toContain('80')
   expect(container.querySelector('.ai-outline-mobile-trigger')).toBeNull()
   expect(container.querySelector('.ai-outline-panel')).toBeNull()
-  fireEvent.click(last); await flush()
+  fireEvent.mouseEnter(last); await flush()
   expect(container.querySelectorAll('.ai-outline-item')).toHaveLength(80)
-  fireEvent.click(container.querySelector<HTMLButtonElement>('[data-outline-target="ai-outline-t-80"]')!); await flush()
+  expect(f.scroll).not.toHaveBeenCalled()
+  fireEvent.click(last); await flush()
   expect(manual).toHaveBeenCalledOnce(); expect(f.scroll).toHaveBeenCalledWith({ top: 15788, behavior: 'smooth' })
   expect(container.querySelector('.ai-outline-panel')).toBeNull(); expect(document.activeElement).toBe(last)
 })

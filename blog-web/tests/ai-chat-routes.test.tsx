@@ -169,6 +169,24 @@ it('keeps the original model, draft and attachment when the server rejects a mod
   expect(state.send).not.toHaveBeenCalled()
 })
 
+it('shows model saving feedback in the existing composer status slot without adding a hint line', async () => {
+  const state = fixture(), pending = deferred<AIConversation>()
+  state.select.mockReturnValueOnce(pending.promise)
+  const view = await openWorkspace()
+  await choose(view.container, A.title)
+  const hints = view.container.querySelectorAll('.ai-composer-hint').length
+  await pick(view.container, '选择模型', /^Sol/)
+  const submit = view.container.querySelector<HTMLElement>('.ai-input-submit')!
+  expect(within(submit).getByRole('status').textContent).toBe('正在保存模型选择…')
+  expect(submit.querySelector('.ai-model-picker')).toBeNull()
+  expect(view.container.querySelectorAll('.ai-composer-hint')).toHaveLength(hints)
+  expect(view.container.querySelector('.ai-composer-shortcut')?.textContent).toBe('回车发送，Shift + 回车换行。')
+  await act(async () => pending.resolve({ ...A, model_key: 'sol' }))
+  expect(view.container.querySelector('.ai-input-submit [role="status"]')).toBeNull()
+  expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('sol')
+  expect(view.container.querySelectorAll('.ai-composer-hint')).toHaveLength(hints)
+})
+
 it('cancels a model change and discards its late response after switching to another conversation', async () => {
   const state = fixture(), pending = deferred<AIConversation>()
   state.select.mockReturnValueOnce(pending.promise)

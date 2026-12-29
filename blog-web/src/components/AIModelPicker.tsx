@@ -24,7 +24,13 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
   const panel = useRef<HTMLDivElement>(null)
   const menuID = useId()
   const unavailable = disabled || !options.length
-  const selected = options.find(option => option.id === value)
+  const defaultOption = options.find(option => option.id === 'default')
+  const solOption = options.find(option => option.id === 'sol')
+  // 默认通道与 Sol 指向同一型号时只显示 Sol；旧会话的请求绑定保持原值。
+  const defaultIsSol = Boolean(defaultOption?.model.trim() && defaultOption.model.trim() === solOption?.model.trim())
+  const visibleOptions = defaultIsSol ? options.filter(option => option.id !== 'default') : options
+  const visibleValue = defaultIsSol && value === 'default' ? 'sol' : value
+  const selected = visibleOptions.find(option => option.id === visibleValue)
   function place() {
     const rect = trigger.current?.getBoundingClientRect()
     if (!rect) return
@@ -65,7 +71,7 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
   useLayoutEffect(() => {
     if (!open) return
     focusCurrent()
-  }, [open])
+  }, [open, visibleValue])
   useEffect(() => { if (unavailable) setOpen(false) }, [unavailable])
   useLayoutEffect(() => {
     if (!open) return
@@ -116,7 +122,7 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
       if (next instanceof Node && (event.currentTarget.contains(next) || trigger.current?.contains(next))) return
       close()
     }}>
-      {options.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === value} onClick={() => { onChange(option.id); close(true) }}><span className="ai-model-picker-option-label"><span>{aiModelName(option)}</span>{aiModelName(option) !== option.model && <small>{option.model}</small>}</span>{option.id === value ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
+      {visibleOptions.map(option => <button type="button" role="option" tabIndex={-1} key={option.id} data-model-key={option.id} aria-selected={option.id === visibleValue} onClick={() => { onChange(option.id); close(true) }}><span className="ai-model-picker-option-label"><span>{aiModelName(option)}</span>{aiModelName(option) !== option.model && <small>{option.model}</small>}</span>{option.id === visibleValue ? <UiIcon name="check" size={15} /> : <span className="ai-model-picker-check-space" aria-hidden="true" />}</button>)}
     </div>, document.body)}
   </span>
 }

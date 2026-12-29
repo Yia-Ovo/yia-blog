@@ -310,8 +310,9 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
       onMouseLeave={() => { hovered.current = false; scheduleHoverClose() }}
       onFocusCapture={() => window.clearTimeout(hoverCloseTimer.current)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleHoverClose() }}>
-      <div className="ai-outline-rail" style={{ '--ai-outline-slots': railGroups.length } as CSSProperties} aria-label={t('对话目录')}>{railGroups.map(group => {
+      <div className="ai-outline-rail" style={{ '--ai-outline-slots': railGroups.length } as CSSProperties} aria-label={t('对话目录')}>{railGroups.map((group, groupIndex) => {
         const first = group[0]!, last = group[group.length - 1]!
+        const finalGroup = groupIndex === railGroups.length - 1
         const hoverTarget = group.find(turn => turn.id === activeTurnId) || (activeTurnIndex > last.index ? last : first)
         const label = group.length === 1 ? '#' + first.index + ' ' + first.label : '#' + first.index + '–#' + last.index + ' ' + t('对话目录')
         const active = group.some(turn => turn.id === activeTurnId)
@@ -319,8 +320,9 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
           onMouseEnter={event => { if (!pinned) openPanel(event.currentTarget, hoverTarget.id, false) }} onFocus={event => showPreview(first, event.currentTarget)}
           onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); openPanel(event.currentTarget, first.id) } }} onClick={event => {
           lastTriggerRef.current = event.currentTarget
-          if (group.length > 1) openPanel(event.currentTarget, first.id)
-          else jumpToAnchor(first.id)
+          // 最末刻度直接落到最后一轮；其余合并组仍先展开目录选择具体轮次。
+          if (group.length > 1 && !finalGroup) openPanel(event.currentTarget, first.id)
+          else jumpToAnchor((finalGroup ? last : first).id)
         }}><span className="ai-outline-tick-bar" aria-hidden="true" /></button>
       })}</div>
       {hoverPreview && !panelRendered && <div id={`${panelId}-preview`} className="ai-outline-preview" role="tooltip" style={{ top: hoverPreview.top }}>

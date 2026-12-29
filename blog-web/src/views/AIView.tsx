@@ -805,7 +805,7 @@ function AIWorkspace() {
   const modelPicker = (originalMode || modelOptions.length > 1 || !modelAvailable) && <AIModelPicker value={originalMode ? 'codex' : modelKey} options={modelOptions} label={t('选择模型')} title={t(originalMode ? '选择模型，继承记录并新建聊天。' : '切换模型用于后续消息，保留当前对话和资料。')} unavailableLabel={originalMode ? 'Codex' : t('当前模型未启用')} disabled={importUnavailable || sending || waiting || importBusy || attachmentBusy || modelBusy} onChange={key => { void changeModel(key) }} />
   const showProjectToggle = Boolean(overview?.private_knowledge_enabled && !originalMode)
   const hasComposerToggles = showProjectToggle
-  const composerStatusText = bridgeUploading ? t('正在上传附件…') : attachmentBusy ? t('正在处理附件…') : ''
+  const composerStatusText = modelBusy ? t('正在保存模型选择…') : bridgeUploading ? t('正在上传附件…') : attachmentBusy ? t('正在处理附件…') : ''
   const composerFallbackLabel = originalMode ? t('Codex 原聊天') : localThreadID ? t('网页副本 · 项目资料') : modelLabel
   const activeProjectLink = sharedAvailable && projectLinkID ? projectLinks.find(item => item.link_id === projectLinkID) || null : null
   const historyEntries = buildAIHistoryEntries(overview, imports, importsLoaded, projectLinks, sharedAvailable)
@@ -925,7 +925,7 @@ function AIWorkspace() {
                     {showProjectToggle && <button type="button" className="ai-composer-toggle ai-project-toggle" aria-haspopup="dialog" aria-controls="ai-resources-dialog" data-tooltip={t('查看资料不会改变当前会话、草稿或阅读位置。')} onClick={() => setResourcesOpen(true)}><UiIcon name="folder" size={14} /><span>{t('项目资料')}</span></button>}
                   </div>}
                   <div className="ai-input-submit">
-                    {composerStatusText || !modelPicker ? <span className="ai-input-status">{composerStatusText || composerFallbackLabel}</span> : modelPicker}
+                    {composerStatusText || !modelPicker ? <span className="ai-input-status" role={composerStatusText ? 'status' : undefined}>{composerStatusText || composerFallbackLabel}</span> : modelPicker}
                     <AIActionHint label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')}><button type="submit" className="ai-send" aria-label={t(bridgeUploading ? '正在上传附件…' : sending || waiting ? '正在回答…' : '发送')} disabled={(actionBusy && actionTarget === selected) || (snapshotDraft && !forkPlan) || importUnavailable || sending || waiting || importBusy || attachmentBusy || (!originalMode && !modelAvailable) || (Boolean(activeHistoryID) && importHistory?.id !== activeHistoryID) || (originalMode && !bridgeReady) || (!input.trim() && !attachments.length && !bridgeAttachments.length) || modelBusy}><UiIcon name="up" size={19} /></button></AIActionHint>
                   </div>
                 </div>
@@ -937,7 +937,6 @@ function AIWorkspace() {
               })()}
               {!!attachments.length && <p className="ai-composer-hint">{t('附件随对话保存，并发送给模型服务。')}</p>}
               {localThreadID && <p className="ai-composer-hint">{t(originalMode ? bridgeFilesWaiting ? '原文件随消息发送到电脑；电脑离线时会排队等待。' : '电脑在线可操作项目；离线 API 只回答，不会修改电脑文件。' : '网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</p>}
-              {modelBusy && <p className="ai-composer-hint" role="status">{t('正在保存模型选择…')}</p>}
               {error && <AITransientNotice key={`${selected}:${activeHistoryID}:${errorVersion}:${error}`} message={error} />}
             </form>
           </div>}

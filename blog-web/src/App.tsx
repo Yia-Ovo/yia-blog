@@ -54,8 +54,10 @@ export default function App() {
   useEffect(() => { logConsoleEasterEgg() }, [appearance, theme])
   const themeTransition = useRef<ViewTransition | null>(null)
   const layoutSwitch = useRef(0)
+  const themeSwitch = useRef(0)
 
   function toggleTheme() {
+    const root = document.documentElement
     const update = () => {
       // 两种排版高度不同，切灯时保留正在读的段落或文章卡片位置。
       const top = Math.max(0, document.querySelector('.site-header')?.getBoundingClientRect().bottom || 0)
@@ -78,14 +80,28 @@ export default function App() {
       }))
     }
     if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const token = ++themeSwitch.current
+      root.dataset.themeSwitching = 'true'
       update()
+      // 保持到本次绘制结束，确保样式重算时局部过渡仍被禁用。
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (themeSwitch.current === token) delete root.dataset.themeSwitching
+      }))
       return
     }
     themeTransition.current?.skipTransition()
+    const token = ++themeSwitch.current
     // 先提交新主题，再让整页快照淡入，避免各块颜色逐个跳变。
-    const transition = document.startViewTransition(update)
+    const transition = document.startViewTransition(() => {
+      root.dataset.themeSwitching = 'true'
+      update()
+    })
     themeTransition.current = transition
-    const settled = () => { if (themeTransition.current === transition) themeTransition.current = null }
+    const settled = () => {
+      if (themeTransition.current !== transition) return
+      themeTransition.current = null
+      if (themeSwitch.current === token) delete root.dataset.themeSwitching
+    }
     void transition.ready.catch(() => { /* 连续切换时，旧快照被主动跳过。 */ })
     void transition.finished.then(settled, settled)
   }

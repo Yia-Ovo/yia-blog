@@ -1,2 +1,4 @@
 [data-updating="true"] { opacity: .58; transition: opacity 140ms ease; }
 @media (prefers-reduced-motion: reduce) { [data-updating="true"] { transition: none; } }
+/* 快照期间停用局部颜色过渡，避免整页淡入结束后消息等区域仍滞留旧主题。 */
+:root[data-theme-switching] *, :root[data-theme-switching] *::before, :root[data-theme-switching] *::after { transition: none !important; }

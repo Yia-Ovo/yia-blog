@@ -128,6 +128,54 @@ it('distinguishes CC and Neon with their real model IDs while preserving the def
   expect(document.activeElement).toBe(trigger())
 })
 
+it('shows one Sol choice for the identical default model without changing an existing binding', async () => {
+  await render({ options: [
+    { id: 'default', name: 'gpt-6.1-sol', model: 'gpt-6.1-sol' },
+    { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' },
+    { id: 'gemini', name: 'Neon', model: 'gemini-4-neon' },
+    { id: 'cc', name: 'CC', model: 'gemini-4-neon-cc-format' },
+    { id: 'deepseek', name: 'DeepSeek Flash', model: 'deepseek-flash' },
+  ] })
+  expect(trigger().textContent).toBe('Sol')
+  expect(trigger().dataset.modelKey).toBe('default')
+  await show()
+  expect(list()!.querySelectorAll('[role="option"]')).toHaveLength(4)
+  expect(list()!.querySelector('[data-model-key="default"]')).toBeNull()
+  expect(document.activeElement).toBe(option('sol'))
+  expect(option('sol').getAttribute('aria-selected')).toBe('true')
+  await key('Escape')
+  expect(changes).not.toHaveBeenCalled()
+  expect(trigger().dataset.modelKey).toBe('default')
+  await show(); await act(async () => option('deepseek').click())
+  expect(changes).toHaveBeenCalledExactlyOnceWith('deepseek')
+})
+
+it('retains a default channel when its actual model differs from Sol', async () => {
+  await render({ options: [
+    { id: 'default', name: 'GPT', model: 'different-model' },
+    { id: 'sol', name: 'Sol', model: 'gpt-6.1-sol' },
+  ] })
+  await show()
+  expect(list()!.querySelectorAll('[role="option"]')).toHaveLength(2)
+  expect(option('default').getAttribute('aria-selected')).toBe('true')
+  await act(async () => option('sol').click())
+  expect(changes).toHaveBeenCalledExactlyOnceWith('sol')
+})
+
+it('preserves other provider choices even when they share an actual model ID', async () => {
+  await render({ options: [
+    { id: 'default', name: 'GPT', model: 'shared-model' },
+    { id: 'cc', name: 'CC', model: 'shared-model' },
+    { id: 'gemini', name: 'Neon', model: 'shared-model' },
+    { id: 'future', name: 'Future provider', model: 'shared-model' },
+  ] })
+  await show()
+  expect(list()!.querySelectorAll('[role="option"]')).toHaveLength(4)
+  expect(option('default').getAttribute('aria-selected')).toBe('true')
+  await act(async () => option('future').click())
+  expect(changes).toHaveBeenCalledExactlyOnceWith('future')
+})
+
 it('keeps a short visual viewport reachable and scrolls keyboard choices inside its own list', async () => {
   const viewport = Object.assign(new EventTarget(), { width: 320, height: 90, offsetLeft: 0, offsetTop: 200 })
   vi.stubGlobal('visualViewport', viewport)

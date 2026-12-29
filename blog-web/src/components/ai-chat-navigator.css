@@ -31,7 +31,8 @@
   grid-template-rows: repeat(var(--ai-outline-slots, 1), minmax(0, 1fr));
   gap: 2px;
   width: 18px;
-  height: min(280px, 100%);
+  /* 轮次少时收紧轨道，避免少数刻度被拉到轨道上下两端。 */
+  height: min(calc(var(--ai-outline-slots, 1) * 10px), 280px, 100%);
   max-height: 100%;
   padding: 0;
   background: transparent;
