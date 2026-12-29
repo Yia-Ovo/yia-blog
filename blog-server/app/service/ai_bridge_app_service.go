@@ -350,7 +350,7 @@ func (s *AIAppService) reconcileBridgeAPIResults(ctx context.Context, a do.AIAcc
 	}
 	needsReconcile := false
 	for _, job := range st.Jobs {
-		if job.Executor == consts.AIBridgeExecutorAPI && job.Status != consts.AIBridgeCompleted {
+		if job.Executor == consts.AIBridgeExecutorAPI && job.Status != consts.AIBridgeCompleted && job.Status != consts.AIBridgeCancelled {
 			needsReconcile = true
 			break
 		}
@@ -362,7 +362,7 @@ func (s *AIAppService) reconcileBridgeAPIResults(ctx context.Context, a do.AIAcc
 	return s.update(ctx, a, func(state *do.AIState) error {
 		s.domain.ExpirePending(state, time.Now())
 		for _, job := range st.Jobs {
-			if job.Executor != consts.AIBridgeExecutorAPI || job.Status == consts.AIBridgeCompleted {
+			if job.Executor != consts.AIBridgeExecutorAPI || job.Status == consts.AIBridgeCompleted || job.Status == consts.AIBridgeCancelled {
 				continue
 			}
 			c, err := s.domain.Conversation(state, a.AdminID, bridgeAPIConversationID(job.ThreadID))

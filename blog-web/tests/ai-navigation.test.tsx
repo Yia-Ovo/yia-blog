@@ -309,9 +309,17 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
   })
 })
 
-describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', () => {
-  it('pins new user question at top while streaming grows downward, shows turn-start jump button, and shows outline only on user scroll', async () => {
+describe('Answer following & show-on-scroll conversation outline', () => {
+  it('follows growing answers, pauses for manual reading, resumes at the bottom, and keeps directory jumps explicit', async () => {
     vi.useFakeTimers()
+    const resizeCallbacks = new Set<() => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      private notify: () => void
+      constructor(callback: () => void) { this.notify = callback; resizeCallbacks.add(this.notify) }
+      observe() {}
+      unobserve() {}
+      disconnect() { resizeCallbacks.delete(this.notify) }
+    })
     const encoder = new TextEncoder()
     let pushChunk: ((text: string) => void) | null = null
     let convID = ''
@@ -363,15 +371,16 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     const pane = container.querySelector<HTMLDivElement>('.ai-messages')!
     let scrollTopValue = 0
     let scrollHeightValue = 2200
-    const scrollToSpy = vi.fn(({ top }: { top?: number }) => { if (typeof top === 'number') scrollTopValue = top })
+    const setTop = (top: number) => { scrollTopValue = Math.max(0, Math.min(scrollHeightValue - 500, top)) }
+    const scrollToSpy = vi.fn(({ top }: { top?: number }) => { if (typeof top === 'number') setTop(top) })
     Object.defineProperties(pane, {
       clientHeight: { configurable: true, value: 500 },
       scrollHeight: { configurable: true, get: () => scrollHeightValue },
-      scrollTop: { configurable: true, get: () => scrollTopValue, set: (v: number) => { scrollTopValue = v } },
+      scrollTop: { configurable: true, get: () => scrollTopValue, set: setTop },
       scrollTo: { configurable: true, value: scrollToSpy },
     })
 
-    // 模拟用户发送新问题（策略 Y）
+    // 新提问回执与持续生成的回答均跟随到真实可滚动的底部。
     await act(async () => setInput('长回答测试'))
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
 
@@ -383,22 +392,40 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     vi.spyOn(users[1]!, 'getBoundingClientRect').mockImplementation(() => ({ top: 300 - scrollTopValue, bottom: 360 - scrollTopValue, left: 0, right: 700, width: 700, height: 60, x: 0, y: 300 - scrollTopValue, toJSON() {} }))
     vi.spyOn(users[2]!, 'getBoundingClientRect').mockImplementation(() => ({ top: 600 - scrollTopValue, bottom: 660 - scrollTopValue, left: 0, right: 700, width: 700, height: 60, x: 0, y: 600 - scrollTopValue, toJSON() {} }))
 
-    // 流式回答不断向下增长（高度从 2200 -> 3400），但视口应锚定在第二轮提问顶部（600 - 12 = 588），不把提问拽出屏幕！
+    expect(scrollTopValue).toBe(1700)
     scrollHeightValue = 3400
     await act(async () => {
       pushChunk!(`event: snapshot\ndata: ${JSON.stringify({ active: true, conversation_id: convID, request_id: 'r1', model_key: 'default', content: '## 原因分析\n\n很长很长的回答正文…' })}\n\n`)
       await Promise.resolve()
     })
-    expect(scrollTopValue).toBe(588)
+    expect(scrollTopValue).toBe(2900)
     // 回答增长与程序定位不显示回底按钮。
     expect(container.querySelector('.ai-jump-latest')).toBeNull()
-    await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); scrollTopValue = 638; pane.dispatchEvent(new Event('scroll')) })
+    await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); scrollTopValue = 2830; pane.dispatchEvent(new Event('scroll')) })
     expect(container.querySelector('.ai-jump-latest')).toBeNull()
 
-    // 桌面薄刻度一直可见，悬停显示单轮预览；单刻度直接定位。
+    // 新会话在首个绘制帧定位完成前不暴露旧进度；定位后保留薄刻度与悬停目录。
+    expect(container.querySelector('.ai-outline-shell')).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(32) })
     const outlineShell = container.querySelector<HTMLElement>('.ai-outline-shell')!
     expect(outlineShell.dataset.visible).toBe('true')
     expect(container.querySelector('.ai-outline-mobile-trigger')).toBeNull()
+
+    // 手动离开底部后，下一段流式内容与异步高度变化不拉走阅读位置。
+    scrollHeightValue = 3600
+    await act(async () => {
+      pushChunk!(`event: delta\ndata: ${JSON.stringify({ conversation_id: convID, request_id: 'r1', content: '\n\n继续生成的正文' })}\n\n`)
+      await Promise.resolve()
+      resizeCallbacks.forEach(callback => callback())
+      vi.advanceTimersByTime(32)
+    })
+    expect(scrollTopValue).toBe(2830)
+    await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); scrollTopValue = 3100; pane.dispatchEvent(new Event('scroll')) })
+    scrollHeightValue = 3800
+    await act(async () => { resizeCallbacks.forEach(callback => callback()); vi.advanceTimersByTime(32) })
+    expect(scrollTopValue).toBe(3300)
+    expect(container.querySelector('.ai-jump-latest')).toBeNull()
+
     scrollTopValue = 900
     await act(async () => {
       pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
@@ -559,6 +586,8 @@ describe('Strategy Y scrolling & show-on-scroll conversation outline (2 & 3)', (
     await act(async () => root.render(<MemoryRouter><AIView /></MemoryRouter>))
     await act(async () => { container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click(); await Promise.resolve() })
 
+    // 等待首个绘制帧完成会话定位，移动端目录随后可用。
+    await act(async () => { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) })
     // 点击移动端右上角目录按钮 -> 抽屉挂到 document.body（不在 container/.ai-message-area 内），且原按钮柔和淡隐不遮挡关闭键
     const trigger = container.querySelector<HTMLButtonElement>('.ai-outline-mobile-trigger')!
     expect(trigger).not.toBeNull()

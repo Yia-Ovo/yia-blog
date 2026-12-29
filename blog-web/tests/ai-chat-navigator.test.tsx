@@ -1,4 +1,4 @@
-import { createRef, StrictMode } from 'react'
+import { createRef, StrictMode, useLayoutEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIChatNavigator from '../src/components/AIChatNavigator'
@@ -32,6 +32,19 @@ function fixture(count: number) {
   return { chat, toolbar, pane, content, paneRef, contentRef, toolbarRef, paneRect, articleRects, scroll }
 }
 async function flush() { await act(async () => { vi.runOnlyPendingTimers() }); await act(async () => { vi.runOnlyPendingTimers() }) }
+function outlineViewport(count: number, scale = 1) {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) { return this.classList.contains('ai-outline-list') ? 160 : 0 })
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) { return this.classList.contains('ai-outline-list') ? count * 32 : 0 })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('ai-outline-list')) return { top: 100, bottom: 100 + 160 * scale, height: 160 * scale } as DOMRect
+    if (this.classList.contains('ai-outline-item')) {
+      const index = Number(this.dataset.outlineTarget!.split('-').at(-1)), list = this.closest('.ai-outline-list')!
+      const top = 100 + ((index - 1) * 32 - list.scrollTop) * scale
+      return { top, bottom: top + 32 * scale, height: 32 * scale } as DOMRect
+    }
+    return { top: 0, bottom: 0, height: 0 } as DOMRect
+  })
+}
 it('aggregates eighty desktop turns and opens the complete last group on click', async () => {
   const f = fixture(80), manual = vi.fn()
   const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="eighty" showLatest={false} onJumpLatest={vi.fn()} onManualScroll={manual} />)
@@ -84,6 +97,40 @@ it('moves focus when explicitly opening a directory that was already opened by h
   fireEvent.keyDown(container.querySelector('.ai-outline-tick')!, { key: 'ArrowRight' }); await flush()
   expect(container.querySelector('.ai-outline-panel')!.contains(document.activeElement)).toBe(true)
 })
+it.each([1, 0.97])('reveals the active last turn inside the directory when hovering its grouped bottom tick at scale %s', async scale => {
+  const f = fixture(38); f.pane.scrollTop = 7800; outlineViewport(38, scale)
+  const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="bottom-hover" showLatest={false} onJumpLatest={vi.fn()} />)
+  await flush()
+  const input = document.createElement('input'); document.body.append(input); input.focus()
+  const ticks = container.querySelectorAll('.ai-outline-tick')
+  fireEvent.mouseEnter(ticks[ticks.length - 1]!); await flush()
+  const list = container.querySelector<HTMLOListElement>('.ai-outline-list')!, target = list.querySelector<HTMLElement>('[data-outline-target="ai-outline-t-38"]')!
+  expect(list.scrollTop).toBeCloseTo(1056)
+  expect(target.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top)
+  expect(target.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 0.01)
+  expect(document.activeElement).toBe(input)
+  expect(f.pane.scrollTop).toBe(7800); expect(f.scroll).not.toHaveBeenCalled()
+})
+it('positions the nearest grouped turn on another hover and preserves an explicitly pinned directory position', async () => {
+  const f = fixture(80); f.pane.scrollTop = 16000; outlineViewport(80)
+  const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="group-hover" showLatest={false} onJumpLatest={vi.fn()} />)
+  await flush()
+  const input = document.createElement('input'); document.body.append(input); input.focus()
+  const ticks = container.querySelectorAll('.ai-outline-tick')
+  fireEvent.mouseEnter(ticks[ticks.length - 1]!); await flush()
+  const list = container.querySelector<HTMLOListElement>('.ai-outline-list')!
+  expect(list.scrollTop).toBe(2400)
+  fireEvent.mouseLeave(ticks[ticks.length - 1]!, { relatedTarget: ticks[0] })
+  fireEvent.mouseEnter(ticks[0]!, { relatedTarget: ticks[ticks.length - 1] }); await flush()
+  expect(list.scrollTop).toBe(32)
+  fireEvent.mouseEnter(container.querySelector('.ai-outline-panel')!); await flush()
+  expect(container.querySelector('.ai-outline-panel[data-state="open"]')).not.toBeNull()
+  expect(document.activeElement).toBe(input); expect(f.pane.scrollTop).toBe(16000); expect(f.scroll).not.toHaveBeenCalled()
+  fireEvent.click(container.querySelector('.ai-outline-pin')!); await flush()
+  list.scrollTop = 77
+  fireEvent.mouseEnter(ticks[ticks.length - 1]!); await flush()
+  expect(list.scrollTop).toBe(77)
+})
 it('keeps a pinned desktop directory open and returns keyboard focus without reopening it', async () => {
   const f = fixture(3)
   const { container } = render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="keyboard" showLatest={false} onJumpLatest={vi.fn()} />)
@@ -122,4 +169,68 @@ it('locates position from cached anchors without further DOM measurement', () =>
   expect(locateOutlineScrollState(anchors, 10000, turns[0]!.id).activeTurnId).toBe('ai-outline-t-51')
   expect(locateOutlineScrollState(anchors, 20000, turns[0]!.id).activeTurnId).toBe('ai-outline-t-80')
   expect(f.paneRect).not.toHaveBeenCalled(); expect(f.articleRects.every(mock => !mock.mock.calls.length)).toBe(true)
+})
+
+it('hides the previous scope before the parent restores the new reading position', async () => {
+  const f=fixture(6)
+  function Host({ scope, top }: { scope: string; top: number }) {
+    useLayoutEffect(() => { f.pane.scrollTop=top }, [scope,top])
+    return <AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} scopeKey={scope} contentKey={scope+':ok'} showLatest={false} onJumpLatest={vi.fn()} />
+  }
+  const {container,rerender}=render(<Host scope="old" top={400} />)
+  await flush()
+  expect(container.querySelector('.ai-outline-tick[data-active="true"]')?.getAttribute('aria-label')).toContain('#3')
+  const input=document.createElement('input'); document.body.append(input); input.focus()
+  Array.from(f.content.querySelectorAll('p')).forEach((p,index) => { p.textContent='新原文 '+(index+1) })
+  rerender(<Host scope="new" top={1000} />)
+  expect(container.querySelector('.ai-outline-shell')).toBeNull()
+  expect(f.pane.scrollTop).toBe(1000)
+  await flush()
+  const tick=container.querySelector('.ai-outline-tick[data-active="true"]')!
+  expect(tick.getAttribute('aria-label')).toContain('#6')
+  expect(tick.getAttribute('aria-label')).toContain('新原文 6')
+  expect(document.activeElement).toBe(input)
+})
+it('does not reveal old content or a queued scroll frame while the next scope is loading', async () => {
+  const f=fixture(6)
+  const view=(scope:string,ready:boolean) => <AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} scopeKey={scope} contentReady={ready} contentKey={scope+':'+ready} showLatest={false} onJumpLatest={vi.fn()} />
+  const {container,rerender}=render(view('old',true))
+  await flush(); fireEvent.scroll(f.pane)
+  f.content.dataset.switching='true'
+  rerender(view('new',false)); await flush()
+  expect(container.querySelector('.ai-outline-shell')).toBeNull()
+  expect(container.querySelector('.ai-outline-panel')).toBeNull()
+  delete f.content.dataset.switching
+  Array.from(f.content.querySelectorAll('p')).forEach((p,index) => { p.textContent='目标会话 '+(index+1) })
+  f.pane.scrollTop=800
+  rerender(view('new',true)); await flush()
+  expect(container.querySelector('.ai-outline-tick[data-active="true"]')?.getAttribute('aria-label')).toContain('目标会话 5')
+})
+it('also isolates switching DOM content when no explicit readiness prop is supplied', async () => {
+  const f=fixture(6)
+  const view=(key:string) => <AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey={key} showLatest={false} onJumpLatest={vi.fn()} />
+  const {container,rerender}=render(view('same:ok'))
+  await flush(); expect(container.querySelector('.ai-outline-shell')).not.toBeNull()
+  f.content.dataset.switching='true'; rerender(view('same:sw'))
+  expect(container.querySelector('.ai-outline-shell')).toBeNull(); await flush()
+  delete f.content.dataset.switching; f.pane.scrollTop=1000; rerender(view('same:ok-next')); await flush()
+  expect(container.querySelector('.ai-outline-tick[data-active="true"]')?.getAttribute('aria-label')).toContain('#6')
+})
+it('reveals a new streaming scope on the first frame without the streaming throttle delay', async () => {
+  const f=fixture(6); f.pane.scrollTop=1000
+  const {container}=render(<AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} contentKey="new-stream:0" streaming showLatest={false} onJumpLatest={vi.fn()} />)
+  expect(container.querySelector('.ai-outline-shell')).toBeNull()
+  await act(async () => { vi.advanceTimersByTime(0) })
+  expect(container.querySelector('.ai-outline-tick[data-active="true"]')?.getAttribute('aria-label')).toContain('#6')
+})
+it('closes the old mobile directory and releases its background when changing scope', async () => {
+  mobile=true
+  const f=fixture(6)
+  const view=(scope:string,ready=true) => <AIChatNavigator paneRef={f.paneRef} contentRef={f.contentRef} mobileToolbarRef={f.toolbarRef} scopeKey={scope} contentReady={ready} contentKey={scope} showLatest={false} onJumpLatest={vi.fn()} />
+  const {rerender}=render(view('old'))
+  await flush(); fireEvent.click(f.toolbar.querySelector('.ai-outline-mobile-trigger')!); await flush()
+  expect(screen.queryByRole('dialog',{name:'对话目录'})).not.toBeNull(); expect(f.chat.inert).toBe(true)
+  rerender(view('new',false)); await flush()
+  expect(screen.queryByRole('dialog',{name:'对话目录'})).toBeNull(); expect(f.chat.inert).toBe(false)
+  expect(f.toolbar.querySelector('.ai-outline-mobile-trigger')).toBeNull()
 })

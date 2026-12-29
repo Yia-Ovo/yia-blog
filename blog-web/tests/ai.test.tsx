@@ -287,15 +287,15 @@ it('updates chat progress when scrolling and when expanded content changes heigh
     scrollHeight: { configurable: true, get: () => contentHeight },
     scrollTop: { configurable: true, writable: true, value: 400 },
   })
-  await act(async () => { pane.dispatchEvent(new Event('scroll')) })
+  await act(async () => { pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); pane.dispatchEvent(new Event('scroll')) })
   expect(progress.hidden).toBe(false)
   expect(progress.style.transform).toBe('scaleX(0.5)')
   contentHeight = 2000
-  await act(async () => { resized!() })
+  await act(async () => { resized!(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) })
   expect(progress.style.transform).toBe('scaleX(0.25)')
   expect(pane.scrollTop).toBe(400)
   contentHeight = 400
-  await act(async () => { resized!() })
+  await act(async () => { resized!(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) })
   expect(progress.hidden).toBe(true)
   await act(async () => root.render(<MemoryRouter />))
   expect(disconnect).toHaveBeenCalled()

@@ -238,10 +238,27 @@ it('waits for a confirmed original directory and keeps polling it after refresh 
   const before = originalReads; originalContent = '电脑同步的新回答'
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
   expect(originalReads).toBeGreaterThan(before); expect(container.textContent).toContain('电脑同步的新回答')
-  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toBe('服务暂时不可用，请稍后重试。')
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
   expect(webReads).toBe(0)
   await submitQuestion()
   expect(attempts).toHaveLength(2); expect(attempts[1]).toEqual(attempts[0])
+})
+
+it('shows the same local validation error again after the short notice has been dismissed', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/overview')) return reply({ model: 'gpt-6.1-sol', daily_limit: 50, used: 0, private_knowledge_enabled: false, knowledge_documents: 0, memory: '', conversations: [] })
+    if (url.includes('/imports')) return reply([])
+    return reply(null)
+  }))
+  await openView()
+  await changeQuestion('问'.repeat(4001))
+  await submitQuestion()
+  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toContain('问题最多 4000 字。')
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(container.querySelector('.ai-composer [role="alert"]')).toBeNull()
+  await submitQuestion()
+  expect(container.querySelector('.ai-composer [role="alert"]')?.textContent).toContain('问题最多 4000 字。')
 })
 
 it('retains an accepted queued message when the subsequent status refresh fails', async () => {
@@ -713,9 +730,12 @@ it('loads older messages once near the top and preserves the message position wh
   Object.defineProperties(pane, {
     clientHeight: { configurable: true, value: 300 },
     scrollHeight: { configurable: true, get: () => container.querySelectorAll('.ai-message').length * 400 },
-    scrollTop: { configurable: true, writable: true, value: 0 },
+    scrollTop: { configurable: true, writable: true, value: 200 },
   })
-  await act(async () => { pane.dispatchEvent(new Event('scroll')); pane.dispatchEvent(new Event('scroll')) })
+  await act(async () => {
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); pane.dispatchEvent(new Event('scroll'))
+    pane.scrollTop = 0; pane.dispatchEvent(new Event('scroll')); pane.dispatchEvent(new Event('scroll'))
+  })
   expect(olderReads).toBe(1)
   await act(async () => { resolveOlder(reply({ ...local, total_messages: 4, next_before: 0, messages: older })); await olderResponse })
   expect(container.querySelectorAll('.ai-message')).toHaveLength(4)

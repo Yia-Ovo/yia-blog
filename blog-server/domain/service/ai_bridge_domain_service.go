@@ -290,6 +290,9 @@ func (s *AIDomainService) ReconcileBridgeAPI(st *do.AIBridgeState, a do.AIAccess
 		if j.ID != id || j.Executor != consts.AIBridgeExecutorAPI {
 			continue
 		}
+		if j.Status == consts.AIBridgeCancelled {
+			return nil
+		}
 		if c.OriginImportID != j.ThreadID {
 			return common.PermissionErr
 		}

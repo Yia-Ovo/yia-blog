@@ -20,7 +20,7 @@ export default function useAILatestButton(paneRef: RefObject<HTMLDivElement | nu
   }, [markUserScroll])
   const updateLatest = useCallback((fromUserScroll = false) => {
     const pane = paneRef.current
-    if (!pane) return
+    if (!pane) return false
     const state = motion.current, top = pane.scrollTop, previous = state.top
     const manual = fromUserScroll && top !== previous && Date.now() < state.until
     if (manual) state.travelled += Math.abs(top - previous)
@@ -29,9 +29,10 @@ export default function useAILatestButton(paneRef: RefObject<HTMLDivElement | nu
     if (distance <= 32) {
       if (!manual || top >= previous) state.travelled = 0
       setShowLatest(false)
-      return
+      return manual
     }
     setShowLatest(current => !!pane.querySelector('.ai-message') && shouldShowLatest(distance, pane.clientHeight, current) && (current || manual && state.travelled > 120))
+    return manual
   }, [paneRef])
   return { showLatest, resetLatest, updateLatest, markUserScroll, markScrollKey, markScrollbarScroll }
 }

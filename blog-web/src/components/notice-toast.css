@@ -1,0 +1,13 @@
+.toast.notice-toast { bottom: max(18px, env(safe-area-inset-bottom)); gap: 9px; min-height: 46px; padding: 8px 9px 8px 12px; border-radius: 11px; border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-raised) 96%, transparent); color: var(--text); box-shadow: 0 8px 28px color-mix(in srgb, var(--bg) 28%, transparent); font: 400 12px/1.55 var(--sans); backdrop-filter: blur(10px); animation: yia-notice-in 160ms ease-out both; }
+.toast.notice-toast[data-state="leaving"] { pointer-events: none; animation: yia-notice-out 180ms ease-in both; }
+.notice-toast-mark { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border)); background: color-mix(in srgb, var(--success) 9%, var(--surface-soft)); color: var(--success); }
+.toast.notice-toast.error { border-color: color-mix(in srgb, var(--danger) 25%, var(--border)); color: var(--text); }
+.notice-toast.error .notice-toast-mark { border-color: color-mix(in srgb, var(--danger) 25%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, var(--surface-soft)); color: var(--danger); }
+.notice-toast-text { min-width: 0; overflow-wrap: anywhere; }
+.notice-toast .notice-toast-close { flex: 0 0 28px; width: 28px; height: 28px; min-height: 28px; border-radius: 7px; color: var(--muted-strong); }
+.notice-toast .notice-toast-close:hover { color: var(--text); background: var(--surface-soft); }
+@keyframes yia-notice-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes yia-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 4px); } }
+@media (max-width: 760px) { .toast.notice-toast { bottom: max(12px, env(safe-area-inset-bottom)); padding-block: 5px; max-width: calc(100% - 24px); } .notice-toast .notice-toast-close { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .toast.notice-toast, .toast.notice-toast[data-state="leaving"] { animation: none; } .toast.notice-toast[data-state="leaving"] { opacity: 0; } }
+@media (forced-colors: active) { .toast.notice-toast { color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; } .notice-toast-mark { color: CanvasText; border-color: CanvasText; } }

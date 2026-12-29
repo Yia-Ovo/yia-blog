@@ -9,6 +9,7 @@ const (
 	AIBridgeRunDuration                 = 20 * time.Minute
 	AIBridgeQueueDuration               = 24 * time.Hour
 	AIBridgeQueued                      = "queued"
+	AIBridgeCancelled                   = "cancelled"
 	AIBridgeClaimed                     = "claimed"
 	AIBridgeRunning                     = "running"
 	AIBridgeCompleted                   = "completed"

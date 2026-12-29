@@ -20,7 +20,8 @@ export interface AICodeJob { id: string; prompt: string; context_mode: AIContext
 export interface AIWorkspace { enabled: boolean; daily_limit: number; jobs: AICodeJob[] }
 export interface AIBridgeAttachment { id: string; name: string; media_type: string; size: number; sha256: string }
 export type AIBridgePreviewVariant = 'thumb' | 'display' | 'original'
-export interface AIBridgeJob { id: string; thread_id: string; content: string; status: 'queued' | 'claimed' | 'running' | 'completed' | 'failed' | 'uncertain'; executor?: 'desktop' | 'api'; answer?: string; turn_id?: string; message: string; created_at: string; updated_at: string; reviewed_at?: string; attachments?: AIBridgeAttachment[] }
+export interface AIBridgeJob { id: string; thread_id: string; content: string; status: 'queued' | 'claimed' | 'running' | 'completed' | 'failed' | 'uncertain' | 'cancelled'; executor?: 'desktop' | 'api'; answer?: string; turn_id?: string; message: string; created_at: string; updated_at: string; reviewed_at?: string; attachments?: AIBridgeAttachment[] }
+export interface AIBridgeCancelResult { jobs: AIBridgeJob[]; cancelled_ids: string[]; not_cancelled: { id: string; status: string; reason: 'not_found' | 'not_queued' | 'claimed' | 'running' }[] }
 export interface AIBridge { device_id: string; device_name: string; online: boolean; last_seen: string; thread_ids: string[]; jobs: AIBridgeJob[]; files_enabled?: boolean }
 export interface AIBridgePair { code: string; expires_at: string }
 export interface AIForkPlan { id: string; source_id: string; title: string; model_key: AIModelKey; digest: string; source_updated_at: string; created_at: string; total_messages: number; messages: AIMessage[] }
@@ -47,6 +48,7 @@ export const aiApi = {
   deleteLearning: (id: string, signal?: AbortSignal) => request<null>('/admin/ai/learning/delete', { identity: 'admin', method: 'POST', body: { id }, signal, preferServerMessage: true }),
   workspace: (signal?: AbortSignal) => request<AIWorkspace>('/admin/ai/workspace', { identity: 'admin', signal }),
   bridge: (signal?: AbortSignal) => request<AIBridge>('/admin/ai/bridge', { identity: 'admin', signal }),
+  cancelBridge: (thread_id: string, job_ids: string[], signal?: AbortSignal) => request<AIBridgeCancelResult>('/admin/ai/bridge/cancel', { identity: 'admin', method: 'POST', body: { thread_id, job_ids }, signal, preferServerMessage: true }),
   pairBridge: () => request<AIBridgePair>('/admin/ai/bridge/pair', { identity: 'admin', method: 'POST', body: {} }),
   revokeBridge: () => request<null>('/admin/ai/bridge/revoke', { identity: 'admin', method: 'POST', body: {} }),
   reviewBridge: (id: string, signal?: AbortSignal) => request<AIBridgeJob>('/admin/ai/bridge/review', { identity: 'admin', method: 'POST', body: { id }, signal, preferServerMessage: true }),

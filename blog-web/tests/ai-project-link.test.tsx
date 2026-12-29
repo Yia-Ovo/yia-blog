@@ -44,6 +44,30 @@ async function openChat(linkId = link.link_id) {
   await screen.findByText('Question 1')
   await waitFor(() => expect(streams).toHaveLength(1))
 }
+function scrollingPane() {
+  const pane = screen.getByLabelText('聊天记录') as HTMLDivElement
+  let height = 1000, top = 0
+  Object.defineProperties(pane, {
+    clientHeight: { configurable: true, get: () => 400 },
+    scrollHeight: { configurable: true, get: () => height },
+    scrollTop: { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, height - 400)) } },
+  })
+  return { pane, grow: (next: number) => { height = next } }
+}
+function contentResizeObservers() {
+  const observers: { targets: Element[]; resize: () => void; disconnect: ReturnType<typeof vi.fn> }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    record: typeof observers[number]
+    constructor(callback: ResizeObserverCallback) {
+      this.record = { targets: [], resize: () => callback([], this as unknown as ResizeObserver), disconnect: vi.fn() }
+      observers.push(this.record)
+    }
+    observe(target: Element) { this.record.targets.push(target) }
+    unobserve() {}
+    disconnect() { this.record.disconnect() }
+  })
+  return observers
+}
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   Object.defineProperties(HTMLDialogElement.prototype, {
@@ -137,6 +161,70 @@ it('renders sequence order, Markdown streamed replies, collapsible controls, and
   expect(messages.textContent).toContain('second')
   await emit('tool_event', { tool_name: 'read_source', tool_summary: './domain/service' })
   expect(screen.getByText('./domain/service')).toBeTruthy()
+})
+
+it('follows streamed project replies, pauses for manual reading, and resumes at the bottom or on a new send', async () => {
+  await openChat()
+  const { pane, grow } = scrollingPane()
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: 'First part' })
+  expect(pane.scrollTop).toBe(600)
+  grow(1200)
+  // 正文增长引发的滚动事件不能取消自动跟随。
+  fireEvent.scroll(pane)
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: ' second part' })
+  expect(pane.scrollTop).toBe(800)
+  fireEvent.wheel(pane, { deltaY: -180 }); pane.scrollTop = 620; fireEvent.scroll(pane)
+  grow(1400)
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: ' third part' })
+  expect(pane.scrollTop).toBe(620)
+  fireEvent.wheel(pane, { deltaY: 380 }); pane.scrollTop = 1000; fireEvent.scroll(pane)
+  grow(1600)
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: ' fourth part' })
+  expect(pane.scrollTop).toBe(1200)
+  fireEvent.wheel(pane, { deltaY: -180 }); pane.scrollTop = 1020; fireEvent.scroll(pane)
+  grow(1800)
+  fireEvent.change(screen.getByLabelText('向项目发送输入'), { target: { value: 'New question' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送项目输入' }))
+  await screen.findByText('New question')
+  await waitFor(() => expect(pane.scrollTop).toBe(1400))
+})
+
+it('keeps following a same-length final answer and asynchronously resized project content without moving manual readers', async () => {
+  const observers = contentResizeObservers()
+  await openChat()
+  const { pane, grow } = scrollingPane()
+  const observer = observers.find(item => item.targets[0] === pane.querySelector('.ai-message-content'))!
+  await emit('stream_delta', { request_id: 'req_test_0000000001', delta: '**Stream**' })
+  expect(pane.scrollTop).toBe(600)
+  state.inputs = state.inputs.map(item => item.sequence === 1 ? { ...item, status: 'completed', answer: '**Final!**' } : item)
+  grow(1200)
+  await emit('writer_state', { writer_state: 'idle' })
+  await screen.findByText('Final!')
+  expect(pane.scrollTop).toBe(800)
+  // 工具展开、审批或附件完成排版时，文字长度可以完全不变。
+  grow(1500)
+  await act(async () => { observer.resize(); await new Promise(resolve => window.requestAnimationFrame(resolve)) })
+  expect(pane.scrollTop).toBe(1100)
+  fireEvent.wheel(pane, { deltaY: -200 }); pane.scrollTop = 900; fireEvent.scroll(pane)
+  grow(1700)
+  await act(async () => { observer.resize(); await new Promise(resolve => window.requestAnimationFrame(resolve)) })
+  expect(pane.scrollTop).toBe(900)
+})
+
+it('disconnects project layout observation and cancels pending follow frames on unmount', async () => {
+  const observers = contentResizeObservers()
+  await openChat()
+  const { pane } = scrollingPane()
+  const observer = observers.find(item => item.targets[0] === pane.querySelector('.ai-message-content'))!
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame'), cancelFrame = vi.spyOn(window, 'cancelAnimationFrame')
+  observer.resize(); observer.resize()
+  expect(requestFrame).toHaveBeenCalledOnce()
+  const frame = requestFrame.mock.results[0]!.value as number
+  cleanup()
+  expect(observer.disconnect).toHaveBeenCalledOnce()
+  expect(cancelFrame).toHaveBeenCalledWith(frame)
+  observer.resize()
+  expect(requestFrame).toHaveBeenCalledOnce()
 })
 
 it('dispatches a CR-only final frame and reports EOF instead of silently staying connected', async () => {

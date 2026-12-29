@@ -7,7 +7,7 @@ interface Placement { left: number; top: number; maxWidth: number; maxHeight: nu
 
 function ownerOf(target: EventTarget | null): Element | null {
   const owner = target instanceof Element ? target.closest('[data-tooltip]') : null
-  return owner
+  return owner?.matches('details.ai-workspace-tools[open] > summary') ? null : owner
 }
 
 /** 全站提示共用主题与可见视口；不包裹控件，不改变菜单事件和原生禁用语义。 */
@@ -128,16 +128,17 @@ export default function GlobalTooltip({ scope = '' }: { scope?: string }) {
       const owner = active.owner
       const text = owner.getAttribute('data-tooltip')
       const dialog = owner.closest('dialog')
-      if (!owner.isConnected || !text?.trim() || (dialog && !dialog.open)) {
+      if (!owner.isConnected || !text?.trim() || owner.matches('details.ai-workspace-tools[open] > summary') || (dialog && !dialog.open)) {
         current.current = null; setActive(null); setPlacement(null)
         return
       } else if (text !== current.current?.text) {
         const next = { owner, text }; current.current = next; setActive(next)
       }
+      if (bubble.current) bubble.current.style.cursor = getComputedStyle(owner).cursor
       const descriptions = (owner.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
       if (!descriptions.includes(id)) owner.setAttribute('aria-describedby', [...descriptions, id].join(' '))
     })
-    observer.observe(active.owner, { attributes: true, attributeFilter: ['data-tooltip', 'aria-describedby'] })
+    observer.observe(active.owner, { attributes: true, attributeFilter: ['data-tooltip', 'aria-describedby', 'disabled', 'aria-disabled', 'class', 'style'] })
     // 仅有提示显示时监听卸载和模态关闭，避免为每个控件安装观察器。
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
     return () => observer.disconnect()
@@ -146,6 +147,8 @@ export default function GlobalTooltip({ scope = '' }: { scope?: string }) {
   useLayoutEffect(() => {
     if (!active || current.current?.owner !== active.owner || !bubble.current) return
     const tooltip = bubble.current
+    // Portal 不继承触发控件样式，光标跟随控件而不一律显示手形。
+    tooltip.style.cursor = getComputedStyle(active.owner).cursor
     if (nativePopover) {
       try { tooltip.showPopover() } catch { setPopoverFailed(true); return }
     }

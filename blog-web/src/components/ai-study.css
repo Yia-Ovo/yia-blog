@@ -1,5 +1,6 @@
 .ai-study-status { flex-shrink: 0; min-width: 0; border-bottom: 1px solid var(--border); color: var(--muted); background: var(--surface-soft); font: 12px/1.6 var(--mono); }
-.ai-study-status > summary { min-height: 44px; display: flex; align-items: center; padding: 8px 28px; cursor: pointer; overflow-wrap: anywhere; }
+.ai-study-status > summary { height: 44px; min-height: 44px; display: flex; align-items: center; padding: 8px 28px; cursor: pointer; overflow-wrap: anywhere; }
+.ai-study-summary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ai-study-content { padding: 0 28px 12px; max-height: min(30dvh, 240px); overflow-y: auto; overscroll-behavior: contain; }
 .ai-study-content p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-study-content code { color: var(--text); overflow-wrap: anywhere; }

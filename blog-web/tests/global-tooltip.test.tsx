@@ -4,6 +4,16 @@ import GlobalTooltip from '../src/components/GlobalTooltip'
 
 const originalShow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover')
 const originalHide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover')
+
+it('hides an open workspace-menu hint while preserving other expanded details hints', async () => {
+  render(<><GlobalTooltip /><details className="ai-workspace-tools"><summary data-tooltip="会话控制">工具菜单</summary><div>菜单内容</div></details><details open><summary data-tooltip="完整说明">普通说明</summary></details></>)
+  const menu = screen.getByText('工具菜单'), other = screen.getByText('普通说明')
+  fireEvent.pointerOver(menu); expect(screen.getByRole('tooltip').textContent).toBe('会话控制')
+  act(() => { (menu.closest('details') as HTMLDetailsElement).open = true })
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  fireEvent.pointerOver(menu); expect(screen.queryByRole('tooltip')).toBeNull()
+  fireEvent.pointerOver(other); expect(screen.getByRole('tooltip').textContent).toBe('完整说明')
+})
 afterEach(() => {
   cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals()
   if (originalShow) Object.defineProperty(HTMLElement.prototype, 'showPopover', originalShow)
@@ -24,6 +34,23 @@ it('keeps SVG child hover stable and does not enable a disabled button', async (
   fireEvent.click(button); expect(click).not.toHaveBeenCalled()
   fireEvent.pointerOut(button, { relatedTarget: document.body })
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+})
+
+it('keeps the visible hint cursor in sync with its owner without changing static text cursors', async () => {
+  function Fixture({ disabled = false }: { disabled?: boolean }) {
+    return <><GlobalTooltip /><style>{`.tooltip-cursor-owner { cursor: pointer; } .tooltip-cursor-owner:disabled { cursor: default; }`}</style><button className="tooltip-cursor-owner" disabled={disabled} data-tooltip="控件说明">操作</button><span data-tooltip="文字说明" style={{ cursor: 'text' }}>静态文字</span></>
+  }
+  const { rerender } = render(<Fixture />)
+  const button = screen.getByRole('button')
+  fireEvent.pointerOver(button)
+  const bubble = screen.getByRole('tooltip')
+  expect(bubble.style.cursor).toBe('pointer')
+  rerender(<Fixture disabled />)
+  await waitFor(() => expect(bubble.style.cursor).toBe('default'))
+  expect(screen.getByRole('tooltip')).toBe(bubble)
+  fireEvent.pointerOver(screen.getByText('静态文字'))
+  expect(screen.getByRole('tooltip').textContent).toBe('文字说明')
+  expect(screen.getByRole('tooltip').style.cursor).toBe('text')
 })
 
 it('shows chart descriptions when the tooltip owner is an SVG element', () => {

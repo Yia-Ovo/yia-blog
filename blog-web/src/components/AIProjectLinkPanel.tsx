@@ -1,5 +1,5 @@
 import '../i18n/ai'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { AIModelKey, AIModelOption } from '../api/ai'
 import { aiProjectLinkApi, createProjectInput, subscribeProjectLinkEvents, type ProjectApproval, type ProjectDetail, type ProjectEvent, type ProjectHandoff, type ProjectInput, type ProjectLink, type TriggerReason } from '../api/aiProjectLink'
 import { errorMessage } from '../api/http'
@@ -7,13 +7,15 @@ import { useI18n } from '../i18n'
 import { useAIWorkspaceLayout } from './AIWorkspaceLayoutContext'
 import useMediaQuery from '../hooks/useMediaQuery'
 import AIWorkspaceNavigation from './AIWorkspaceNavigation'
-import { getElementTopInPane } from '../lib/aiOutline'
 import AIChatNavigator from './AIChatNavigator'
 import AIAnswerContent from './AIAnswerContent'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
+import LoadingIndicator from './LoadingIndicator'
+import AITransientNotice from './AITransientNotice'
+import { projectInputStatusText } from '../lib/aiProjectStatus'
 import './ai-project-link.css'
-import useAILatestButton from '../hooks/useAILatestButton'
+import useAIProjectScrollFollow from '../hooks/useAIProjectScrollFollow'
 import { aiStudyId, isAIStudySaveKeyword } from '../lib/aiStudy'
 import useAIProjectInputDraft, { clearProjectInputDrafts } from '../hooks/useAIProjectInputDraft'
 import AIStudyStatus from './AIStudyStatus'
@@ -93,7 +95,19 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const isMobile = useMediaQuery('(max-width: 760px)')
   const navigationSlot = useRef<HTMLDivElement>(null)
   const { content, setContent, pending } = useAIProjectInputDraft(adminToken, linkId)
-  const [error, setError] = useState('')
+  const [error, setErrorState] = useState('')
+  const [errorVersion, setErrorVersion] = useState(0)
+  const errorRef = useRef('')
+  const setError = useCallback((message: string) => {
+    if (message && message !== errorRef.current) setErrorVersion(current => current + 1)
+    errorRef.current = message
+    setErrorState(message)
+  }, [])
+  const setFreshError = useCallback((message: string) => {
+    if (message) setErrorVersion(current => current + 1)
+    errorRef.current = message
+    setErrorState(message)
+  }, [])
   const [streamError, setStreamError] = useState('')
   const [connected, setConnected] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -106,12 +120,10 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const revision = useRef(0)
   const epoch = useRef(0)
   const composing = useRef(false)
-  const scrollIntent = useRef<'bottom' | 'pin-question' | 'manual'>('bottom')
-  const lastProgrammaticTop = useRef<number | null>(null)
-  const messagesPane = useRef<HTMLDivElement>(null)
-  const { showLatest, resetLatest, updateLatest, markUserScroll, markScrollKey, markScrollbarScroll } = useAILatestButton(messagesPane, linkId + ':' + adminToken)
-  const messageContent = useRef<HTMLDivElement>(null)
-  const chatProgress = useRef<HTMLDivElement>(null)
+  const {
+    paneRef: messagesPane, contentRef: messageContent, progressRef: chatProgress, programmaticTopRef: lastProgrammaticTop,
+    showLatest, updateScroll, jumpToLatest, startFollowing, pauseFollow, markUserScroll, markScrollKey, markScrollbarScroll,
+  } = useAIProjectScrollFollow(linkId + ':' + adminToken, [detail, streams, approvals, tools, readingMode, connected, streamError])
   const questionField = useRef<HTMLTextAreaElement>(null)
   const onLinkRef = useRef(onLink); onLinkRef.current = onLink
 
@@ -205,59 +217,6 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const hasPendingApproval = approvalList.some(item => item.status === 'pending')
   const orphanStreams = Object.entries(streams).filter(([id]) => !sortedInputs.some(item => item.request_id === id))
 
-  const setPaneScrollTop = (pane: HTMLDivElement, nextTop: number) => {
-    pane.scrollTop = nextTop
-    lastProgrammaticTop.current = Math.round(pane.scrollTop)
-  }
-
-  const updateScroll = (fromUserScroll = false) => {
-    const pane = messagesPane.current
-    if (!pane) return
-    const maximum = Math.max(0, pane.scrollHeight - pane.clientHeight)
-    if (chatProgress.current) {
-      chatProgress.current.hidden = maximum === 0
-      chatProgress.current.style.transform = `scaleX(${maximum ? Math.max(0, Math.min(1, pane.scrollTop / maximum)) : 0})`
-    }
-    const distanceFromBottom = pane.scrollHeight - pane.clientHeight - pane.scrollTop
-    const away = !!pane.querySelector('.ai-message') && distanceFromBottom > 100
-    const programmatic = fromUserScroll && lastProgrammaticTop.current !== null && Math.abs(pane.scrollTop - lastProgrammaticTop.current) <= 2
-    updateLatest(fromUserScroll && !programmatic)
-    if (fromUserScroll) {
-      if (programmatic) {
-        lastProgrammaticTop.current = null
-        return
-      }
-      lastProgrammaticTop.current = null
-      if (away) scrollIntent.current = 'manual'
-      else if (distanceFromBottom <= 32 && pane.scrollTop > 20 && pane.scrollHeight > pane.clientHeight + 120) scrollIntent.current = 'bottom'
-    }
-  }
-
-  const jumpToLatest = () => {
-    resetLatest()
-    scrollIntent.current = 'bottom'
-    const pane = messagesPane.current
-    if (!pane) return
-    if (pane.scrollTo) pane.scrollTo({ top: pane.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-    else pane.scrollTop = pane.scrollHeight
-  }
-
-  useLayoutEffect(() => {
-    const pane = messagesPane.current
-    if (!pane) return
-    if (scrollIntent.current === 'pin-question') {
-      const users = pane.querySelectorAll<HTMLElement>('.ai-message-user')
-      const lastUser = users[users.length - 1]
-      if (lastUser && pane.scrollHeight > pane.clientHeight) {
-        const targetTop = Math.max(0, getElementTopInPane(pane, lastUser) - 12)
-        setPaneScrollTop(pane, Math.min(targetTop, Math.max(0, pane.scrollHeight - pane.clientHeight)))
-      }
-    } else if (scrollIntent.current === 'bottom') {
-      setPaneScrollTop(pane, pane.scrollHeight)
-    }
-    updateScroll(false)
-  }, [sortedInputs.length, Object.values(streams).join('').length, approvalList.length, tools.length, readingMode])
-
   useLayoutEffect(() => {
     const field = questionField.current
     if (readingMode) { field?.blur(); return }
@@ -270,9 +229,9 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     event?.preventDefault()
     if (!canSend || !content.trim()) return
     if (!pending.current && isAIStudySaveKeyword(content) && onContinueCloud) { onContinueCloud(content); return }
-    if (!pending.current && !detail?.link.online) { setError(t('电脑离线，输入已保留；请使用“云端继续刷题”。')); return }
+    if (!pending.current && !detail?.link.online) { setFreshError(t('电脑离线，输入已保留；请使用“云端继续刷题”。')); return }
     if (!pending.current) pending.current = createProjectInput(linkId, content)
-    resetLatest(); scrollIntent.current = 'pin-question'
+    startFollowing()
     void act(async signal => {
       const input = await aiProjectLinkApi.send(pending.current!, signal)
       if (signal.aborted) return
@@ -297,16 +256,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
     })
   }
 
-  const statusText = (status: ProjectInput['status']) => ({
-    queued: '等待电脑领取',
-    claimed: '电脑已领取',
-    running: '正在回复…',
-    completed: '已完成',
-    failed: '未完成',
-    cancelled: '已取消',
-    uncertain: '结果待核对',
-    stale_archived: '旧版本迟到归档',
-  }[status] || status)
+  const statusText = projectInputStatusText
 
   return <div className="ai-chat ai-project-link-chat" aria-label={t('项目互通详情')}>
     <div className="ai-chat-toolbar">
@@ -371,14 +321,14 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
             {detail.latest_ledger.uncertain_items?.map((item, index) => <p key={index}>{item}</p>)}
           </div>}
         </div>
-      </> : <p className="small-help">{t('正在读取项目…')}</p>}
+      </> : <p className="small-help"><LoadingIndicator label={t('正在读取项目…')} /></p>}
     </section>}
 
     <div className="ai-message-area">
       <div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />
       <div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={() => updateScroll(true)} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markScrollKey} onPointerDown={markScrollbarScroll} onPointerMove={markScrollbarScroll} aria-live="polite" aria-relevant="additions text">
         <div ref={messageContent} className="ai-message-content">
-          {!detail && !error && <p className="ai-waiting" role="status">{t('正在读取项目…')}</p>}
+          {!detail && !error && <p className="ai-waiting" role="status"><LoadingIndicator label={t('正在读取项目…')} /></p>}
 
           {detail && !sortedInputs.length && !orphanStreams.length && !approvalList.length && <div className="ai-empty">
             <div className="ai-empty-mark" aria-hidden="true">Y<span>.</span></div>
@@ -401,7 +351,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
                   <span className="ai-author-mark" aria-hidden="true">Y.</span>
                   {engineLabel} · {t(statusText(item.status))} · {t('执行版本')} {item.switch_epoch}
                 </span>
-                {waitingReply && <p className="ai-waiting" role="status">{t(item.status === 'queued' ? '等待电脑领取…' : '正在实时回答…')}</p>}
+                {waitingReply && <p className="ai-waiting" role="status"><LoadingIndicator label={t(item.status === 'queued' ? '等待电脑领取…' : '正在实时回答…')} /></p>}
                 {answerText && <AIAnswerContent source={answerText} />}
                 {displayMessage && <p className={item.status === 'failed' || item.status === 'uncertain' ? 'form-error' : 'small-help'}>{displayMessage}</p>}
                 {answerText && !['queued', 'claimed', 'running'].includes(item.status) && <AIMessageActions copyText={answerText} />}
@@ -447,7 +397,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
         streaming={sortedInputs.some(item => item.status === 'running') || orphanStreams.length > 0}
         showLatest={showLatest}
         onJumpLatest={jumpToLatest}
-        onManualScroll={() => { resetLatest(); scrollIntent.current = 'manual' }}
+        onManualScroll={pauseFollow}
       />
     </div>
 
@@ -494,7 +444,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
       {detail && !detail.link.enabled && <p className="ai-composer-hint">{t('互通已关闭，历史保留，不能发送新输入。')}</p>}
       {!pending.current && detail?.link.enabled && <p className="ai-composer-hint ai-composer-shortcut">{t('回车发送，Shift + 回车换行。')}</p>}
       {cloudBusy && <p className="ai-composer-hint" role="status">{t('正在打开云端聊天…')}</p>}
-      {(cloudError || error) && <p className="form-error" role="alert">{cloudError || error}</p>}
+      {(cloudError || error) && <AITransientNotice key={`${linkId}:${errorVersion}:${cloudError || error}`} message={cloudError || error} />}
     </form>
   </div>
 }

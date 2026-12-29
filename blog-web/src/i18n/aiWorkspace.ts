@@ -1,6 +1,8 @@
 import { registerMessages } from './index'
+import { aiQueueMessages } from './aiQueue'
 
 registerMessages('ai-workspace', {
+  ...aiQueueMessages,
   '图片、PDF、Word、Excel、文字与代码 · 最多 3 个': { en: 'Images, PDF, Word, Excel, text and code · Up to 3', ja: '画像・PDF・Word・Excel・テキスト・コード · 最大3点', vi: 'Ảnh, PDF, Word, Excel, văn bản và mã · Tối đa 3' },
   '文档在本机提取原文后发送，扫描件请用截图。': { en: 'Original document text is extracted on your device before sending. Use screenshots for scans.', ja: '文書は端末で原文を読み取って送信します。スキャンは画像を使ってください。', vi: 'Nguyên văn tài liệu được trích trên thiết bị trước khi gửi. Dùng ảnh chụp cho bản quét.' },
   '支持图片、PDF、Word、Excel、文字与代码文件。': { en: 'Images, PDF, Word, Excel, text and code files are supported.', ja: '画像・PDF・Word・Excel・テキスト・コードに対応しています。', vi: 'Hỗ trợ ảnh, PDF, Word, Excel, văn bản và mã.' },

@@ -1,0 +1,11 @@
+.ai-queue-records { min-width: 0; }
+.ai-bridge-pending-count { color: var(--muted); font-size: 11px; }
+.ai-queue-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 4px 12px 8px; border-top: 1px solid var(--border); }
+.ai-queue-toolbar label, .ai-queue-select { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; cursor: pointer; font-size: 12px; }
+.ai-queue-records input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-strong); }
+.ai-queue-row-heading { display: flex; align-items: flex-start; gap: 6px; }
+.ai-queue-row-heading > p { flex: 1; min-width: 0; margin: 0 0 6px; white-space: pre-wrap; font-size: 12px; line-height: 1.7; }
+.ai-queue-select { width: 28px; flex-shrink: 0; justify-content: center; margin-top: -10px; }
+.ai-queue-feedback { padding: 8px 12px; border-inline-start: 2px solid var(--accent); color: var(--muted-strong); background: var(--surface-soft); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.ai-queue-records > .ai-bridge-pending, .ai-queue-records > .ai-queue-cancelled { width: min(740px, 100%); margin-inline: auto; }
+@media (max-width: 760px) { .ai-queue-select { width: 44px; } .ai-queue-toolbar .ai-tool-button { min-height: 44px; } }

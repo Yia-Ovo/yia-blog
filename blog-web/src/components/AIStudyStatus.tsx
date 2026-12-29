@@ -10,7 +10,7 @@ export default function AIStudyStatus({ originLinkId, studyId, adminToken, model
   const { snapshot, loading, error, refresh } = useAIStudySnapshot(originLinkId, studyId, adminToken, refreshKey)
   const ready = Boolean(snapshot && snapshot.revision > 0)
   return <details className="ai-study-status">
-    <summary>{t('云端训练')} · {modelLabel} · {t(error ? '训练状态读取失败' : loading ? '正在读取训练记忆…' : ready ? '云端记忆已就绪' : '尚无已保存训练')}{unsent ? ` · ${t('草稿未发送')}` : ''}</summary>
+    <summary><span className="ai-study-summary">{t('云端训练')} · {modelLabel} · {t(error ? '训练状态读取失败' : loading && !snapshot ? '正在读取训练记忆…' : ready ? '云端记忆已就绪' : '尚无已保存训练')}{unsent ? ` · ${t('草稿未发送')}` : ''}</span></summary>
     <div className="ai-study-content">
       <p>{t('同项目同主题的所有模型共用训练记忆，电脑关机后也可继续。')}</p>
       <p>{t('来源项目')} <code>{originLinkId}</code> · <code>{studyId}</code></p>

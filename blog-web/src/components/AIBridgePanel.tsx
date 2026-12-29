@@ -1,8 +1,9 @@
 import '../i18n/aiWorkspace'
 import { useEffect, useRef, useState } from 'react'
-import { aiApi, type AIBridge, type AIBridgeJob, type AIBridgePair } from '../api/ai'
+import { aiApi, type AIBridge, type AIBridgeJob, type AIBridgePair, type AIBridgeCancelResult } from '../api/ai'
 import { errorMessage } from '../api/http'
 import UiIcon from './UiIcon'
+import AIBridgeQueueRecords from './AIBridgeQueueRecords'
 import { useI18n } from '../i18n'
 
 interface AIBridgePanelProps {
@@ -11,11 +12,12 @@ interface AIBridgePanelProps {
   jobs?: AIBridge['jobs']
   onViewOriginal: (threadID: string) => boolean | Promise<boolean>
   onAcknowledge: (id: string) => Promise<void>
+  onCancelled?: (result: AIBridgeCancelResult) => void
   actionsBusy?: boolean
   compact?: boolean
 }
 
-export default function AIBridgePanel({ value, refresh, jobs = [], onViewOriginal, onAcknowledge, actionsBusy = false, compact = false }: AIBridgePanelProps) {
+export default function AIBridgePanel({ value, refresh, jobs = [], onViewOriginal, onAcknowledge, onCancelled, actionsBusy = false, compact = false }: AIBridgePanelProps) {
   const { t } = useI18n()
   const dialog = useRef<HTMLDialogElement>(null)
   const paired = Boolean(value?.device_id)
@@ -89,19 +91,13 @@ export default function AIBridgePanel({ value, refresh, jobs = [], onViewOrigina
     finally { if (alive.current) setBusy(false) }
   }
   return <>
-    <button type="button" className={compact ? 'icon-button ai-bridge-open ai-bridge-open-compact' : 'ai-tool-button ai-bridge-open'} aria-label={compact ? t('查看任务详情') : undefined} data-tooltip={compact ? t('查看任务详情') : undefined} aria-haspopup="dialog" aria-controls="ai-bridge-dialog" onClick={() => dialog.current?.showModal()}><UiIcon name="code" size={16} /><span className={compact ? 'sr-only' : undefined}>{t(value?.device_id ? value.online ? '电脑在线' : '电脑离线' : '连接电脑')}</span>{compact ? !!(pending.length + review.length) && <small className="ai-bridge-review-count">{pending.length + review.length}</small> : !!review.length && <small className="ai-bridge-review-count">{t('待核对 {count}', { count: review.length })}</small>}</button>
+    <button type="button" className={compact ? 'icon-button ai-bridge-open ai-bridge-open-compact' : 'ai-tool-button ai-bridge-open'} aria-label={compact ? t('查看任务详情') : undefined} data-tooltip={compact ? t('查看任务详情') : undefined} aria-haspopup="dialog" aria-controls="ai-bridge-dialog" onClick={() => dialog.current?.showModal()}><UiIcon name="code" size={16} /><span className={compact ? 'sr-only' : undefined}>{t(value?.device_id ? value.online ? '电脑在线' : '电脑离线' : '连接电脑')}</span>{compact ? !!(pending.length + review.length) && <small className="ai-bridge-review-count">{pending.length + review.length}</small> : <>{!!pending.length && <small className="ai-bridge-pending-count">{t('待处理 {count}', { count: pending.length })}</small>}{!!review.length && <small className="ai-bridge-review-count">{t('待核对 {count}', { count: review.length })}</small>}</>}</button>
     <dialog ref={dialog} id="ai-bridge-dialog" className="ai-memory ai-bridge-dialog" aria-labelledby="ai-bridge-title" onClose={() => { setPair(null); setError(''); setSetupOpen(!paired) }}>
       <header><h2 id="ai-bridge-title">{t('电脑自动同步')}</h2><button type="button" className="icon-button" aria-label={t('关闭电脑连接')} onClick={() => dialog.current?.close()}><UiIcon name="close" size={18} /></button></header>
       <p>{value?.device_id ? `${value.device_name} · ${t(value.online ? '电脑在线' : '电脑离线')}` : t('尚未配对电脑。')}</p>
-      {value?.device_id && !pending.length && !review.length && !reviewed.length && !completed.length && <p className="small-help">{t('当前没有待核对或近期同步记录。')}</p>}
+      {value?.device_id && !pending.length && !review.length && !reviewed.length && !completed.length && !jobs.some(job => job.status === 'cancelled') && <p className="small-help">{t('当前没有待核对或近期同步记录。')}</p>}
       {!!(review.length || reviewed.length) && <p className="small-help">{t('仅收起提醒，原记录保留，不会重新执行。')}</p>}
-      {!!pending.length && <details className="ai-bridge-pending-records" open={compact}><summary>{t('待电脑处理记录（{count}）', { count: pending.length })}</summary><ol>{pending.map(job => <li key={job.id}>
-        <p>{job.content}</p>{!!job.attachments?.length && <p>{job.attachments.map(value => value.name).join(' · ')}</p>}
-        <small>{t(job.status === 'running' ? '电脑正在回答' : job.status === 'claimed' ? '电脑已领取' : '等待电脑处理')}</small>
-        {job.message && <p className="ai-bridge-diagnostic">{job.message}</p>}
-        <div className="ai-bridge-review-actions"><button type="button" className="ai-tool-button" disabled={busy || actionsBusy || Boolean(action)} onClick={() => { void runAction(job, 'view') }}>{t(action?.id === job.id && action.kind === 'view' ? '正在读取对话…' : '查看原聊天')}</button></div>
-        {actionError?.id === job.id && <p className="form-error" role="alert">{actionError.message}</p>}
-      </li>)}</ol></details>}
+      <AIBridgeQueueRecords jobs={jobs} className="ai-bridge-pending-records" compact={compact} busy={busy || actionsBusy || Boolean(action)} onCancel={onCancelled} refresh={refresh} onView={job => { void runAction(job, 'view') }} />
       {!!review.length && <details className="ai-bridge-review" open={compact}><summary>{t('待核对记录（{count}）', { count: review.length })}</summary><ol>{review.map(job => reviewRow(job, true))}</ol></details>}
       {!!reviewed.length && <details className="ai-bridge-review ai-bridge-reviewed"><summary>{t('已核对记录（{count}）', { count: reviewed.length })}</summary><ol>{reviewed.map(job => reviewRow(job, false))}</ol></details>}
       {!!completed.length && <details className="ai-bridge-history"><summary>{t('最近同步记录（{count}）', { count: completed.length })}</summary><ol>{completed.map(job => <li key={job.id}><p>{job.content}</p>{!!job.attachments?.length && <p>{job.attachments.map(value => value.name).join(' · ')}</p>}<small>{t('已同步原会话')}</small></li>)}</ol></details>}

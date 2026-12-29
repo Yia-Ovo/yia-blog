@@ -1,5 +1,5 @@
 import { useI18n } from './i18n'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches } from 'react-router-dom'
 import { authApi } from './api'
@@ -15,9 +15,10 @@ import useDashboardViewport from './hooks/useDashboardViewport'
 import './styles/dashboard-workspace.css'
 import { logConsoleEasterEgg } from './lib/consoleEasterEgg'
 import { clearSession } from './stores/session'
-import { dismissNotice, getNotice, notify, subscribeNotice } from './stores/notice'
+import { notify } from './stores/notice'
 import { LeaveGuardContext } from './components/LeaveGuardContext'
 import StatePanel from './components/StatePanel'
+import NoticeToast from './components/NoticeToast'
 import UiIcon from './components/UiIcon'
 import Avatar from './components/Avatar'
 import LanguageSwitcher from './components/LanguageSwitcher'
@@ -34,7 +35,6 @@ export default function App() {
   const matches = useMatches()
   const sessions = useSessions()
   const sidebarScroll = useScrollActivity<HTMLElement>()
-  const notice = useSyncExternalStore(subscribeNotice, getNotice)
   const { busy, run } = useMutation()
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try { return localStorage.getItem('yia.theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
@@ -175,10 +175,7 @@ export default function App() {
     <footer className="site-footer container"><Link className="footer-brand" to="/">Yia.</Link><span>{t("保持好奇，持续记录。")}</span><span className="footer-end">{t("用文字留下思考") + " · "}{new Date().getFullYear()}</span></footer>
     </div>
     </div>
-    {notice && <div className={`toast ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-      <UiIcon name={notice.kind === 'success' ? 'check' : 'comment'} /><span>{t(notice.text)}</span>
-      <button className="icon-button" aria-label={t("关闭提示")} onClick={dismissNotice}><UiIcon name="close" size={16} /></button>
-    </div>}
+    <NoticeToast />
     <PageScrollProgress />
     <GlobalTooltip scope={location.key} />
     <ScrollRestoration />

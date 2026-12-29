@@ -12,7 +12,7 @@ export function mergeOriginalBridgeMessages(history: AIMessage[] | undefined, jo
     if (job.executor === 'api') {
       // 离线答复是独立记录，电脑的新快照不能替换它们。
       messages.push({ id: `api-user-${job.id}`, role: 'user', content: job.content, status: 'completed', create_at: job.created_at, sources: [] })
-      const status = job.status === 'completed' ? 'completed' : ['failed', 'uncertain'].includes(job.status) ? 'failed' : 'pending'
+      const status = job.status === 'completed' ? 'completed' : ['failed', 'uncertain', 'cancelled'].includes(job.status) ? 'failed' : 'pending'
       messages.push({ id: `api-answer-${job.id}`, role: 'assistant', content: job.answer || job.message, status, create_at: job.updated_at || job.created_at, sources: [] })
     } else if (job.attachments?.length && !requests.has(job.id)) {
       const acceptedHere = acceptedRequestIDs.has(job.id)

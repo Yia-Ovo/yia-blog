@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { useI18n } from '../i18n'
@@ -18,12 +18,14 @@ export interface AIChatNavigatorProps {
   mobileToolbarRef?: React.RefObject<HTMLDivElement | null>
   programmaticTopRef?: React.RefObject<number | null>
   contentKey: string
+  scopeKey?: string
+  contentReady?: boolean
   streaming?: boolean
   showLatest: boolean
   onJumpLatest: () => void
   onManualScroll?: () => void
 }
-export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef, programmaticTopRef, contentKey, streaming = false, showLatest, onJumpLatest, onManualScroll }: AIChatNavigatorProps) {
+export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef, programmaticTopRef, contentKey, scopeKey, contentReady = true, streaming = false, showLatest, onJumpLatest, onManualScroll }: AIChatNavigatorProps) {
   const { t } = useI18n()
   const isMobile = useMediaQuery('(max-width: 760px)')
   const panelId = useId()
@@ -32,12 +34,17 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
   const [activeTurnId, setActiveTurnId] = useState('')
   const [activeHeadingId, setActiveHeadingId] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
-  const [focusRequest, setFocusRequest] = useState(0)
+  const [panelRequest, setPanelRequest] = useState(0)
   const [panelRendered, setPanelRendered] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ id: string; index: number; title: string; reply: string; top: number } | null>(null)
   const [pinned, setPinned] = useState(false)
   const [verticalOffset, setVerticalOffset] = useState(0)
   const [expandedTurnId, setExpandedTurnId] = useState<string | null>(null)
+  const navigationScope = scopeKey ?? contentKey.split(':', 1)[0]!
+  const [measuredScope, setMeasuredScope] = useState<string | null>(null)
+  const viewRef = useRef({ scope: navigationScope, ready: contentReady })
+  viewRef.current = { scope: navigationScope, ready: contentReady }
+  const measuredScopeRef = useRef<string | null>(null)
   const drag = useRef<{ pointer: number; y: number; offset: number } | null>(null)
   const exitTimer = useRef(0), extractTimer = useRef(0), rafId = useRef(0), focusFrame = useRef(0), hoverCloseTimer = useRef(0)
   const hovered = useRef(false), focusOnOpen = useRef(true), restoringFocus = useRef(false), pinnedRef = useRef(pinned)
@@ -58,8 +65,8 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     const measured = paneMetrics.clientHeight > 0 || paneMetrics.scrollHeight > 0
     const scrollable = !measured || paneMetrics.scrollHeight > paneMetrics.clientHeight + 160
     const deepLongDoc = !measured ? totalHeadings >= 3 : totalHeadings >= 3 && paneMetrics.scrollHeight > paneMetrics.clientHeight * 1.8
-    return scrollable && (turns.length >= 3 || deepLongDoc)
-  }, [turns, paneMetrics])
+    return contentReady && measuredScope === navigationScope && scrollable && (turns.length >= 3 || deepLongDoc)
+  }, [turns, paneMetrics, contentReady, measuredScope, navigationScope])
   const applyScrollState = useCallback((next: OutlineScrollState) => {
     if (activeRef.current.activeTurnId !== next.activeTurnId) setActiveTurnId(next.activeTurnId)
     if (activeRef.current.activeHeadingId !== next.activeHeadingId) setActiveHeadingId(next.activeHeadingId)
@@ -76,18 +83,34 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
   }, [paneRef, applyScrollState])
   const scheduleScrollSpy = useCallback(() => {
     if (rafId.current) return
+    const scope = viewRef.current.scope
     rafId.current = requestAnimationFrame(() => {
       rafId.current = 0
       const pane = paneRef.current
-      if (!pane) return
+      if (!pane || !viewRef.current.ready || viewRef.current.scope !== scope || contentRef.current?.dataset.switching === 'true') return
       setPaneMetrics(prev => prev.clientHeight === pane.clientHeight && prev.scrollHeight === pane.scrollHeight ? prev : { clientHeight: pane.clientHeight, scrollHeight: pane.scrollHeight })
       syncScrollSpy()
+      measuredScopeRef.current = scope; setMeasuredScope(scope)
     })
-  }, [paneRef, syncScrollSpy])
+  }, [paneRef, contentRef, syncScrollSpy])
+  // 切会话立即隔离旧刻度，首个动画帧在父层恢复阅读位置后再揭示正确进度。
+  useLayoutEffect(() => {
+    measuredScopeRef.current = null; setMeasuredScope(null)
+    window.clearTimeout(extractTimer.current); extractTimer.current = 0
+    if (rafId.current) { cancelAnimationFrame(rafId.current); rafId.current = 0 }
+    anchorsRef.current = []; geometryDirty.current = true
+    activeRef.current = { activeTurnId: '', activeHeadingId: '' }
+    setActiveTurnId(''); setActiveHeadingId(''); setHoverPreview(null)
+    setPanelOpen(false); setPanelRendered(false); setPinned(false); setExpandedTurnId(null)
+    window.clearTimeout(hoverCloseTimer.current); window.clearTimeout(exitTimer.current)
+    if (focusFrame.current) { cancelAnimationFrame(focusFrame.current); focusFrame.current = 0 }
+    hovered.current = false; requestedAnchor.current = ''; lastTriggerRef.current = null
+  }, [navigationScope, contentReady])
   // 固定间隔读取最新内容，连续增量不重新延后提取。
-  useEffect(() => {
+  useLayoutEffect(() => {
     const run = () => {
       extractTimer.current = 0
+      if (!viewRef.current.ready || viewRef.current.scope !== navigationScope || contentRef.current?.dataset.switching === 'true') { measuredScopeRef.current = null; setMeasuredScope(null); return }
       const extracted = extractChatOutline(contentRef.current, t('提问'))
       turnsRef.current = extracted
       setTurns(extracted)
@@ -95,9 +118,9 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
       scheduleScrollSpy()
     }
     extractLatest.current = run
-    if (!streaming) { window.clearTimeout(extractTimer.current); run() }
+    if (!streaming || measuredScopeRef.current !== navigationScope) { window.clearTimeout(extractTimer.current); run() }
     else if (!extractTimer.current) extractTimer.current = window.setTimeout(() => extractLatest.current(), STREAM_EXTRACT_THROTTLE_MS)
-  }, [contentKey, streaming, contentRef, t, scheduleScrollSpy])
+  }, [contentKey, streaming, contentRef, t, scheduleScrollSpy, navigationScope, contentReady])
   useEffect(() => {
     const pane = paneRef.current, content = contentRef.current
     if (!pane) return
@@ -133,8 +156,6 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
   useEffect(() => { setVerticalOffset(value => clampOutlineOffset(value, paneMetrics.clientHeight)) }, [paneMetrics.clientHeight])
   useEffect(() => { if (isMobile) { setPinned(false); setHoverPreview(null) } }, [isMobile])
   useEffect(() => { if (!hasOutline) { setPanelOpen(false); setPanelRendered(false); setPinned(false); setHoverPreview(null) } }, [hasOutline])
-  const navigationScope = contentKey.split(':', 1)[0]
-  useEffect(() => { setHoverPreview(null) }, [navigationScope])
   useEffect(() => {
     setHoverPreview(current => {
       if (!current) return null
@@ -171,9 +192,9 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     window.clearTimeout(hoverCloseTimer.current)
     if (focusFrame.current) { cancelAnimationFrame(focusFrame.current); focusFrame.current = 0 }
     focusOnOpen.current = moveFocus
-    if (moveFocus) setFocusRequest(value => value + 1)
+    setPanelRequest(value => value + 1)
     setHoverPreview(null)
-    lastTriggerRef.current = trigger; requestedAnchor.current = anchorId
+    lastTriggerRef.current = trigger; requestedAnchor.current = anchorId || activeTurnId
     if (anchorId) setExpandedTurnId(anchorId)
     setPanelOpen(true)
   }
@@ -190,13 +211,22 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
       if (!hovered.current && !pinnedRef.current && !containerRef.current?.contains(document.activeElement)) closePanel(false)
     }, HOVER_CLOSE_MS)
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!panelOpen || !panelRendered) return
-    if (!isMobile && !focusOnOpen.current) return
     const host = isMobile ? mobileSheetRef.current : containerRef.current
     const target = requestedAnchor.current ? host?.querySelector<HTMLButtonElement>('[data-outline-target="' + requestedAnchor.current + '"]') : host?.querySelector<HTMLButtonElement>('.ai-outline-item[aria-current], .ai-outline-item')
-    target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ block: 'nearest' }); requestedAnchor.current = ''
-  }, [panelOpen, panelRendered, isMobile, focusRequest])
+    if (isMobile || focusOnOpen.current) target?.focus({ preventScroll: true })
+    // 只滚动目录列表；scrollIntoView 可能连同正文或页面祖先一起移动。
+    const list = target?.closest<HTMLOListElement>('.ai-outline-list')
+    if (list && target && list.clientHeight > 0) {
+      const row = target.getBoundingClientRect(), viewport = list.getBoundingClientRect()
+      const scale = viewport.height > 0 ? viewport.height / (list.offsetHeight || list.clientHeight) : 1
+      const top = viewport.top + list.clientTop * scale, bottom = top + list.clientHeight * scale
+      const delta = (row.top < top ? row.top - top : row.bottom > bottom ? row.bottom - bottom : 0) / scale
+      list.scrollTop = Math.max(0, Math.min(Math.max(0, list.scrollHeight - list.clientHeight), list.scrollTop + delta))
+    }
+    requestedAnchor.current = ''
+  }, [panelOpen, panelRendered, isMobile, panelRequest])
   useEffect(() => {
     if (!isMobile || !panelOpen || !panelRendered) return
     const background = paneRef.current?.closest<HTMLElement>('.ai-chat')
@@ -239,6 +269,7 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
     })
   }, [turns, paneMetrics.clientHeight, verticalOffset])
   const effectiveExpandedTurnId = expandedTurnId ?? activeTurnId
+  const activeTurnIndex = turns.find(turn => turn.id === activeTurnId)?.index || 1
   const moveOutline = (offset: number) => setVerticalOffset(clampOutlineOffset(offset, paneMetrics.clientHeight))
   const outlineNav = <nav id={panelId} className="ai-outline-panel scrollbar-on-scroll" data-state={panelOpen ? 'open' : 'closing'} aria-label={t('对话目录')}>
     <span className="ai-outline-sheet-handle" aria-hidden="true" />
@@ -274,17 +305,18 @@ export default function AIChatNavigator({ paneRef, contentRef, mobileToolbarRef,
       onMouseEnter={() => {
         hovered.current = true; window.clearTimeout(hoverCloseTimer.current)
         const trigger = containerRef.current?.querySelector<HTMLButtonElement>('.ai-outline-tick[data-active="true"], .ai-outline-tick')
-        if (!panelOpen && trigger) openPanel(trigger, '', false)
+        if (!panelOpen && trigger) openPanel(trigger, activeTurnId, false)
       }}
       onMouseLeave={() => { hovered.current = false; scheduleHoverClose() }}
       onFocusCapture={() => window.clearTimeout(hoverCloseTimer.current)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleHoverClose() }}>
       <div className="ai-outline-rail" style={{ '--ai-outline-slots': railGroups.length } as CSSProperties} aria-label={t('对话目录')}>{railGroups.map(group => {
         const first = group[0]!, last = group[group.length - 1]!
+        const hoverTarget = group.find(turn => turn.id === activeTurnId) || (activeTurnIndex > last.index ? last : first)
         const label = group.length === 1 ? '#' + first.index + ' ' + first.label : '#' + first.index + '–#' + last.index + ' ' + t('对话目录')
         const active = group.some(turn => turn.id === activeTurnId)
         return <button key={first.id} type="button" className="ai-outline-tick" data-active={active ? 'true' : undefined} aria-label={label} aria-expanded={panelOpen} aria-controls={panelId} aria-describedby={hoverPreview?.id === first.id ? `${panelId}-preview` : undefined}
-          onMouseEnter={event => { if (!panelOpen) openPanel(event.currentTarget, first.id, false) }} onFocus={event => showPreview(first, event.currentTarget)}
+          onMouseEnter={event => { if (!pinned) openPanel(event.currentTarget, hoverTarget.id, false) }} onFocus={event => showPreview(first, event.currentTarget)}
           onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); openPanel(event.currentTarget, first.id) } }} onClick={event => {
           lastTriggerRef.current = event.currentTarget
           if (group.length > 1) openPanel(event.currentTarget, first.id)

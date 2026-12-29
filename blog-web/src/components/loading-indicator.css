@@ -1,0 +1,12 @@
+.loading-indicator { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; vertical-align: middle; color: inherit; }
+.loading-indicator-mark { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: 0 0 24px; width: 24px; height: 18px; color: var(--accent-strong, var(--accent)); }
+.loading-indicator-mark i { display: block; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .45; animation: yia-loading-point 1120ms ease-in-out infinite; }
+.loading-indicator-mark i:nth-child(2) { animation-delay: 140ms; }
+.loading-indicator-mark i:nth-child(3) { animation-delay: 280ms; }
+.loading-indicator-label { min-width: 0; }
+.loading-indicator[data-size="large"] .loading-indicator-mark { gap: 6px; width: 36px; flex-basis: 36px; height: 24px; }
+.loading-indicator[data-size="large"] .loading-indicator-mark i { width: 6px; height: 6px; }
+.state-icon-loading .loading-indicator { color: var(--accent-strong, var(--accent)); }
+@keyframes yia-loading-point { 0%, 80%, 100% { opacity: .4; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .loading-indicator-mark i { animation: none; opacity: .75; } }
+@media (forced-colors: active) { .loading-indicator-mark { color: CanvasText; } }
