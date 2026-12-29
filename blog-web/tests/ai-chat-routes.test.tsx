@@ -169,7 +169,7 @@ it('keeps the original model, draft and attachment when the server rejects a mod
   expect(state.send).not.toHaveBeenCalled()
 })
 
-it('shows model saving feedback in the existing composer status slot without adding a hint line', async () => {
+it('replaces the send shortcut with model saving feedback while keeping the full model picker mounted', async () => {
   const state = fixture(), pending = deferred<AIConversation>()
   state.select.mockReturnValueOnce(pending.promise)
   const view = await openWorkspace()
@@ -177,12 +177,17 @@ it('shows model saving feedback in the existing composer status slot without add
   const hints = view.container.querySelectorAll('.ai-composer-hint').length
   await pick(view.container, '选择模型', /^Sol/)
   const submit = view.container.querySelector<HTMLElement>('.ai-input-submit')!
-  expect(within(submit).getByRole('status').textContent).toBe('正在保存模型选择…')
-  expect(submit.querySelector('.ai-model-picker')).toBeNull()
+  const shortcut = view.container.querySelector('.ai-composer-shortcut')!
+  expect(shortcut.textContent).toBe('正在保存模型选择…')
+  expect(shortcut.getAttribute('role')).toBe('status')
+  expect(submit.querySelector('.ai-model-picker')).not.toBeNull()
+  expect(submit.querySelector('.ai-model-saving')?.textContent).toBe('正在保存模型选择…')
   expect(view.container.querySelectorAll('.ai-composer-hint')).toHaveLength(hints)
-  expect(view.container.querySelector('.ai-composer-shortcut')?.textContent).toBe('回车发送，Shift + 回车换行。')
   await act(async () => pending.resolve({ ...A, model_key: 'sol' }))
-  expect(view.container.querySelector('.ai-input-submit [role="status"]')).toBeNull()
+  expect(shortcut.textContent).toBe('回车发送，Shift + 回车换行。')
+  expect(shortcut.hasAttribute('role')).toBe(false)
+  expect(submit.querySelector('.ai-model-saving')).toBeNull()
+  expect(view.container.querySelector('.ai-model-picker-trigger')?.textContent).toBe('gpt-6.1-sol')
   expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('sol')
   expect(view.container.querySelectorAll('.ai-composer-hint')).toHaveLength(hints)
 })

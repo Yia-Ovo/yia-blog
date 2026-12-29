@@ -99,12 +99,12 @@ it('closes immediately when busy and lets an unavailable current model switch to
   expect(trigger().textContent).toContain('当前模型未启用')
   await show(); expect(document.activeElement).toBe(option('gemini'))
   await act(async () => option('gemini').click())
-  expect(trigger().textContent).toContain('Neon'); expect(changes).toHaveBeenCalledExactlyOnceWith('gemini')
+  expect(trigger().textContent).toBe('fixture-gemini'); expect(changes).toHaveBeenCalledExactlyOnceWith('gemini')
 })
 
-it('distinguishes CC and Neon with their real model IDs while preserving the default name and request keys', async () => {
+it('shows full model IDs in the trigger while keeping menu labels and request keys', async () => {
   await render({ options: [models[0]!, { id: 'gemini', name: 'CC', model: 'gemini-neon-fixture' }, { id: 'cc', name: 'Claude', model: 'gemini-4-neon-cc-format' }] })
-  expect(trigger().textContent).toBe('GPT')
+  expect(trigger().textContent).toBe('fixture')
   await show()
   expect(option('default').querySelector('.ai-model-picker-option-label > span')?.textContent).toBe('GPT')
   expect(option('default').querySelector('small')?.textContent).toBe('fixture')
@@ -122,7 +122,7 @@ it('distinguishes CC and Neon with their real model IDs while preserving the def
   expect(document.activeElement).toBe(option('gemini'))
   await act(async () => option('gemini').click())
   expect(changes).toHaveBeenLastCalledWith('gemini')
-  expect(trigger().textContent).toBe('Neon')
+  expect(trigger().textContent).toBe('gemini-neon-fixture')
   expect(trigger().hasAttribute('title')).toBe(false)
   expect(trigger().dataset.tooltip).toContain('gemini-neon-fixture')
   expect(document.activeElement).toBe(trigger())
@@ -136,7 +136,7 @@ it('shows one Sol choice for the identical default model without changing an exi
     { id: 'cc', name: 'CC', model: 'gemini-4-neon-cc-format' },
     { id: 'deepseek', name: 'DeepSeek Flash', model: 'deepseek-flash' },
   ] })
-  expect(trigger().textContent).toBe('Sol')
+  expect(trigger().textContent).toBe('gpt-6.1-sol')
   expect(trigger().dataset.modelKey).toBe('default')
   await show()
   expect(list()!.querySelectorAll('[role="option"]')).toHaveLength(4)

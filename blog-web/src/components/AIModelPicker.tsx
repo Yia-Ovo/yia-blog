@@ -16,6 +16,8 @@ interface Props {
 }
 interface Placement { left: number; top: number; width: number; maxHeight: number; above: boolean }
 
+const modelDisplayName = (option: AIModelOption) => option.model.trim() || aiModelName(option)
+
 /** AIModelPicker 保留模型绑定，仅统一选择菜单外观和键盘操作。 */
 export default function AIModelPicker({ value, options, label, title, unavailableLabel, disabled, onChange }: Props) {
   const [open, setOpen] = useState(false)
@@ -115,7 +117,7 @@ export default function AIModelPicker({ value, options, label, title, unavailabl
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show() }
       else if (event.key === 'Escape' && open) { event.preventDefault(); close(true) }
     }}>
-      <span>{selected ? aiModelName(selected) : unavailableLabel}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      <span>{selected ? modelDisplayName(selected) : unavailableLabel}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
     {open && !unavailable && placement && createPortal(<div ref={panel} id={menuID} role="listbox" aria-label={label} className="ai-model-picker-options" data-above={placement.above} style={{ left: placement.left, top: placement.top, width: placement.width, maxHeight: placement.maxHeight }} onKeyDown={navigate} onBlur={event => {
       const next = event.relatedTarget

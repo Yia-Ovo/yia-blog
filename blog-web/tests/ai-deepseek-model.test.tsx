@@ -40,7 +40,7 @@ it('reveals a server-added DeepSeek option and preserves its registered ID and t
   fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
   fireEvent.click(screen.getByRole('option', { name: 'DeepSeek deepseek-fixture' }))
   expect(screen.getByRole('button', { name: '选择模型' }).getAttribute('data-model-key')).toBe('deepseek')
-  expect(screen.getByRole('button', { name: '选择模型' }).textContent).toBe('DeepSeek')
+  expect(screen.getByRole('button', { name: '选择模型' }).textContent).toBe('deepseek-fixture')
   expect((screen.getByLabelText('未发送草稿') as HTMLInputElement).value).toBe('保留正在编辑的问题')
   fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
   expect(screen.getByRole('option', { name: 'DeepSeek deepseek-fixture' }).getAttribute('aria-selected')).toBe('true')
