@@ -5,8 +5,9 @@ import './loading-indicator.css'
 export default function LoadingIndicator({ label, className = '', size = 'small' }: {
   label?: ReactNode; className?: string; size?: 'small' | 'large'
 }) {
+  const text = typeof label === 'string' ? label.replace(/(?:\.{3}|…)+\s*$/u, '') : label
   return <span className={`loading-indicator ${className}`.trim()} data-size={size}>
+    {label !== undefined && <span className="loading-indicator-label">{text}</span>}
     <span className="loading-indicator-mark" aria-hidden="true"><i /><i /><i /></span>
-    {label !== undefined && <span className="loading-indicator-label">{label}</span>}
   </span>
 }

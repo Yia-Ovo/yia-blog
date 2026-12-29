@@ -46,7 +46,7 @@ async function change(selector: string, text: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, text); element.dispatchEvent(new Event('input', { bubbles: true })) })
 }
 
-it('keeps the reading icon in place and hides the composer without losing the original answer or drafts', async () => {
+it('keeps reading only in the toolbar and hides the composer without losing the original answer or drafts', async () => {
   const { saved, bodies } = existingModelChat()
   await open()
   await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
@@ -61,12 +61,18 @@ it('keeps the reading icon in place and hides the composer without losing the or
   for (const control of [button, container.querySelector('.ai-focus-toggle')!, container.querySelector('.ai-workspace-tools summary')!]) {
     expect(control.getAttribute('data-tooltip')).toBe(control.getAttribute('aria-label'))
   }
+  const controls = container.querySelector<HTMLDetailsElement>('.ai-workspace-tools')!
+  await act(async () => controls.querySelector<HTMLElement>('summary')!.click())
+  expect(controls.open).toBe(true)
+  expect(controls.textContent).not.toContain('专注阅读')
+  expect(container.querySelectorAll('.ai-reading-toggle')).toHaveLength(1)
   await act(async () => button.click())
   expect(form.hidden).toBe(true)
   expect(container.querySelector('.ai-reading-toggle')).toBe(button)
   expect(button.querySelector('svg')).toBe(icon)
   expect(button.getAttribute('aria-pressed')).toBe('true')
   expect(button.getAttribute('data-tooltip')).toBe('继续提问')
+  expect(controls.textContent).not.toContain('继续提问')
   expect(container.querySelector('#ai-question')).toBe(field); expect(field.value).toBe('未发送的阅读草稿')
   expect(container.querySelector('.ai-answer')).toBe(answer); expect(answer.textContent).toBe(text)
   await act(async () => button.click())

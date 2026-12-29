@@ -57,6 +57,7 @@ blog-server/uploads/
 /deploy/ubuntu/*
 !/deploy/ubuntu/README.md
 !/deploy/ubuntu/README-quote.md
+!/deploy/ubuntu/README-ai-models.md
 !/deploy/ubuntu/bootstrap-admin.sh
 !/deploy/ubuntu/check.sh
 !/deploy/ubuntu/config.prod.example.yaml

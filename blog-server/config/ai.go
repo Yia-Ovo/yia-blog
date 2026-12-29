@@ -9,25 +9,26 @@ import (
 
 // AIConfig 的目录不属于网站静态目录；管理员白名单为空时禁止使用。
 type AIConfig struct {
-	Enabled                  bool           `yaml:"enabled"`
-	BaseURL                  string         `yaml:"base_url"`
-	APIKey                   string         `yaml:"api_key" json:"-"`
-	Model                    string            `yaml:"model"`
-	Gemini                   AIGeminiConfig    `yaml:"gemini"`
-	CC                       AICCConfig        `yaml:"cc"`
-	WebSearch                AIWebSearchConfig `yaml:"web_search"`
-	AllowedAdminIDs          []uint64          `yaml:"allowed_admin_ids"`
-	AllowAllAdmins           bool           `yaml:"allow_all_admins"`            // true 时启用账号均可聊天，仍不能自动读取个人资料。
-	PrivateKnowledgeAdminIDs []uint64       `yaml:"private_knowledge_admin_ids"` // 为空时不给任何账号资料权限。
-	DataDir                  string         `yaml:"data_dir"`
-	SharedDir                string         `yaml:"shared_dir"`
-	KnowledgeDir             string         `yaml:"knowledge_dir"`
-	ImportsDir               string         `yaml:"imports_dir"`
-	BridgeDir                string         `yaml:"bridge_dir"`
-	WorkspaceDir             string         `yaml:"workspace_dir"`
-	WorkerEnabled            bool           `yaml:"worker_enabled"`
-	WorkerKey                string         `yaml:"-" json:"-"`
-	DailyLimit               int            `yaml:"daily_limit"`
+	Enabled                  bool                      `yaml:"enabled"`
+	BaseURL                  string                    `yaml:"base_url"`
+	APIKey                   string                    `yaml:"api_key" json:"-"`
+	Model                    string                    `yaml:"model"`
+	Gemini                   AIGeminiConfig            `yaml:"gemini"`
+	CC                       AICCConfig                `yaml:"cc"`
+	Models                   []AIRegisteredModelConfig `yaml:"models"`
+	WebSearch                AIWebSearchConfig         `yaml:"web_search"`
+	AllowedAdminIDs          []uint64                  `yaml:"allowed_admin_ids"`
+	AllowAllAdmins           bool                      `yaml:"allow_all_admins"`            // true 时启用账号均可聊天，仍不能自动读取个人资料。
+	PrivateKnowledgeAdminIDs []uint64                  `yaml:"private_knowledge_admin_ids"` // 为空时不给任何账号资料权限。
+	DataDir                  string                    `yaml:"data_dir"`
+	SharedDir                string                    `yaml:"shared_dir"`
+	KnowledgeDir             string                    `yaml:"knowledge_dir"`
+	ImportsDir               string                    `yaml:"imports_dir"`
+	BridgeDir                string                    `yaml:"bridge_dir"`
+	WorkspaceDir             string                    `yaml:"workspace_dir"`
+	WorkerEnabled            bool                      `yaml:"worker_enabled"`
+	WorkerKey                string                    `yaml:"-" json:"-"`
+	DailyLimit               int                       `yaml:"daily_limit"`
 }
 
 // AIGeminiConfig 仅由服务器配置普通API通道；默认关闭，不读取电脑Claude凭据。
@@ -65,6 +66,14 @@ func (c AIWebSearchConfig) IsEnabled() bool {
 
 // Effective 仅补充助手自身默认值；环境密钥优先于本地配置，禁用状态不会自动开启。
 func (c AIConfig) Effective() AIConfig {
+	// 扩展通道只读取明确指定的环境变量，不复用其它服务商凭据。
+	if c.Models != nil {
+		models := make([]AIRegisteredModelConfig, len(c.Models))
+		for index, model := range c.Models {
+			models[index] = model.effective()
+		}
+		c.Models = models
+	}
 	if c.SharedDir == "" && c.DataDir != "" {
 		c.SharedDir = filepath.Join(filepath.Dir(c.DataDir), "shared")
 	}

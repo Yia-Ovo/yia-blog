@@ -195,6 +195,7 @@ func NewContainer(
 	if providers.ccProvider != nil {
 		c.AIApp.ConfigureCC(providers.ccProvider, providers.ccModel)
 	}
+	configureRegisteredAIModels(c.AIApp, ai)
 	if ai.Enabled && ai.WebSearch.IsEnabled() && (ai.WebSearch.Provider == consts.AIWebSearchProviderDuckDuckGo || ai.WebSearch.APIKey != "") {
 		c.AIApp.ConfigureWebSearch(infraRepo.NewAIWebSearchHTTPRepo(ai.WebSearch.Provider, ai.WebSearch.APIKey), ai.WebSearch.MaxResults)
 	}

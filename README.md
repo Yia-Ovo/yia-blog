@@ -68,6 +68,8 @@ Yia Blog 使用 Go 和 React 开发，把文章创作、小说阅读、技术资
 
 模型选择来自服务器配置，API 密钥保存在后端。网页聊天由所选模型回答；共享历史提供参考上下文，各端继续处理自己的新消息。
 
+独立模型可通过 `ai.models` 注册，支持 Responses、Chat Completions、Gemini 与 Messages 接口，密钥引用服务端环境变量。DeepSeek Flash 的配置及密钥写入方式见[模型配置指南](deploy/ubuntu/README-ai-models.md)；启用后网页、手机和云端 `yia-chat --model deepseek` 使用同一注册选项。
+
 ### 电脑桥接
 
 电脑端需要 Windows、Python、可用的 Codex CLI 和本项目源码，并能够访问同一个站点。首次连接由满足上述权限的账号在网页生成一次性配对码，再通过仓库中的 [安装脚本](https://github.com/Yia-Ovo/yia-blog/blob/main/blog-server/tools/codex-sync/install-bridge.ps1) 完成配对；安装时按实际路径指定 `-Project` 与 `-Python` 参数，并指定自己的站点地址；安装后在 Windows 登录时启动同步程序。

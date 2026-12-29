@@ -12,6 +12,7 @@ Environment=APP_ENV=prod
 Environment=ETCD_ADDR=
 Environment=GOMEMLIMIT=96MiB
 Environment=TZ=Asia/Shanghai
+EnvironmentFile=-/etc/yia-blog/model-keys.env
 ExecStart=/srv/yia-blog/current/blog-server -c /etc/yia-blog/config.prod.yaml
 Restart=on-failure
 RestartSec=5

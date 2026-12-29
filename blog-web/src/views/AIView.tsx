@@ -849,7 +849,6 @@ function AIWorkspace() {
               <details className="ai-workspace-tools"><summary aria-label={t('会话控制')} data-tooltip={t('会话控制')}>⋯</summary><div className="ai-workspace-tools-menu">
                 {isMobile && <button type="button" className="ai-tool-button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); toggleFocus() }}>{t(layout.focusMode ? '退出专注' : '进入专注')}</button>}
                 {isCompactMobile && <AIAnswerStyleToggle inMenu />}
-                <button type="button" className="ai-tool-button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); toggleReading() }}>{t(readingMode ? '继续提问' : '专注阅读')}</button>
                 {!isMobile && bridgePanel}
                 {selected && !originalMode && !importUnavailable && <button type="button" className="ai-tool-button" aria-label={t('删除对话')} disabled={waiting || sending} onClick={() => { void remove() }}><UiIcon name="trash" size={16} />{t('删除对话')}</button>}
               </div></details>
