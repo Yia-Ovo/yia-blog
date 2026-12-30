@@ -296,6 +296,31 @@ it('retains an unsent model choice when reopening the same study through project
   expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('gemini')
 })
 
+it('keeps the model menu focused when the delayed cloud-open frame runs', async () => {
+  const frames = new Map<number, FrameRequestCallback>()
+  let nextFrame = 0
+  vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+    frames.set(++nextFrame, callback)
+    return nextFrame
+  }))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => frames.delete(id)))
+  setupWorkspace([chat('cloud_model_focus_01', topic, link.link_id, 'cc')])
+  const view = await openWorkspace()
+  await act(async () => screen.getByRole('button', { name: '云端继续刷题' }).click())
+  await act(async () => screen.getByRole('button', { name: '选择模型' }).click())
+  const focusedOption = document.activeElement
+  expect(focusedOption?.getAttribute('role')).toBe('option')
+  await act(async () => {
+    const pending = [...frames.values()]
+    frames.clear()
+    for (const callback of pending) callback(performance.now())
+  })
+  expect(document.activeElement).toBe(focusedOption)
+  expect(screen.getByRole('listbox', { name: '选择模型' })).toBeTruthy()
+  await act(async () => screen.getByRole('option', { name: /Neon/ }).click())
+  expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('gemini')
+})
+
 it('does not expose a previous account project draft when the panel identity changes in place', async () => {
   vi.spyOn(aiProjectLinkApi, 'detail').mockResolvedValue({ link, handoffs: [], inputs: [] })
   const view = render(<AIProjectLinkChat linkId={link.link_id} adminToken="study-test-token" initialLink={link} />)

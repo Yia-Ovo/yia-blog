@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve()
@@ -267,16 +268,19 @@ class NativeFixture:
         self.sentinel.write_text('isolated fixture sentinel', encoding='utf-8')
         return self
 
-    def state(self):
+    def state(self, predicate=None):
         path = self.folder / 'backend-state.json'
-        if not path.exists():
+        try:
+            state = json.loads(path.read_text(encoding='utf-8'))
+        except (FileNotFoundError, PermissionError):
+            # Windows 原子替换期间可能暂时拒绝读取；仍受调用方原有等待期限约束。
             return None
-        return json.loads(path.read_text(encoding='utf-8'))
+        return state if predicate is None or predicate(state) else None
 
     def initialize(self):
         result = self.desktop.call(1, 'initialize', {'clientInfo': {'name': 'isolated-test-desktop'}, 'capabilities': {'experimentalApi': True}})
         self.desktop.send({'method': 'initialized', 'params': {}})
-        state = wait_until(lambda: self.state() if self.state() and self.state()['child_pid'] else None, 'fake child PID marker')
+        state = wait_until(lambda: self.state(lambda value: value['child_pid']), 'fake child PID marker')
         self.handles['child'] = OwnedNativeProcess(state['child_pid'])
         return result
 
@@ -332,6 +336,39 @@ def native_fixture():
         fixture.close()
 
 
+class NativeFixtureStateTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = NativeFixture()
+        self.addCleanup(self.fixture.close)
+
+    def test_transient_state_read_denial_recovers_within_existing_wait(self):
+        with patch.object(Path, 'read_text', side_effect=[PermissionError(13, 'Sharing violation'),
+                                                        '{"child_pid": 17}']) as read:
+            state = wait_until(lambda: self.fixture.state(lambda value: value['child_pid']), 'fake child PID marker')
+        self.assertEqual(state, {'child_pid': 17})
+        self.assertEqual(read.call_count, 2)
+
+    def test_persistent_state_read_denial_still_hits_existing_deadline(self):
+        with patch.object(Path, 'read_text', side_effect=PermissionError(13, 'Sharing violation')):
+            with patch.object(time, 'monotonic', side_effect=[0, 8]):
+                with self.assertRaisesRegex(AssertionError, 'Timed out waiting for fake child PID marker'):
+                    wait_until(lambda: self.fixture.state(lambda value: value['child_pid']), 'fake child PID marker')
+
+    def test_pending_state_predicate_uses_one_snapshot(self):
+        with patch.object(Path, 'read_text', side_effect=['{"child_pid": 0}', '{"child_pid": 17}']) as read:
+            self.assertIsNone(self.fixture.state(lambda value: value['child_pid']))
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(self.fixture.state(lambda value: value['child_pid']), {'child_pid': 17})
+
+    def test_missing_state_is_pending(self):
+        self.assertIsNone(self.fixture.state())
+
+    def test_invalid_state_json_is_not_treated_as_pending(self):
+        with patch.object(Path, 'read_text', return_value='{'):
+            with self.assertRaises(json.JSONDecodeError):
+                self.fixture.state()
+
+
 @unittest.skipUnless(os.name == 'nt', 'Windows native IPC and process Job integration')
 class WindowsNativeIntegrationTests(unittest.TestCase):
     def test_shared_client_dpapi_initialize_id_fields_approval_and_disconnect(self):
@@ -375,7 +412,7 @@ class WindowsNativeIntegrationTests(unittest.TestCase):
             one.process.close()
             self.assertTrue(one.closed.wait(3))
             self.assertEqual(fixture.desktop.call(10, 'test/ping')['nativePid'], initialized['nativePid'])
-            state = wait_until(lambda: fixture.state() if fixture.state()['approval_answers'] == 2 else None, 'desktop approval replies')
+            state = wait_until(lambda: fixture.state(lambda value: value['approval_answers'] == 2), 'desktop approval replies')
             self.assertEqual(state['initialize_calls'], 1)
             self.assertEqual(state['initialized_calls'], 1)
             self.assertNotIn('synthetic-thread-one', state['unsubscribe_counts'])

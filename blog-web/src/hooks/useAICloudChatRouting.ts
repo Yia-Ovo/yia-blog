@@ -70,6 +70,15 @@ export default function useAICloudChatRouting(options: Options) {
       current.modelChoice.current = { revision: current.modelChoice.current.revision + 1, pending: null }
       current.setModelKey(target.model_key || 'sol')
       apply(value)
+      const focusRevision = revision.current
+      requestAnimationFrame(() => {
+        if (!latest.current.alive.current || focusRevision !== revision.current) return
+        const question = document.getElementById('ai-question')
+        // 延迟聚焦只服务于默认输入，不抢走已转移到模型菜单等控件的焦点。
+        if (document.activeElement === document.body || document.activeElement === question) {
+          question?.focus({ preventScroll: true })
+        }
+      })
     })
   }
 

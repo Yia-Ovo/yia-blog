@@ -278,7 +278,6 @@ function AIWorkspace() {
       setImportSelected(''); setImportHistory(null); setOriginImportID(''); setLocalContinuation(false)
       setInput(draft)
       setContextMode(target.context_mode); setError(''); setImportError('')
-      requestAnimationFrame(() => document.getElementById('ai-question')?.focus({ preventScroll: true }))
     })
   }
 
