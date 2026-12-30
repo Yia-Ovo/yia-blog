@@ -217,5 +217,5 @@ Ubuntu 的 `test_backup.py`、`test_nginx_preflight.py` 和 `test_nginx_rate_lim
 - **部署与独立回滚**：[deployment_cli.py](deployment_cli.py) 使用参数化计划和运行目录，默认只离线校验/生成可审閱脚本；显式 `--execute` 才向已连接的受控会话提交。部署和回滚分别绑定新鲜来源、目标、受保护配置和二进制 SHA，不能把离线生成说成已上线。计划中不包含密码或Key。
 - 部署 CLI 的 `RELEASE_ACTIVATED` 仅表示 Go 进程、存活和核心只读接口验收；当前不负责语录服务切换。涉及 `quote-service/` 运行源码或依赖变化时，仍须按变更矩阵与 `deploy/ubuntu/README-quote.md` 独立准备依赖、重启、健康检查和回退，不能假定更改 `current` 软链就更新了已运行的语录进程。
 - **配置只读预检**：在 `blog-server/` 内运行 `go run ./cmd/devcheck -config-only -json -config <配置路径>`，只检查生产监听、pprof、连接字段、JWT、CORS、时长和扩展模型配置，不连接数据库/Redis/模型或创建日志目录，不打印配置值和密钥。正常 `devcheck` 仍保留原有只读连接冒烟，两种模式结果分别说明。
-- **远程治理**：必需检查、分支保护与环境审批由有权限的 GitHub 账号确认；本机安装工具和新增 workflow 不代表已启用远程保护。未提交的代码不能用旧 Actions 结果作为通过证明。
+- **远程治理与 PR 协作**：`main` 通过 PR 合并，必须通过第 7.1 节全部 9 项检查并基于最新主分支验证；个人仓库不要求额外审批人，保留防删除、防强推和无 bypass。规则须由有权限账号配置并回读确认，必需检查绑定真实 GitHub Actions 来源和精确检查名称。本机安装工具、新增 workflow 和旧提交绿灯不能替代当前提交的远程回执；任务分支的提交、推送和合并遵守用户当前授权范围。
 - **M 系列业务修复**：记忆保存、隔离、原文检索及恢复另立任务，工程 CI 扩面和等价拆分不改变其业务规则或存储格式。
