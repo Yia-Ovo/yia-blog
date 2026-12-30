@@ -2,6 +2,12 @@ name: Release safeguards
 
 on:
   workflow_dispatch:
+    inputs:
+      use_local_runner:
+        description: Use approved temporary self-hosted runners
+        required: false
+        default: false
+        type: boolean
   pull_request:
   push:
     branches: [main]
@@ -15,7 +21,7 @@ env:
 jobs:
   release-contract:
     name: Release contract (${{ matrix.os }})
-    runs-on: ${{ matrix.image }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON(matrix.runner_labels) || matrix.image }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -24,8 +30,10 @@ jobs:
         include:
           - os: ubuntu-latest
             image: ubuntu-24.04
+            runner_labels: '["self-hosted","linux","x64","yia-notice-ci-linux"]'
           - os: windows-latest
             image: windows-2022
+            runner_labels: '["self-hosted","windows","x64","yia-notice-ci-windows"]'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -53,7 +61,7 @@ jobs:
 
   frontend-build:
     name: Frontend build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -78,7 +86,7 @@ jobs:
 
   backend-build:
     name: Backend test and build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -110,7 +118,7 @@ jobs:
 
   repo-guard:
     name: Repository structure guard and codex-sync tests
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -139,7 +147,7 @@ jobs:
 
   project-link-build:
     name: Project-link CLI test and build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -161,7 +169,7 @@ jobs:
 
   windows-native:
     name: Windows native IPC and launcher contracts
-    runs-on: windows-2022
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","windows","x64","yia-notice-ci-windows"]') || 'windows-2022' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -182,7 +190,7 @@ jobs:
 
   quote-tests:
     name: Quote service isolated tests
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -213,7 +221,7 @@ jobs:
 
   nginx-template:
     name: Nginx isolated rate-limit integration
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.use_local_runner && fromJSON('["self-hosted","linux","x64","yia-notice-ci-linux"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
