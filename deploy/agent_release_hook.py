@@ -22,7 +22,7 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 MAX_INPUT = 64 << 10
 SHELL_TOOLS = {"Bash", "PowerShell", "powershell", "exec_command", "shell_command"}
 REQUIRED = {"frontendbuilddir", "frontendbuildproof", "cdnmanifest", "cdnacceptance", "publiccdnorigin"}
-OPTIONAL = {"outputroot"}
+OPTIONAL = {"outputroot", "backendgoexecutable", "backendcacheroot", "backendmodulecache", "backendtemproot", "backendallowedskips"}
 READ_COMMANDS = {
     "get-content", "get-childitem", "get-item", "get-filehash", "test-path",
     "resolve-path", "select-string", "rg", "cat", "type", "echo", "write-output",

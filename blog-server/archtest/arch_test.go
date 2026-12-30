@@ -14,6 +14,7 @@ import (
 // TestDDDArchitectureGuardrails 静态校验 blog-server 的 DDD 四层单向依赖约束与历史技术债棘轮。
 // 放在独立包 archtest 中，可在 `go test ./...` 中自动执行，且不耦合业务包编译。
 func TestDDDArchitectureGuardrails(t *testing.T) {
+	checkExtendedArchitecture(t)
 	serverRoot, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatalf("resolve blog-server root: %v", err)
@@ -119,16 +120,7 @@ func TestDDDArchitectureGuardrails(t *testing.T) {
 				"blog-server/infra/model": true,
 				"gorm.io/gorm":            true,
 			},
-			allowlist: map[string]bool{
-				"domain/do/comment_do.go":                  true,
-				"domain/repo/admin_repo.go":                true,
-				"domain/repo/article_repo.go":              true,
-				"domain/repo/category_repo.go":             true,
-				"domain/repo/comment_repo.go":              true,
-				"domain/repo/user_repo.go":                 true,
-				"domain/service/article_domain_service.go": true,
-				"domain/service/user_domain_service.go":    true,
-			},
+			allowlist: map[string]bool{},
 		},
 		{
 			name:      "app/service must not add new direct coupling to api/dto (use Command structs)",
@@ -136,29 +128,7 @@ func TestDDDArchitectureGuardrails(t *testing.T) {
 			importSet: map[string]bool{
 				"blog-server/api/dto": true,
 			},
-			allowlist: map[string]bool{
-				"app/service/admin_app_service.go":                        true,
-				"app/service/ai_app_service.go":                           true,
-				"app/service/ai_bridge_app_service.go":                    true,
-				"app/service/ai_bridge_attachment_app_service.go":         true,
-				"app/service/ai_bridge_attachment_preview_app_service.go": true,
-				"app/service/ai_bridge_review_app_service.go":             true,
-				"app/service/ai_fork_app_service.go":                      true,
-				"app/service/ai_import_app_service.go":                    true,
-				"app/service/ai_workspace_app_service.go":                 true,
-				"app/service/appearance_app_service.go":                   true,
-				"app/service/article_app_service.go":                      true,
-				"app/service/article_image_app_service.go":                true,
-				"app/service/article_management_app_service.go":           true,
-				"app/service/avatar_app_service.go":                       true,
-				"app/service/category_app_service.go":                     true,
-				"app/service/comment_app_service.go":                      true,
-				"app/service/comment_moderation_app_service.go":           true,
-				"app/service/news_app_service.go":                         true,
-				"app/service/traffic_app_service.go":                      true,
-				"app/service/user_app_service.go":                         true,
-				"app/service/weather_app_service.go":                      true,
-			},
+			allowlist: map[string]bool{},
 		},
 	}
 

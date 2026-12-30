@@ -1,6 +1,7 @@
 package service
 
 import (
+	"blog-server/domain/do"
 	"context"
 	"errors"
 	"testing"
@@ -9,23 +10,22 @@ import (
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 type loginUserRepo struct {
 	repo.UserMysqlRepo
-	user               *model.UserModel
+	user               *do.UserDO
 	queryErr, auditErr error
 	loginAt            *time.Time
 	writes             int
 }
 
-func (r *loginUserRepo) FindUserByNickname(context.Context, string) (*model.UserModel, error) {
+func (r *loginUserRepo) FindUserByNickname(context.Context, string) (*do.UserDO, error) {
 	return r.user, r.queryErr
 }
-func (r *loginUserRepo) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *loginUserRepo) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	return r.user, r.queryErr
 }
 func (r *loginUserRepo) UpdateLastLoginInfo(_ context.Context, _ uint64, at *time.Time) error {
@@ -41,17 +41,17 @@ func TestUserLoginErrorSemantics(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name     string
-		user     *model.UserModel
+		user     *do.UserDO
 		queryErr error
 		want     common.Errno
 	}{
 		{"missing", nil, nil, common.LoginPasswordErr},
-		{"empty-record", &model.UserModel{}, nil, common.LoginPasswordErr},
+		{"empty-record", &do.UserDO{}, nil, common.LoginPasswordErr},
 		{"query-failure", nil, errors.New("unavailable"), common.UserQueryErr},
-		{"wrong-password", &model.UserModel{ID: 7, Status: consts.UserStatusEnabled, Password: string(hash)}, nil, common.LoginPasswordErr},
-		{"disabled", &model.UserModel{ID: 7, Status: consts.UserStatusDisabled}, nil, common.UserAccountDisabledErr},
-		{"locked", &model.UserModel{ID: 7, Status: consts.UserStatusLocked}, nil, common.LoginAccountLockedErr},
-		{"invalid-status", &model.UserModel{ID: 7, Status: 99}, nil, common.UserAccountDisabledErr},
+		{"wrong-password", &do.UserDO{ID: 7, Status: consts.UserStatusEnabled, Password: string(hash)}, nil, common.LoginPasswordErr},
+		{"disabled", &do.UserDO{ID: 7, Status: consts.UserStatusDisabled}, nil, common.UserAccountDisabledErr},
+		{"locked", &do.UserDO{ID: 7, Status: consts.UserStatusLocked}, nil, common.LoginAccountLockedErr},
+		{"invalid-status", &do.UserDO{ID: 7, Status: 99}, nil, common.UserAccountDisabledErr},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &loginUserRepo{user: tt.user, queryErr: tt.queryErr}
@@ -70,7 +70,7 @@ func TestUserLoginRecordsCurrentTime(t *testing.T) {
 	}
 	old := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, auditErr := range []error{nil, errors.New("audit unavailable")} {
-		r := &loginUserRepo{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled, Password: string(hash), LastLoginAt: &old}, auditErr: auditErr}
+		r := &loginUserRepo{user: &do.UserDO{ID: 7, Status: consts.UserStatusEnabled, Password: string(hash), LastLoginAt: &old}, auditErr: auditErr}
 		before := time.Now()
 		user, err := NewUserDomainService(r).Login(context.Background(), "user", "correct-password")
 		after := time.Now()

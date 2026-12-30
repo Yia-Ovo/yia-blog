@@ -39,6 +39,37 @@ describe('renderAIAnswer semantic hierarchy', () => {
     expect(html).not.toContain('<img')
   })
 
+  it('colors correct and incorrect verdicts without marking question prompts', () => {
+    const source = [
+      '关于数据安全，下列说法正确的有：',
+      '',
+      '- A. 正确：甲',
+      '- B. 错误：乙',
+      '',
+      'C. 正确：丙',
+      '',
+      'D. 错误：丁',
+      '',
+      '**第 20 题｜正确答案 A｜你的选择 B**',
+    ].join('\n')
+    const host = document.createElement('div')
+    host.innerHTML = renderAIAnswer(source)
+
+    const prompt = host.querySelectorAll('p')[0]!
+    expect(prompt.textContent).toContain('正确')
+    expect(prompt.querySelector('.ai-verdict-correct')).toBeNull()
+
+    const correct = host.querySelector<HTMLLIElement>('li[data-verdict="correct"]')!
+    const incorrect = host.querySelector<HTMLLIElement>('li[data-verdict="incorrect"]')!
+    expect(correct.querySelector('.ai-option-label')?.textContent).toBe('A.')
+    expect(correct.querySelector('.ai-verdict-correct')?.textContent).toBe('正确')
+    expect(incorrect.querySelector('.ai-option-label')?.textContent).toBe('B.')
+    expect(incorrect.querySelector('.ai-verdict-wrong')?.textContent).toBe('错误')
+    expect(host.querySelector('p[data-verdict="correct"] .ai-verdict-correct')?.textContent).toBe('正确')
+    expect(host.querySelector('p[data-verdict="incorrect"] .ai-verdict-wrong')?.textContent).toBe('错误')
+    expect(host.querySelector('p.ai-lead-heading .ai-verdict-correct')?.textContent).toBe('正确答案')
+  })
+
   it('renders CJK bold spans adjacent to punctuation without touching code blocks or inline code', () => {
     const source = [
       '**重点方向是补AI应用能力。**纯算法、模型训练岗位目前与你已有经历距离较大。',

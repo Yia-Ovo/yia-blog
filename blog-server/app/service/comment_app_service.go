@@ -1,9 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -128,7 +127,7 @@ func (c *CommentAppService) GetCommentByID(ctx context.Context, commentID uint64
 
 // ListPublicComments 公开评论分页查询用例：可见范围由领域强制为"仅已通过"，
 // 结果在本层转换为 CommentVO，把邮箱、IP、User-Agent、审核状态挡在响应之外。
-func (c *CommentAppService) ListPublicComments(ctx context.Context, q *CommentListQuery) ([]dto.CommentVO, int64, error) {
+func (c *CommentAppService) ListPublicComments(ctx context.Context, q *CommentListQuery) ([]appresult.CommentResult, int64, error) {
 	if q == nil {
 		logger.Warn("[APP] 公开评论分页查询参数为空")
 		return nil, 0, common.ParamErr
@@ -150,17 +149,17 @@ func (c *CommentAppService) ListPublicComments(ctx context.Context, q *CommentLi
 	if err != nil {
 		return nil, 0, err
 	}
-	return convert.CommentDOListToVOList(list), total, nil
+	return appresult.CommentListFromDO(list), total, nil
 }
 
 // GetPublicComment 公开评论详情用例：未通过审核的评论由领域按"不存在"处理，
 // 通过审核的评论在本层转换为脱敏后的 CommentVO。
-func (c *CommentAppService) GetPublicComment(ctx context.Context, commentID uint64) (*dto.CommentVO, error) {
+func (c *CommentAppService) GetPublicComment(ctx context.Context, commentID uint64) (*appresult.CommentResult, error) {
 	comment, err := c.commentDomainService.GetPublicComment(ctx, commentID)
 	if err != nil {
 		return nil, err
 	}
-	return convert.CommentDOToVO(comment), nil
+	return appresult.CommentFromDO(comment), nil
 }
 
 // UpdateComment 编辑评论：调用领域服务 + 清理缓存

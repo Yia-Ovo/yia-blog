@@ -1,7 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appcommand "blog-server/app/command"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/common/utils/logger"
@@ -40,7 +41,7 @@ func NewArticleAppService(
 }
 
 // CreateArticle 创建文章：调用领域服务
-func (s *ArticleAppService) CreateArticle(ctx context.Context, userID uint64, req *dto.CreateArticleReq) error {
+func (s *ArticleAppService) CreateArticle(ctx context.Context, userID uint64, req *appcommand.CreateArticleCommand) error {
 	if req == nil {
 		logger.Warn("创建文章参数为空")
 		return common.ParamErr
@@ -76,7 +77,7 @@ func (s *ArticleAppService) CreateArticle(ctx context.Context, userID uint64, re
 }
 
 // AdminCreateArticle 创建文章（管理员）：作者 = 当前管理员（admin_id=adminID, user_id=0）
-func (s *ArticleAppService) AdminCreateArticle(ctx context.Context, adminID uint64, req *dto.CreateArticleReq) error {
+func (s *ArticleAppService) AdminCreateArticle(ctx context.Context, adminID uint64, req *appcommand.CreateArticleCommand) error {
 	if req == nil {
 		logger.Warn("创建文章参数为空")
 		return common.ParamErr
@@ -111,7 +112,7 @@ func (s *ArticleAppService) AdminCreateArticle(ctx context.Context, adminID uint
 }
 
 // ListArticleByPage 分页查询文章
-func (s *ArticleAppService) ListArticleByPage(ctx context.Context, req *dto.ArticlePageQuery) (*dto.PageResult, error) {
+func (s *ArticleAppService) ListArticleByPage(ctx context.Context, req *appcommand.ArticlePageCommand) (*appresult.PageResult, error) {
 	if req == nil {
 		logger.Warn("文章分页查询参数为空")
 		return nil, common.ParamErr
@@ -159,7 +160,7 @@ func (s *ArticleAppService) ListArticleByPage(ctx context.Context, req *dto.Arti
 
 	// 查询与响应共用 Domain 归一化后的分页值，原始请求可能为 0 或超出上限。
 	pages := (total + int64(query.PageSize) - 1) / int64(query.PageSize)
-	return &dto.PageResult{
+	return &appresult.PageResult{
 		Total:    total,
 		Pages:    int(pages),
 		List:     respList,
@@ -212,7 +213,7 @@ func (s *ArticleAppService) GetArticleById(ctx context.Context, id uint64) (map[
 }
 
 // UpdateArticle 更新文章（普通用户）：仅能更新本人文章
-func (s *ArticleAppService) UpdateArticle(ctx context.Context, userID uint64, req *dto.UpdateArticleReq) error {
+func (s *ArticleAppService) UpdateArticle(ctx context.Context, userID uint64, req *appcommand.UpdateArticleCommand) error {
 	if req.ID <= 0 {
 		logger.Warn("文章ID非法")
 		return common.ParamErr
@@ -232,7 +233,7 @@ func (s *ArticleAppService) UpdateArticle(ctx context.Context, userID uint64, re
 }
 
 // AdminUpdateArticle 编排管理员文章更新，范围由领域层按当前角色核验。
-func (s *ArticleAppService) AdminUpdateArticle(ctx context.Context, adminID uint64, req *dto.UpdateArticleReq) error {
+func (s *ArticleAppService) AdminUpdateArticle(ctx context.Context, adminID uint64, req *appcommand.UpdateArticleCommand) error {
 	if req == nil || req.ID <= 0 {
 		logger.Warn("文章ID非法")
 		return common.ParamErr
@@ -288,7 +289,7 @@ func (s *ArticleAppService) AdminDeleteArticle(ctx context.Context, adminID uint
 }
 
 // buildArticleUpdateDO 从更新请求构建领域对象（不含作者字段，作者由归属校验/既有行决定）
-func buildArticleUpdateDO(req *dto.UpdateArticleReq) *do.ArticleDO {
+func buildArticleUpdateDO(req *appcommand.UpdateArticleCommand) *do.ArticleDO {
 	return &do.ArticleDO{
 		ID:            req.ID,
 		Title:         req.Title,
@@ -313,7 +314,7 @@ type authorRef struct {
 
 // resolveAuthor 按作者引用（user_id/admin_id 二选一，非零者为作者）实时关联作者信息。
 // 作者不存在或查询失败时返回 nil（响应中为 null），不影响文章本身的读取。
-func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID uint64) *dto.AuthorInfo {
+func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID uint64) *appresult.AuthorInfoResult {
 	switch {
 	case userID != 0:
 		userDO, err := s.userDomainService.FindUserByID(ctx, userID)
@@ -321,7 +322,7 @@ func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID u
 			logger.Warn("加载文章作者信息失败（用户）", zap.Uint64("user_id", userID), zap.Error(err))
 			return nil
 		}
-		return &dto.AuthorInfo{
+		return &appresult.AuthorInfoResult{
 			Type:      consts.AuthorTypeUser,
 			Name:      userDO.NickName,
 			Avatar:    userDO.Avatar,
@@ -334,7 +335,7 @@ func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID u
 			return nil
 		}
 		// Remark 是后台内部备注，不能作为公开作者签名输出。
-		return &dto.AuthorInfo{
+		return &appresult.AuthorInfoResult{
 			Type:   consts.AuthorTypeAdmin,
 			Name:   adminDO.AdminName,
 			Avatar: adminDO.Avatar,
@@ -345,7 +346,7 @@ func (s *ArticleAppService) resolveAuthor(ctx context.Context, userID, adminID u
 }
 
 // resolvePageAuthors 每类作者只批量读取一次；资料不进入分页缓存，缺失或查询失败保持 null。
-func (s *ArticleAppService) resolvePageAuthors(ctx context.Context, articles []articleListItem) map[authorRef]*dto.AuthorInfo {
+func (s *ArticleAppService) resolvePageAuthors(ctx context.Context, articles []articleListItem) map[authorRef]*appresult.AuthorInfoResult {
 	users, admins := make(map[uint64]struct{}), make(map[uint64]struct{})
 	userIDs, adminIDs := make([]uint64, 0), make([]uint64, 0)
 	for _, article := range articles {
@@ -380,20 +381,20 @@ func (s *ArticleAppService) resolvePageAuthors(ctx context.Context, articles []a
 			adminProfiles = profiles
 		}
 	}
-	authors := make(map[authorRef]*dto.AuthorInfo, len(articles))
+	authors := make(map[authorRef]*appresult.AuthorInfoResult, len(articles))
 	for _, article := range articles {
 		ref := authorRef{userID: article.UserID, adminID: article.AdminID}
 		if _, exists := authors[ref]; exists {
 			continue
 		}
-		var author *dto.AuthorInfo
+		var author *appresult.AuthorInfoResult
 		if article.UserID != 0 {
 			if user := userProfiles[article.UserID]; user != nil {
-				author = &dto.AuthorInfo{Type: consts.AuthorTypeUser, Name: user.NickName, Avatar: user.Avatar, Signature: user.Signature}
+				author = &appresult.AuthorInfoResult{Type: consts.AuthorTypeUser, Name: user.NickName, Avatar: user.Avatar, Signature: user.Signature}
 			}
 		} else if admin := adminProfiles[article.AdminID]; admin != nil {
 			// Remark 是内部备注，仅投影现有公开作者字段。
-			author = &dto.AuthorInfo{Type: consts.AuthorTypeAdmin, Name: admin.AdminName, Avatar: admin.Avatar}
+			author = &appresult.AuthorInfoResult{Type: consts.AuthorTypeAdmin, Name: admin.AdminName, Avatar: admin.Avatar}
 		}
 		authors[ref] = author
 	}

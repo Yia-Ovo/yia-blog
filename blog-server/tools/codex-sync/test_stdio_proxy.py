@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -1138,6 +1139,44 @@ class BrokerTests(unittest.TestCase):
                 self.assertEqual(proxy.main(args), 1)
             self.assertNotIn('private-test-only', stderr.getvalue())
             self.assertEqual(stdout.getvalue(), '')
+
+
+class PayloadContractTests(unittest.TestCase):
+    def test_prepared_payload_contains_all_runtime_imports_and_missing_module_fails(self):
+        source = Path(__file__).resolve().parent
+        def names(script):
+            value = (source / script).read_text(encoding='utf-8-sig')
+            assignment = re.search(r'^\$payloadNames = @\((.+)\)$', value, re.MULTILINE)
+            self.assertIsNotNone(assignment)
+            return [name for name in re.findall(r"'([^']+)'", assignment.group(1)) if name.endswith('.py')]
+        prepared = names('prepare-desktop-proxy.ps1')
+        self.assertEqual(prepared, names('install-desktop-proxy.ps1'))
+        self.assertIn('stdio_proxy.py', prepared)
+        with tempfile.TemporaryDirectory(prefix='stdio-payload-') as directory:
+            root = Path(directory).resolve()
+            for name in prepared:
+                (root / name).write_bytes((source / name).read_bytes())
+            code = ('import pathlib,sys; sys.path.insert(0,sys.argv[1]); import stdio_proxy; '
+                    'root=pathlib.Path(sys.argv[1]).resolve(); '
+                    'assert all(pathlib.Path(sys.modules[n].__file__).resolve().parent==root '
+                    'for n in sys.argv[2:])')
+            modules = [Path(name).stem for name in prepared]
+            def run():
+                return subprocess.run([sys.executable, '-I', '-B', '-c', code, str(root), *modules],
+                                      cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10,
+                                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            self.assertEqual(run().returncode, 0)
+            for name in prepared:
+                if name == 'stdio_proxy.py':
+                    continue
+                with self.subTest(missing=name):
+                    path = root / name
+                    payload = path.read_bytes()
+                    path.unlink()
+                    try:
+                        self.assertNotEqual(run().returncode, 0)
+                    finally:
+                        path.write_bytes(payload)
 
 
 if __name__ == '__main__':

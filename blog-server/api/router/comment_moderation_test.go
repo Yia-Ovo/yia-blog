@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"blog-server/api/dto"
 	appservice "blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
@@ -16,26 +15,25 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type moderationHTTPRepo struct {
 	repo.CommentMysqlRepo
-	comment *model.CommentModel
+	comment *do.CommentDO
 	query   *do.CommentQuery
 }
 
-func (r *moderationHTTPRepo) GetCommentByID(context.Context, uint64) (*model.CommentModel, error) {
+func (r *moderationHTTPRepo) GetCommentByID(context.Context, uint64) (*do.CommentDO, error) {
 	copy := *r.comment
 	return &copy, nil
 }
-func (r *moderationHTTPRepo) ListCommentByPage(_ context.Context, q *do.CommentQuery) ([]*model.CommentModel, int64, error) {
+func (r *moderationHTTPRepo) ListCommentByPage(_ context.Context, q *do.CommentQuery) ([]*do.CommentDO, int64, error) {
 	copy := *q
 	r.query = &copy
 	if q.Status != nil && r.comment.Status != *q.Status {
 		return nil, 0, nil
 	}
-	return []*model.CommentModel{r.comment}, 1, nil
+	return []*do.CommentDO{r.comment}, 1, nil
 }
 func (r *moderationHTTPRepo) ReviewComment(_ context.Context, q *do.CommentReview) (int64, error) {
 	if r.comment.Content != q.ExpectedContent || r.comment.Status != q.ExpectedStatus {
@@ -80,7 +78,7 @@ func (r *moderationHTTPCache) SetArticleCommentCount(_ context.Context, _ uint64
 func TestCommentModerationHTTPWorkflowAndPrivacy(t *testing.T) {
 	c, articles := managementHTTPContainer(t)
 	articles.articles[0].Status = consts.ArticleStatusPublished
-	r := &moderationHTTPRepo{comment: &model.CommentModel{ID: 3, ArticleID: 1, UserID: 7, Content: "original", Status: 0, Email: "private-email-marker", IP: "private-ip-marker", UserAgent: "private-agent-marker"}}
+	r := &moderationHTTPRepo{comment: &do.CommentDO{ID: 3, ArticleID: 1, UserID: 7, Content: "original", Status: 0, Email: "private-email-marker", IP: "private-ip-marker", UserAgent: "private-agent-marker"}}
 	cache := &moderationHTTPCache{}
 	c.CommentRepo = r
 	c.CommentRedis = cache
@@ -89,11 +87,11 @@ func TestCommentModerationHTTPWorkflowAndPrivacy(t *testing.T) {
 	c.CommentModerationDomain = domainservice.NewCommentModerationDomainService(c.CommentDomain, c.AdminDomain, r)
 	c.CommentModerationApp = appservice.NewCommentModerationAppService(c.CommentModerationDomain, cache)
 	engine := publicTestEngine(c)
-	adminToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	adminToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}
-	userToken, err := jwt.GenerateUserToken(&dto.UserBaseDTO{ID: 7})
+	userToken, err := jwt.GenerateUserToken(&jwt.TokenIdentity{ID: 7})
 	if err != nil {
 		t.Fatal(err)
 	}

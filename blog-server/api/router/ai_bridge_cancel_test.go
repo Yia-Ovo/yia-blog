@@ -57,7 +57,7 @@ func TestBridgeCancelHTTPBatchesStatusesAndPreservesAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := publicTestEngine(c)
-	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestBridgeCancelHTTPBatchesStatusesAndPreservesAuthority(t *testing.T) {
 	if code == common.OK.Code {
 		t.Fatal("anonymous cancellation accepted")
 	}
-	otherToken, _ := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 2})
+	otherToken, _ := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 2})
 	_, code = managementRequest(t, engine, "POST", "/admin/ai/bridge/cancel", consts.AdminTokenKey, otherToken, repeatBody)
 	if code == common.OK.Code {
 		t.Fatal("normal admin cancellation accepted")

@@ -5,7 +5,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"net"
 	"net/netip"
@@ -27,7 +26,7 @@ func (h *WeatherHandler) Current(c *gin.Context) {
 	defer cancel()
 	var request dto.WeatherCurrentReq
 	if err := c.ShouldBindQuery(&request); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	value, err := h.app.Current(ctx, service.WeatherCurrentCommand{City: request.City, ClientIP: weatherClientIP(c.Request.RemoteAddr, c.GetHeader("X-Forwarded-For"))})
@@ -36,10 +35,10 @@ func (h *WeatherHandler) Current(c *gin.Context) {
 		if !ok {
 			errno = common.ServerErr
 		}
-		response.WriteResp(c, nil, errno)
+		writeNonAIResult(c, nil, errno)
 		return
 	}
-	response.WriteResp(c, value, common.OK)
+	writeNonAIResult(c, value, common.OK)
 }
 
 // weatherClientIP 只信任本机反向代理。部署 Nginx 必须覆盖 XFF（当前模板为 $remote_addr）。

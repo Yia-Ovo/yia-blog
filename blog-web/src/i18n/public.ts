@@ -1,4 +1,6 @@
 export const publicMessages = {
+  "小说": { en: "Fiction", ja: "小説", vi: "Tiểu thuyết" },
+  "走进另一个世界": { en: "Enter another world", ja: "もうひとつの世界へ", vi: "Bước vào thế giới khác" },
   "记录，思考，再出发。": {
     "en": "Write, reflect, move forward.",
     "ja": "記録して、考えて、また進む。",

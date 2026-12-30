@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
@@ -21,12 +21,12 @@ import (
 type WeatherCurrentCommand struct{ City, ClientIP string }
 
 type weatherCacheEntry struct {
-	value   dto.WeatherCurrentResp
+	value   appresult.WeatherCurrentResult
 	expires time.Time
 }
 type weatherFlight struct {
 	done  chan struct{}
-	value dto.WeatherCurrentResp
+	value appresult.WeatherCurrentResult
 }
 
 // WeatherAppService 使用进程内有界缓存和并发共享，外部服务故障不影响首页其他 API。
@@ -45,7 +45,7 @@ func NewWeatherAppService(domain *domainservice.WeatherDomainService, provider r
 	return &WeatherAppService{domain: domain, provider: provider, cache: make(map[string]weatherCacheEntry), flights: make(map[string]*weatherFlight), now: time.Now}
 }
 
-func (s *WeatherAppService) Current(ctx context.Context, command WeatherCurrentCommand) (*dto.WeatherCurrentResp, error) {
+func (s *WeatherAppService) Current(ctx context.Context, command WeatherCurrentCommand) (*appresult.WeatherCurrentResult, error) {
 	selection, err := s.domain.Select(command.City, command.ClientIP)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func (s *WeatherAppService) load(key string, selection do.WeatherSelectionDO, fl
 	close(flight.done)
 }
 
-func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherSelectionDO) dto.WeatherCurrentResp {
+func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherSelectionDO) appresult.WeatherCurrentResult {
 	var location do.WeatherLocationDO
 	if selection.Location != nil {
 		location = *selection.Location
@@ -152,7 +152,7 @@ func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherS
 		}
 	}
 	result := weatherUnavailable(consts.WeatherDataUnavailable)
-	result.Location = &dto.WeatherLocationResp{City: location.City, Region: location.Region, Country: location.Country, Source: location.Source}
+	result.Location = &appresult.WeatherLocationResult{City: location.City, Region: location.Region, Country: location.Country, Source: location.Source}
 	weather, err := s.provider.Current(ctx, location)
 	if err != nil {
 		logger.Warn("[APP] 天气上游暂时不可用", weatherFailureFields(consts.WeatherStageCurrent, err)...)
@@ -160,7 +160,7 @@ func (s *WeatherAppService) loadValue(ctx context.Context, selection do.WeatherS
 	}
 	result.Status = consts.WeatherReady
 	result.Reason = ""
-	result.Weather = &dto.WeatherDataResp{Temperature: weather.Temperature, Code: weather.Code, IsDay: weather.IsDay, Humidity: weather.Humidity,
+	result.Weather = &appresult.WeatherDataResult{Temperature: weather.Temperature, Code: weather.Code, IsDay: weather.IsDay, Humidity: weather.Humidity,
 		WindSpeed: weather.WindSpeed, Minimum: weather.Minimum, Maximum: weather.Maximum, UpdatedAt: weather.UpdatedAt}
 	return result
 }
@@ -185,11 +185,11 @@ func weatherFailureFields(stage string, err error) []zap.Field {
 	return []zap.Field{zap.String("stage", stage), zap.String("reason", reason)}
 }
 
-func weatherUnavailable(reason string) dto.WeatherCurrentResp {
-	return dto.WeatherCurrentResp{Status: consts.WeatherUnavailable, Reason: reason}
+func weatherUnavailable(reason string) appresult.WeatherCurrentResult {
+	return appresult.WeatherCurrentResult{Status: consts.WeatherUnavailable, Reason: reason}
 }
 
-func cloneWeatherResponse(value dto.WeatherCurrentResp) dto.WeatherCurrentResp {
+func cloneWeatherResponse(value appresult.WeatherCurrentResult) appresult.WeatherCurrentResult {
 	if value.Location != nil {
 		location := *value.Location
 		value.Location = &location

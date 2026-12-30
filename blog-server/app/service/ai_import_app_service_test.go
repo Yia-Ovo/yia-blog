@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"context"
 	"os"
@@ -20,8 +19,8 @@ type aiImportAdmins struct {
 	role, status int
 }
 
-func (r *aiImportAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: id, Role: r.role, Status: r.status}, nil
+func (r *aiImportAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: id, Role: r.role, Status: r.status}, nil
 }
 
 func importedSample() do.AIImportedThread {

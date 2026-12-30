@@ -40,8 +40,8 @@ func isEmptyArticle(article *model.ArticleModel) bool {
 }
 
 // ====================== 单个文章信息缓存 ======================
-// GetArticleFromRedis 从Redis获取单个文章信息
-func (r *ArticleRedisRepo) GetArticleFromRedis(ctx context.Context, articleID uint64) (*model.ArticleModel, error) {
+// getArticleFromRedisModel 从Redis获取单个文章信息
+func (r *ArticleRedisRepo) getArticleFromRedisModel(ctx context.Context, articleID uint64) (*model.ArticleModel, error) {
 
 	key := buildArticleKey(articleID)
 	data, err := r.rdb.Get(ctx, key).Result()
@@ -75,8 +75,8 @@ func (r *ArticleRedisRepo) GetArticleFromRedis(ctx context.Context, articleID ui
 	return &article, nil
 }
 
-// SetArticleToRedis 将单个文章写入Redis
-func (r *ArticleRedisRepo) SetArticleToRedis(ctx context.Context, articleID uint64, article *model.ArticleModel) error {
+// setArticleToRedisModel 将单个文章写入Redis
+func (r *ArticleRedisRepo) setArticleToRedisModel(ctx context.Context, articleID uint64, article *model.ArticleModel) error {
 
 	key := buildArticleKey(articleID)
 	var data []byte
@@ -124,8 +124,8 @@ func (r *ArticleRedisRepo) DelArticleFromRedis(ctx context.Context, articleID ui
 }
 
 // ====================== 文章列表缓存 ======================
-// GetArticleListFromRedis 从Redis获取文章列表
-func (r *ArticleRedisRepo) GetArticleListFromRedis(ctx context.Context) ([]model.ArticleModel, error) {
+// getArticleListFromRedisModel 从Redis获取文章列表
+func (r *ArticleRedisRepo) getArticleListFromRedisModel(ctx context.Context) ([]model.ArticleModel, error) {
 
 	key := articleListKeyPrefix
 	data, err := r.rdb.Get(ctx, key).Result()
@@ -152,8 +152,8 @@ func (r *ArticleRedisRepo) GetArticleListFromRedis(ctx context.Context) ([]model
 	return articleList, nil
 }
 
-// SetArticleListToRedis 将文章列表写入Redis
-func (r *ArticleRedisRepo) SetArticleListToRedis(ctx context.Context, articleList []model.ArticleModel) error {
+// setArticleListToRedisModel 将文章列表写入Redis
+func (r *ArticleRedisRepo) setArticleListToRedisModel(ctx context.Context, articleList []model.ArticleModel) error {
 
 	key := articleListKeyPrefix
 	expire := r.config.UserCacheExpire

@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ type articleTitleRepo struct {
 	created int
 }
 
-func (r *articleTitleRepo) CreateArticle(context.Context, *model.ArticleModel) error {
+func (r *articleTitleRepo) CreateArticle(context.Context, *do.ArticleDO) error {
 	r.created++
 	return nil
 }

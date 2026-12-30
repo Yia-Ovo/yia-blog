@@ -4,7 +4,12 @@
     [Parameter(Mandatory = $true)][string]$FrontendBuildProof,
     [Parameter(Mandatory = $true)][string]$CdnManifest,
     [Parameter(Mandatory = $true)][string]$CdnAcceptance,
-    [Parameter(Mandatory = $true)][string]$PublicCdnOrigin
+    [Parameter(Mandatory = $true)][string]$PublicCdnOrigin,
+    [string]$BackendGoExecutable = '',
+    [string]$BackendCacheRoot = '',
+    [string]$BackendTempRoot = '',
+    [string]$BackendModuleCache = '',
+    [string]$BackendAllowedSkips = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +34,9 @@ $taskReleaseName = 'yia-blog-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-linux-
 $taskReleaseDir = Join-Path $OutputRoot $taskReleaseName
 $taskEntryDir = Join-Path $OutputRoot ($taskReleaseName + '-entry')
 if (Test-Path -LiteralPath $taskReleaseDir) { throw '同名发布目录已存在，请稍后重试。' }
-$taskCacheRoot = Join-Path $taskRepoRoot '.review-commit-prep/2026-09-10-frontend-ready'
+$taskCacheRoot = if ($BackendCacheRoot) { [IO.Path]::GetFullPath($BackendCacheRoot) } else { Join-Path $taskRepoRoot '.review-commit-prep/backend-cache' }
+$taskBackendCandidate = Join-Path $OutputRoot ($taskReleaseName + '-backend')
+$taskBackendProducer = Join-Path $PSScriptRoot 'build_backend_candidate.py'
 $taskLogDir = Join-Path $OutputRoot ($taskReleaseName + '-validation')
 $taskUtf8 = [Text.UTF8Encoding]::new($false)
 New-Item -ItemType Directory -Force -Path $OutputRoot, $taskLogDir, (Join-Path $taskCacheRoot 'go-cache'), (Join-Path $taskCacheRoot 'go-tmp'), (Join-Path $taskCacheRoot 'npm-cache') | Out-Null
@@ -66,17 +73,19 @@ try {
     Copy-Item -LiteralPath (Join-Path $FrontendBuildDir 'assets') -Destination (Join-Path $taskPublicDir 'assets') -Recurse
     Copy-Item -LiteralPath (Join-Path $FrontendBuildDir 'favicon.svg') -Destination (Join-Path $taskPublicDir 'favicon.svg')
     Copy-Item -LiteralPath (Join-Path $taskEntryDir 'index.html') -Destination (Join-Path $taskPublicDir 'index.html')
-    Push-Location (Join-Path $taskRepoRoot 'blog-server')
-    try {
-        foreach ($binary in @(
-            @{ Name = 'blog-server'; Package = '.' },
-            @{ Name = 'bootstrap-admin'; Package = './cmd/bootstrap-admin' },
-            @{ Name = 'devcheck'; Package = './cmd/devcheck' }
-        )) {
-            & go build -trimpath -ldflags '-s -w' -o (Join-Path $taskReleaseDir $binary.Name) $binary.Package 2>&1 | Tee-Object -FilePath (Join-Path $taskLogDir ($binary.Name + '-linux-build.log'))
-            if ($LASTEXITCODE -ne 0) { throw ($binary.Name + ' Linux 构建失败。') }
-        }
-    } finally { Pop-Location }
+    $taskBackendArgs = @('-B', $taskBackendProducer, 'build', '--repo-root', $taskRepoRoot, '--output-dir', $taskBackendCandidate, '--cache-root', $taskCacheRoot)
+    foreach ($option in @(
+        @{ Name = '--go-executable'; Value = $BackendGoExecutable },
+        @{ Name = '--temp-root'; Value = $BackendTempRoot },
+        @{ Name = '--module-cache'; Value = $BackendModuleCache },
+        @{ Name = '--allowed-skips'; Value = $BackendAllowedSkips }
+    )) { if ($option.Value) { $taskBackendArgs += @($option.Name, [IO.Path]::GetFullPath($option.Value)) } }
+    & python @taskBackendArgs 2>&1 | Tee-Object -FilePath (Join-Path $taskLogDir 'backend-candidate.log')
+    if ($LASTEXITCODE -ne 0) { throw '冻结后端候选的检查、测试或构建失败，禁止归档。' }
+    foreach ($name in @('blog-server', 'bootstrap-admin', 'devcheck')) {
+        Copy-Item -LiteralPath (Join-Path $taskBackendCandidate ('bin/' + $name)) -Destination (Join-Path $taskReleaseDir $name)
+    }
+    Copy-Item -LiteralPath (Join-Path $taskBackendCandidate 'backend-build-proof.json') -Destination (Join-Path $taskReleaseDir 'BACKEND-BUILD.json')
     New-Item -ItemType Directory -Path (Join-Path $taskReleaseDir 'deploy') | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $taskReleaseDir 'deploy/ubuntu') | Out-Null
     # 明确列出发布文件，避免将来误把同目录的真实配置或备份一起打包。
@@ -99,12 +108,12 @@ try {
         New-Item -ItemType Directory -Force -Path (Split-Path $taskQuoteTarget -Parent) | Out-Null
         Copy-Item -LiteralPath $taskQuoteSource -Destination $taskQuoteTarget
     }
-    Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'blog-server/migrations/20260913_initial_schema.sql') -Destination (Join-Path $taskReleaseDir 'initial_schema.sql')
+    Copy-Item -LiteralPath (Join-Path $taskBackendCandidate 'source/blog-server/migrations/20260913_initial_schema.sql') -Destination (Join-Path $taskReleaseDir 'initial_schema.sql')
     New-Item -ItemType Directory -Path (Join-Path $taskReleaseDir 'migrations') | Out-Null
     # 迁移仅随包提供，执行及唯一所有者绑定须按目标数据库状态明确确认。
     $taskMigrationFiles = @()
     foreach ($name in @('20260913_initial_schema.sql', '20261214_add_admin_roles.sql', '20261214_merge_admin_roles.sql', 'README.md')) {
-        $taskMigrationSource = Join-Path $taskRepoRoot ('blog-server/migrations/' + $name)
+        $taskMigrationSource = Join-Path $taskBackendCandidate ('source/blog-server/migrations/' + $name)
         # 不同源码版本的增量不同；只记录当前存在的增量，不伪造缺失迁移。
         if (-not (Test-Path -LiteralPath $taskMigrationSource)) {
             if ($name -in @('20260913_initial_schema.sql', 'README.md')) { throw '发布必需的迁移基线或说明缺失。' }
@@ -132,7 +141,7 @@ try {
     $taskSource = @{
         built_at = (Get-Date).ToString('o')
         base_commit = "$taskBaseCommit"
-        source = 'backend from current working tree; frontend from the exact prebuilt and CDN-verified candidate'
+        source = 'backend from the frozen and verified candidate; frontend from the exact prebuilt and CDN-verified candidate'
         source_status = $taskSourceStatus
         target = 'linux/amd64; CGO_ENABLED=0'
         frontend_api_base = '/api/blog/v1'
@@ -142,12 +151,17 @@ try {
         frontend_cdn_manifest_sha256 = (Get-FileHash -LiteralPath $CdnManifest -Algorithm SHA256).Hash.ToLowerInvariant()
         frontend_cdn_acceptance_sha256 = (Get-FileHash -LiteralPath $CdnAcceptance -Algorithm SHA256).Hash.ToLowerInvariant()
         frontend_rebuilt_during_packaging = $false
+        backend_build_proof_sha256 = (Get-FileHash -LiteralPath (Join-Path $taskReleaseDir 'BACKEND-BUILD.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+        backend_source_method = 'PUBLIC_ALLOWLIST_FROZEN_AND_HASHED_BEFORE_AFTER_EACH_CHECK'
+        backend_binaries_rebuilt_during_packaging = $false
         quote_service = 'runtime source included; install isolated venv per deploy/ubuntu/README-quote.md'
         migration_files = $taskMigrationFiles
         migration_execution = 'manual; existing database must not replay initial schema; owner binding requires an explicitly selected account; legacy roles 2/3 merge requires audited conversion and token revocation'
         secrets_included = $false
     } | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $taskReleaseDir 'SOURCE.json'), $taskSource + "`n", $taskUtf8)
+    & python -B $taskBackendProducer verify --repo-root $taskRepoRoot --candidate-dir $taskBackendCandidate --package-dir $taskReleaseDir 2>&1 | Tee-Object -FilePath (Join-Path $taskLogDir 'backend-package-verify.log')
+    if ($LASTEXITCODE -ne 0) { throw '发布包后端字节或构建证明发生变化，禁止归档。' }
     & python -B $taskGate check-package --build-dir $FrontendBuildDir --build-proof $FrontendBuildProof --manifest $CdnManifest --cdn-acceptance $CdnAcceptance --cdn-origin $PublicCdnOrigin --entry-dir $taskEntryDir --public-dir $taskPublicDir 2>&1 | Tee-Object -FilePath (Join-Path $taskLogDir 'frontend-gate-package.log')
     if ($LASTEXITCODE -ne 0) { throw '实际发布包未通过统一检查，禁止归档。' }
     Copy-Item -LiteralPath (Join-Path $taskEntryDir 'entry-receipt.json') -Destination (Join-Path $taskReleaseDir 'FRONTEND-GATE.json')
@@ -156,6 +170,8 @@ try {
         (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $relative
     }
     [IO.File]::WriteAllText((Join-Path $taskReleaseDir 'SHA256SUMS'), ($taskSums -join "`n") + "`n", $taskUtf8)
+    & python -B $taskBackendProducer verify --repo-root $taskRepoRoot --candidate-dir $taskBackendCandidate --package-dir $taskReleaseDir 2>&1 | Tee-Object -FilePath (Join-Path $taskLogDir 'backend-prearchive-verify.log')
+    if ($LASTEXITCODE -ne 0) { throw '归档前后端验证失败。' }
     $taskArchive = Join-Path $OutputRoot ($taskReleaseName + '.tar.gz')
     & python (Join-Path $taskRepoRoot 'deploy/archive-release.py') $taskReleaseDir
     if ($LASTEXITCODE -ne 0) { throw '归档创建失败。' }

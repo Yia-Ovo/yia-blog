@@ -2,18 +2,17 @@ package repo
 
 import (
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"context"
 	"time"
 )
 
 type UserMysqlRepo interface {
-	CreateUser(ctx context.Context, userModel *model.UserModel) error
+	CreateUser(ctx context.Context, userModel *do.UserDO) error
 	// 查询未命中返回 (nil, nil)，数据库故障返回非 nil error。
-	FindUserByNickname(ctx context.Context, nickName string) (*model.UserModel, error)
-	FindUserByID(ctx context.Context, userID uint64) (*model.UserModel, error)
+	FindUserByNickname(ctx context.Context, nickName string) (*do.UserDO, error)
+	FindUserByID(ctx context.Context, userID uint64) (*do.UserDO, error)
 	// FindUsersByIDs 批量查询未删除用户；未命中的 ID 不出现在结果中，空列表不查询。
-	FindUsersByIDs(ctx context.Context, userIDs []uint64) ([]*model.UserModel, error)
+	FindUsersByIDs(ctx context.Context, userIDs []uint64) ([]*do.UserDO, error)
 	// ListUsers 分页查询未删除用户，只投影账号管理列表所需字段。
 	ListUsers(ctx context.Context, page, pageSize int) ([]*do.UserDO, int64, error)
 	// UpdateUserStatus 比对读取时的状态和令牌版本后更新状态，并原子递增令牌版本。
@@ -31,8 +30,8 @@ type UserRedisRepo interface {
 	ClearUserAllOnlineToken(ctx context.Context, userID uint64) error
 	AddTokenToBlackList(ctx context.Context, token string, exp time.Duration) error
 	IsTokenBlacklisted(ctx context.Context, token string) (bool, error)
-	GetUserFromRedis(ctx context.Context, userID uint64) (*model.UserModel, error)
-	SetUserToRedis(ctx context.Context, userID uint64, user *model.UserModel) error
+	GetUserFromRedis(ctx context.Context, userID uint64) (*do.UserDO, error)
+	SetUserToRedis(ctx context.Context, userID uint64, user *do.UserDO) error
 	DelUserFromRedis(ctx context.Context, userID uint64) error
 	IsUserOnlineToken(ctx context.Context, userID uint64, token string) (bool, error)
 }

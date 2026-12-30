@@ -2,30 +2,28 @@ package do
 
 import (
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // CommentDO 评论领域对象。
 // UserID 和 AdminID 表示作者类型：用户评论时 UserID 非零，管理员评论时 AdminID 非零。
 // 作者快照、请求来源、审核状态、点赞数和时间字段均由服务端流程维护，不直接绑定客户端 JSON。
 type CommentDO struct {
-	ID        uint64         // 评论ID，由数据库生成
-	UserID    uint64         // 用户作者ID；0 表示不是用户作者
-	ArticleID uint64         // 评论所属文章ID
-	ParentID  uint64         // 0 表示顶级评论，非 0 表示回复的父评论ID
-	AdminID   uint64         // 管理员作者ID；0 表示不是管理员作者
-	Nickname  string         // 评论创建时保存的作者昵称快照
-	Email     string         // 评论创建时保存的作者邮箱快照
-	Avatar    string         // 评论创建时保存的作者头像快照
-	Content   string         // 评论正文
-	IP        string         // 服务端从 HTTP 请求中提取的客户端IP
-	UserAgent string         // 服务端从 HTTP 请求中提取的客户端 User-Agent
-	Status    int            // 审核状态：0 待审核，1 已通过，2 已拒绝
-	Likes     int            // 点赞数，由点赞流程维护
-	CreateAt  time.Time      // 评论创建时间
-	UpdateAt  time.Time      // 评论最后更新时间
-	DeletedAt gorm.DeletedAt // GORM 软删除标记，非空表示已删除
+	ID        uint64       // 评论ID，由数据库生成
+	UserID    uint64       // 用户作者ID；0 表示不是用户作者
+	ArticleID uint64       // 评论所属文章ID
+	ParentID  uint64       // 0 表示顶级评论，非 0 表示回复的父评论ID
+	AdminID   uint64       // 管理员作者ID；0 表示不是管理员作者
+	Nickname  string       // 评论创建时保存的作者昵称快照
+	Email     string       // 评论创建时保存的作者邮箱快照
+	Avatar    string       // 评论创建时保存的作者头像快照
+	Content   string       // 评论正文
+	IP        string       // 服务端从 HTTP 请求中提取的客户端IP
+	UserAgent string       // 服务端从 HTTP 请求中提取的客户端 User-Agent
+	Status    int          // 审核状态：0 待审核，1 已通过，2 已拒绝
+	Likes     int          // 点赞数，由点赞流程维护
+	CreateAt  time.Time    // 评论创建时间
+	UpdateAt  time.Time    // 评论最后更新时间
+	DeletedAt NullableTime // GORM 软删除标记，非空表示已删除
 }
 
 // CommentQuery 评论列表查询条件。

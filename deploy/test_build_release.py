@@ -33,9 +33,14 @@ class BuildReleaseContractTest(unittest.TestCase):
         self.repository = self.fixture.root / 'repository with spaces'
         deploy = self.repository / 'deploy'
         deploy.mkdir(parents=True)
-        for name in ('build-release.ps1', 'release_gate.py', 'archive-release.py', 'build_frontend_candidate.mjs'):
+        for name in ('build-release.ps1', 'release_gate.py', 'release_common.py', 'release_evidence.py',
+                     'release_assets.py', 'archive-release.py', 'build_frontend_candidate.mjs',
+                     'build_backend_candidate.py', 'backend_evidence.py'):
             shutil.copyfile(HERE / name, deploy / name)
         (self.repository / 'blog-server').mkdir()
+        (self.repository / 'blog-server/go.mod').write_text('module blog-server\ngo 1.25.3\n', encoding='utf-8')
+        (self.repository / 'blog-server/go.sum').write_text('', encoding='utf-8')
+        (self.repository / 'blog-server/main.go').write_text('package main\nfunc main() {}\n', encoding='utf-8')
         ubuntu_names = (
             'README.md', 'README-quote.md', 'bootstrap-admin.sh', 'check.sh',
             'config.prod.example.yaml', 'install.sh', 'mysql-low-memory.cnf',
@@ -63,30 +68,68 @@ class BuildReleaseContractTest(unittest.TestCase):
         self.output = self.repository / 'candidate outputs'
         self.marker = self.fixture.root / 'backend-build-called'
 
-    def run_packager(self, tamper=False):
+    def run_packager(self, tamper=False, backend_tamper=False, backend_fail=False):
         # Only Go and Git are fixture substitutes. Python, the gate, copying,
         # receipts and archive creation run through the actual release scripts.
         wrapper = self.fixture.root / 'run-packager.ps1'
+        runner = self.fixture.root / 'fixture-python.py'
+        runner.write_text(f"""
+import json
+from pathlib import Path
+import runpy
+import struct
+import subprocess
+import sys
+from unittest import mock
+
+arguments = sys.argv[1:]
+if arguments[0] == '-B':
+    arguments.pop(0)
+script = Path(arguments.pop(0))
+sys.path.insert(0, str(script.parent))
+if script.name == 'build_backend_candidate.py':
+    import build_backend_candidate as producer
+    if arguments[0] == 'build':
+        def fixture_go(command, stdout, stderr, **unused):
+            Path({str(self.marker)!r}).write_text('fixture Go invoked')
+            if command[1] == 'version':
+                stdout.write(b'go version go1.25.3 fixture/amd64\\n')
+            if command[1] == 'test':
+                events = [{{'Action':'start','Package':'blog-server'}},
+                          {{'Action':'run','Package':'blog-server','Test':'TestFixture'}},
+                          {{'Action':'pass','Package':'blog-server','Test':'TestFixture'}},
+                          {{'Action':'pass','Package':'blog-server'}}]
+                stdout.write((''.join(json.dumps(item) + '\\n' for item in events)).encode())
+            if command[1] == 'build':
+                raw = bytearray(120)
+                raw[:7] = b'\\x7fELF\\x02\\x01\\x01'
+                struct.pack_into('<HH', raw, 16, 2, 62)
+                struct.pack_into('<Q', raw, 32, 64)
+                struct.pack_into('<HH', raw, 54, 56, 1)
+                struct.pack_into('<I', raw, 64, 1)
+                Path(command[command.index('-o') + 1]).write_bytes(raw)
+                if {tamper!r}:
+                    for item in Path({str(self.output)!r}).glob('yia-blog-*'):
+                        index = item / 'public/index.html'
+                        if index.is_file():
+                            index.write_text('<html>tampered</html>')
+            return subprocess.CompletedProcess(command, 1 if {backend_fail!r} and command[1] == 'vet' else 0)
+        arguments += ['--go-executable', str(Path(sys.executable).resolve())]
+        with mock.patch.object(producer.subprocess, 'run', fixture_go):
+            sys.exit(producer.main(arguments))
+    if {backend_tamper!r}:
+        package = Path(arguments[arguments.index('--package-dir') + 1])
+        binary = package / 'blog-server'
+        binary.write_bytes(binary.read_bytes()[:-1] + b'x')
+    sys.exit(producer.main(arguments))
+sys.argv = [str(script), *arguments]
+runpy.run_path(str(script), run_name='__main__')
+""", encoding='utf-8')
         code = f"""
 $ErrorActionPreference = 'Stop'
-$taskMockMarker = {quoted(self.marker)}
-$taskMockOutput = {quoted(self.output)}
-$taskMockTamper = {'$true' if tamper else '$false'}
-function global:python {{ & {quoted(sys.executable)} @args; $global:LASTEXITCODE = $LASTEXITCODE }}
+function global:python {{ & {quoted(sys.executable)} {quoted(runner)} @args; $global:LASTEXITCODE = $LASTEXITCODE }}
 function global:git {{
     if ($args -contains 'rev-parse') {{ Write-Output ('1' * 40) }}
-    $global:LASTEXITCODE = 0
-}}
-function global:go {{
-    [IO.File]::WriteAllText($taskMockMarker, 'fixture Go invoked')
-    $taskPosition = [Array]::IndexOf($args, '-o')
-    [IO.File]::WriteAllText($args[$taskPosition + 1], 'fixture Linux binary')
-    if ($taskMockTamper) {{
-        $taskPublicIndex = Get-ChildItem -LiteralPath $taskMockOutput -Directory -Filter 'yia-blog-*' |
-            Where-Object {{ Test-Path -LiteralPath (Join-Path $_.FullName 'public/index.html') }} |
-            Select-Object -First 1
-        [IO.File]::WriteAllText((Join-Path $taskPublicIndex.FullName 'public/index.html'), '<html>tampered</html>')
-    }}
     $global:LASTEXITCODE = 0
 }}
 & {quoted(self.repository / 'deploy/build-release.ps1')} -OutputRoot {quoted(self.output)} -FrontendBuildDir {quoted(self.fixture.build)} -FrontendBuildProof {quoted(self.fixture.proof_path)} -CdnManifest {quoted(self.fixture.manifest_path)} -CdnAcceptance {quoted(self.fixture.acceptance_path)} -PublicCdnOrigin {quoted(fixture_module.ORIGIN)}
@@ -116,6 +159,14 @@ function global:go {{
             self.assertIn(fixture_module.ORIGIN + '/assets/index-abcd1234.js', html)
             source = json.load(archive.extractfile(release + '/SOURCE.json'))
             self.assertIs(source['frontend_rebuilt_during_packaging'], False)
+            self.assertIs(source['backend_binaries_rebuilt_during_packaging'], False)
+            backend_raw = archive.extractfile(release + '/BACKEND-BUILD.json').read()
+            self.assertEqual(source['backend_build_proof_sha256'], fixture_module.GATE.sha(backend_raw))
+            backend = json.loads(backend_raw)
+            self.assertEqual(backend['go_tests']['passed'], 1)
+            self.assertEqual(set(backend['binaries']), {'blog-server', 'bootstrap-admin', 'devcheck'})
+            for name, item in backend['binaries'].items():
+                self.assertEqual(fixture_module.GATE.sha(archive.extractfile(release + '/' + name).read()), item['sha256'])
             receipt = json.load(archive.extractfile(release + '/FRONTEND-GATE.json'))
             self.assertEqual(receipt['output_html_sha256'], fixture_module.GATE.sha(html.encode('utf-8')))
             for name, expected in self.fixture.assets.items():
@@ -128,6 +179,20 @@ function global:go {{
         self.assertTrue(self.marker.exists())
         self.assertEqual(list(self.output.glob('*.tar.gz')), [])
         self.assertIn('PACKAGE_ENTRY_NOT_VERIFIED', result.stdout)
+
+    def test_backend_command_failure_cannot_be_archived(self):
+        result = self.run_packager(backend_fail=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(list(self.output.glob('*.tar.gz')), [])
+        failures = list(self.output.glob('*-backend/candidate-failed.json'))
+        self.assertEqual(len(failures), 1)
+        self.assertIn('BACKEND_COMMAND_FAILED: go-vet', json.loads(failures[0].read_text())['reason'])
+
+    def test_copied_backend_tamper_cannot_be_archived(self):
+        result = self.run_packager(backend_tamper=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(list(self.output.glob('*.tar.gz')), [])
+        self.assertIn('BACKEND_PACKAGED_BINARY_CHANGED', result.stdout + result.stderr)
 
     def archive_fixture(self):
         result = self.run_packager()

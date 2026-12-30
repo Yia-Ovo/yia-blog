@@ -1,9 +1,9 @@
 package service
 
 import (
+	do "blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"context"
 )
 
@@ -12,8 +12,8 @@ type appContentAdmins struct {
 	role int
 }
 
-func (r appContentAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: 9, Status: 1, Role: r.role}, nil
+func (r appContentAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: 9, Status: 1, Role: r.role}, nil
 }
 
 type appContentOwner struct{ domainrepo.AdminRoleRepo }

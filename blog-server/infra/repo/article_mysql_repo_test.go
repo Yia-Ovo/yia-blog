@@ -9,7 +9,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"gorm.io/gorm"
 )
@@ -18,7 +17,7 @@ func TestArticleUpdateSQLProtectsOwnedFields(t *testing.T) {
 	db := newSQLTestDB(t)
 	result := &sqlCapture{rows: 1}
 	captureSQL(t, db, "update", result)
-	article := &model.ArticleModel{ID: 7, Title: "updated", Content: "body", UserID: 8, AdminID: 9, Views: 10, Likes: 11, Comments: 12}
+	article := &do.ArticleDO{ID: 7, Title: "updated", Content: "body", UserID: 8, AdminID: 9, Views: 10, Likes: 11, Comments: 12}
 	if err := NewArticleMysqlRepo(db).UpdateArticle(context.Background(), article); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +86,7 @@ func TestArticleUpdateNoRowsNeverCreatesReplacement(t *testing.T) {
 	updates, creates := &sqlCapture{}, &sqlCapture{}
 	captureSQL(t, db, "update", updates)
 	captureSQL(t, db, "create", creates)
-	if err := NewArticleMysqlRepo(db).UpdateArticle(context.Background(), &model.ArticleModel{ID: 7, Title: "deleted meanwhile"}); err != nil {
+	if err := NewArticleMysqlRepo(db).UpdateArticle(context.Background(), &do.ArticleDO{ID: 7, Title: "deleted meanwhile"}); err != nil {
 		t.Fatal(err)
 	}
 	if updates.calls != 1 || creates.calls != 0 {
@@ -97,7 +96,7 @@ func TestArticleUpdateNoRowsNeverCreatesReplacement(t *testing.T) {
 
 func TestArticleUpdateRejectsMissingIdentity(t *testing.T) {
 	r := NewArticleMysqlRepo(nil)
-	for _, article := range []*model.ArticleModel{nil, {Title: "without ID"}} {
+	for _, article := range []*do.ArticleDO{nil, {Title: "without ID"}} {
 		if err := r.UpdateArticle(context.Background(), article); !errors.Is(err, gorm.ErrInvalidData) {
 			t.Fatalf("invalid article returned %v", err)
 		}

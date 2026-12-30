@@ -32,13 +32,13 @@ func NewCommentMysqlRepo(db *gorm.DB) *commentMysqlRepo {
 	}
 }
 
-// CreateComment 创建评论
-func (r *commentMysqlRepo) CreateComment(ctx context.Context, commentModel *model.CommentModel) error {
+// createCommentModel 创建评论
+func (r *commentMysqlRepo) createCommentModel(ctx context.Context, commentModel *model.CommentModel) error {
 	return r.db.WithContext(ctx).Create(commentModel).Error
 }
 
-// GetCommentByID 根据ID查询评论
-func (r *commentMysqlRepo) GetCommentByID(ctx context.Context, commentID uint64) (*model.CommentModel, error) {
+// getCommentByIDModel 根据ID查询评论
+func (r *commentMysqlRepo) getCommentByIDModel(ctx context.Context, commentID uint64) (*model.CommentModel, error) {
 	var comment model.CommentModel
 	err := r.db.WithContext(ctx).First(&comment, commentID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -50,8 +50,8 @@ func (r *commentMysqlRepo) GetCommentByID(ctx context.Context, commentID uint64)
 	return &comment, nil
 }
 
-// ListCommentByPage 分页查询评论列表 + 总数
-func (r *commentMysqlRepo) ListCommentByPage(ctx context.Context, query *do.CommentQuery) (list []*model.CommentModel, total int64, err error) {
+// listCommentByPageModel 分页查询评论列表 + 总数
+func (r *commentMysqlRepo) listCommentByPageModel(ctx context.Context, query *do.CommentQuery) (list []*model.CommentModel, total int64, err error) {
 	tx := r.db.WithContext(ctx).Model(&model.CommentModel{})
 	if query.PublishedArticleOnly {
 		tx = tx.Where("EXISTS (SELECT 1 FROM `article` WHERE `article`.`id` = `comment`.`article_id` AND `article`.`status` = ? AND `article`.`deleted_at` IS NULL)", consts.ArticleStatusPublished)

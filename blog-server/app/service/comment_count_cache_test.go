@@ -11,7 +11,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type commentCountMysqlRepo struct {
@@ -21,7 +20,7 @@ type commentCountMysqlRepo struct {
 	queries []do.CommentQuery
 }
 
-func (r *commentCountMysqlRepo) ListCommentByPage(_ context.Context, query *do.CommentQuery) ([]*model.CommentModel, int64, error) {
+func (r *commentCountMysqlRepo) ListCommentByPage(_ context.Context, query *do.CommentQuery) ([]*do.CommentDO, int64, error) {
 	snapshot := *query
 	if query.Status != nil {
 		status := *query.Status
@@ -33,13 +32,13 @@ func (r *commentCountMysqlRepo) ListCommentByPage(_ context.Context, query *do.C
 
 type commentCountArticleRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 	err     error
 	reads   int
 	readIDs []uint64
 }
 
-func (r *commentCountArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*model.ArticleModel, error) {
+func (r *commentCountArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*do.ArticleDO, error) {
 	r.reads++
 	r.readIDs = append(r.readIDs, articleID)
 	return r.article, r.err
@@ -74,7 +73,7 @@ func TestCommentCountCacheHit(t *testing.T) {
 	for _, cachedCount := range []int{0, 17} {
 		t.Run(fmt.Sprintf("count_%d", cachedCount), func(t *testing.T) {
 			source := &commentCountMysqlRepo{total: 99}
-			articles := &commentCountArticleRepo{article: &model.ArticleModel{ID: 42, Status: consts.ArticleStatusPublished}}
+			articles := &commentCountArticleRepo{article: &do.ArticleDO{ID: 42, Status: consts.ArticleStatusPublished}}
 			cache := &commentCountRedisRepo{count: cachedCount}
 			app := NewCommentAppService(domainservice.NewCommentDomainService(source, articles), cache)
 
@@ -120,7 +119,7 @@ func TestCommentCountCacheFallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := &commentCountMysqlRepo{total: tc.total, err: tc.databaseErr}
-			articles := &commentCountArticleRepo{article: &model.ArticleModel{ID: 42, Status: consts.ArticleStatusPublished}}
+			articles := &commentCountArticleRepo{article: &do.ArticleDO{ID: 42, Status: consts.ArticleStatusPublished}}
 			// 错误伴随的值不能成为有效结果，回源结果才是本次公开计数。
 			cache := &commentCountRedisRepo{count: 999, readErr: tc.readErr, writeErr: tc.writeErr}
 			app := NewCommentAppService(domainservice.NewCommentDomainService(source, articles), cache)
@@ -158,14 +157,14 @@ func TestCommentCountRejectsUnavailableArticleBeforeCache(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		articleID        uint64
-		article          *model.ArticleModel
+		article          *do.ArticleDO
 		articleErr       error
 		wantErr          error
 		wantArticleReads int
 	}{
 		{name: "invalid id", wantErr: common.ParamErr},
-		{name: "draft", articleID: 42, article: &model.ArticleModel{ID: 42, Status: consts.ArticleStatusDraft}, wantErr: common.ArticleNotFoundErr, wantArticleReads: 1},
-		{name: "offline", articleID: 42, article: &model.ArticleModel{ID: 42, Status: consts.ArticleStatusOffline}, wantErr: common.ArticleNotFoundErr, wantArticleReads: 1},
+		{name: "draft", articleID: 42, article: &do.ArticleDO{ID: 42, Status: consts.ArticleStatusDraft}, wantErr: common.ArticleNotFoundErr, wantArticleReads: 1},
+		{name: "offline", articleID: 42, article: &do.ArticleDO{ID: 42, Status: consts.ArticleStatusOffline}, wantErr: common.ArticleNotFoundErr, wantArticleReads: 1},
 		{name: "missing", articleID: 42, wantErr: common.ArticleNotFoundErr, wantArticleReads: 1},
 		{name: "lookup failure", articleID: 42, articleErr: errors.New("test article lookup failure"), wantErr: common.DatabaseErr, wantArticleReads: 1},
 	} {

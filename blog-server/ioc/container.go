@@ -1,3 +1,13 @@
+/*
+ * @Author: Yia 1372594487@qq.com
+ * @Date: 2026-12-04 02:09:58
+ * @LastEditors: Yia 1372594487@qq.com
+ * @LastEditTime: 2026-12-30 07:30:58
+ * @FilePath: \yia-blog\blog-server\ioc\container.go
+ * @Description:
+ *
+ * Copyright (c) 2026 by Yia 1372594487@qq.com, All Rights Reserved.
+ */
 package ioc
 
 import (

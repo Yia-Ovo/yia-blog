@@ -5,7 +5,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"testing"
@@ -62,12 +61,12 @@ func TestEnsurePublicArticleUsesLightweightVisibility(t *testing.T) {
 
 type publicStateLegacyTestRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 	err     error
 	calls   int
 }
 
-func (r *publicStateLegacyTestRepo) GetArticleById(context.Context, uint64) (*model.ArticleModel, error) {
+func (r *publicStateLegacyTestRepo) GetArticleById(context.Context, uint64) (*do.ArticleDO, error) {
 	r.calls++
 	return r.article, r.err
 }
@@ -75,12 +74,12 @@ func (r *publicStateLegacyTestRepo) GetArticleById(context.Context, uint64) (*mo
 func TestEnsurePublicArticleFallsBackForLegacyRepository(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		article  *model.ArticleModel
+		article  *do.ArticleDO
 		queryErr error
 		want     error
 	}{
-		{name: "published", article: &model.ArticleModel{ID: 7, Status: consts.ArticleStatusPublished}},
-		{name: "draft", article: &model.ArticleModel{ID: 7, Status: consts.ArticleStatusDraft}, want: common.ArticleNotFoundErr},
+		{name: "published", article: &do.ArticleDO{ID: 7, Status: consts.ArticleStatusPublished}},
+		{name: "draft", article: &do.ArticleDO{ID: 7, Status: consts.ArticleStatusDraft}, want: common.ArticleNotFoundErr},
 		{name: "missing", want: common.ArticleNotFoundErr},
 		{name: "database failure", queryErr: errors.New("offline"), want: common.DatabaseErr},
 	} {

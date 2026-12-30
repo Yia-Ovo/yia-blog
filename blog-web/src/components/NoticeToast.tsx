@@ -1,6 +1,6 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore, type CSSProperties } from 'react'
 import { useI18n } from '../i18n'
-import { getNotice, pauseNotice, requestNoticeDismiss, resumeNotice, subscribeNotice } from '../stores/notice'
+import { getNotice, noticeDuration, pauseNotice, resumeNotice, subscribeNotice } from '../stores/notice'
 import UiIcon from './UiIcon'
 import './notice-toast.css'
 
@@ -18,12 +18,12 @@ export default function NoticeToast() {
   }, [id])
   if (!notice) return null
   return <div key={notice.id} className={`toast notice-toast ${notice.kind}`} data-state={notice.phase} role={notice.kind === 'error' ? 'alert' : 'status'} aria-atomic="true"
+    style={{ '--notice-breathe': `${noticeDuration[notice.kind]}ms` } as CSSProperties}
     onPointerEnter={event => { if (event.pointerType === 'mouse') pauseNotice(notice.id, 'hover') }}
     onPointerLeave={event => { if (event.pointerType === 'mouse') resumeNotice(notice.id, 'hover') }}
     onFocusCapture={() => pauseNotice(notice.id, 'focus')}
     onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) resumeNotice(notice.id, 'focus') }}>
-    <span className="notice-toast-mark" aria-hidden="true"><UiIcon name={notice.kind === 'success' ? 'check' : 'question'} size={15} /></span>
+    <span className="notice-toast-mark" aria-hidden="true"><UiIcon name={notice.kind === 'logout' ? 'logout' : notice.kind === 'error' ? 'question' : 'check'} size={15} /></span>
     <span className="notice-toast-text">{t(notice.text)}</span>
-    <button type="button" className="icon-button notice-toast-close" disabled={notice.phase === 'leaving'} aria-label={t('关闭提示')} data-tooltip={t('关闭提示')} onClick={() => requestNoticeDismiss(notice.id)}><UiIcon name="close" size={14} /></button>
   </div>
 }

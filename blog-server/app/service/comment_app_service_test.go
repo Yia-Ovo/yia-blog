@@ -1,6 +1,7 @@
 package service
 
 import (
+	do "blog-server/domain/do"
 	"context"
 	"errors"
 	"testing"
@@ -9,21 +10,20 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type commentAppMysqlRepo struct {
 	repo.CommentMysqlRepo
-	comment *model.CommentModel
-	created *model.CommentModel
+	comment *do.CommentDO
+	created *do.CommentDO
 }
 
-func (f *commentAppMysqlRepo) CreateComment(_ context.Context, comment *model.CommentModel) error {
+func (f *commentAppMysqlRepo) CreateComment(_ context.Context, comment *do.CommentDO) error {
 	f.created = comment
 	return nil
 }
 
-func (f *commentAppMysqlRepo) GetCommentByID(_ context.Context, _ uint64) (*model.CommentModel, error) {
+func (f *commentAppMysqlRepo) GetCommentByID(_ context.Context, _ uint64) (*do.CommentDO, error) {
 	return f.comment, nil
 }
 
@@ -33,10 +33,10 @@ func (f *commentAppMysqlRepo) UpdateCommentByUser(_ context.Context, _ uint64, _
 
 type commentAppArticleRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 }
 
-func (f *commentAppArticleRepo) GetArticleById(context.Context, uint64) (*model.ArticleModel, error) {
+func (f *commentAppArticleRepo) GetArticleById(context.Context, uint64) (*do.ArticleDO, error) {
 	return f.article, nil
 }
 
@@ -58,7 +58,7 @@ func (f *commentAppRedisRepo) DelArticleCommentCache(_ context.Context, articleI
 
 func TestUpdateCommentClearsDatabaseArticleCache(t *testing.T) {
 	mysqlRepo := &commentAppMysqlRepo{
-		comment: &model.CommentModel{ID: 3, UserID: 7, ArticleID: 42, Content: "old"},
+		comment: &do.CommentDO{ID: 3, UserID: 7, ArticleID: 42, Content: "old"},
 	}
 	redisRepo := &commentAppRedisRepo{}
 	domainService := domainservice.NewCommentDomainService(mysqlRepo, &commentAppArticleRepo{})
@@ -75,13 +75,13 @@ func TestUpdateCommentClearsDatabaseArticleCache(t *testing.T) {
 func TestCreateCommentRespectsPublicationAndSwitch(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
-		article *model.ArticleModel
+		article *do.ArticleDO
 		allowed bool
 	}{
-		{"enabled", &model.ArticleModel{ID: 11, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, true},
-		{"closed", &model.ArticleModel{ID: 11, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsDisabled}, false},
-		{"draft", &model.ArticleModel{ID: 11, Status: consts.ArticleStatusDraft, CommentStatus: consts.ArticleCommentsEnabled}, false},
-		{"offline", &model.ArticleModel{ID: 11, Status: consts.ArticleStatusOffline, CommentStatus: consts.ArticleCommentsEnabled}, false},
+		{"enabled", &do.ArticleDO{ID: 11, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, true},
+		{"closed", &do.ArticleDO{ID: 11, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsDisabled}, false},
+		{"draft", &do.ArticleDO{ID: 11, Status: consts.ArticleStatusDraft, CommentStatus: consts.ArticleCommentsEnabled}, false},
+		{"offline", &do.ArticleDO{ID: 11, Status: consts.ArticleStatusOffline, CommentStatus: consts.ArticleCommentsEnabled}, false},
 		{"missing", nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -102,7 +102,7 @@ func TestCreateCommentRespectsPublicationAndSwitch(t *testing.T) {
 func TestPublicCommentCountChecksArticleBeforeCache(t *testing.T) {
 	for _, status := range []int{consts.ArticleStatusDraft, consts.ArticleStatusOffline, consts.ArticleStatusPublished} {
 		cache := &commentAppRedisRepo{}
-		domain := domainservice.NewCommentDomainService(nil, &commentAppArticleRepo{article: &model.ArticleModel{ID: 11, Status: status}})
+		domain := domainservice.NewCommentDomainService(nil, &commentAppArticleRepo{article: &do.ArticleDO{ID: 11, Status: status}})
 		count, err := NewCommentAppService(domain, cache).GetArticleCommentCount(context.Background(), 11)
 		if status == consts.ArticleStatusPublished {
 			if err != nil || count != 99 || cache.countReads != 1 {

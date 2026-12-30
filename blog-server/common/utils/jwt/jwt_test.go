@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"blog-server/api/dto"
 	"blog-server/config"
 	"testing"
 	"time"
@@ -11,7 +10,7 @@ func TestGenerateUserTokenUsesConfiguredDuration(t *testing.T) {
 	const expire = 2 * time.Hour
 	initTestJWT(expire)
 
-	token, err := GenerateUserToken(&dto.UserBaseDTO{
+	token, err := GenerateUserToken(&TokenIdentity{
 		ID:           1,
 		TokenVersion: 1,
 	})
@@ -26,7 +25,7 @@ func TestGenerateAdminTokenUsesConfiguredDuration(t *testing.T) {
 	const expire = 2 * time.Hour
 	initTestJWT(expire)
 
-	token, err := GenerateAdminToken(&dto.AdminBaseDTO{
+	token, err := GenerateAdminToken(&TokenIdentity{
 		ID:           1,
 		TokenVersion: 1,
 	})

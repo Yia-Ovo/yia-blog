@@ -1,6 +1,9 @@
 package service
 
 import (
+	do "blog-server/domain/do"
+	appresult "blog-server/app/result"
+	appcommand "blog-server/app/command"
 	"context"
 	"errors"
 	"reflect"
@@ -8,11 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"blog-server/api/dto"
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainsvc "blog-server/domain/service"
-	"blog-server/infra/model"
 
 	"gorm.io/gorm"
 )
@@ -20,11 +21,11 @@ import (
 // fakeUserRepo 覆盖详情单查与列表批量读取，其余方法测试用不到。
 type fakeUserRepo struct {
 	repo.UserMysqlRepo
-	user  *model.UserModel
+	user  *do.UserDO
 	calls int
 }
 
-func (f *fakeUserRepo) FindUserByID(_ context.Context, _ uint64) (*model.UserModel, error) {
+func (f *fakeUserRepo) FindUserByID(_ context.Context, _ uint64) (*do.UserDO, error) {
 	f.calls++
 	if f.user == nil {
 		return nil, gorm.ErrRecordNotFound
@@ -32,11 +33,11 @@ func (f *fakeUserRepo) FindUserByID(_ context.Context, _ uint64) (*model.UserMod
 	return f.user, nil
 }
 
-func (f *fakeUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model.UserModel, error) {
+func (f *fakeUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*do.UserDO, error) {
 	f.calls++
 	for _, id := range ids {
 		if f.user != nil && f.user.ID == id {
-			return []*model.UserModel{f.user}, nil
+			return []*do.UserDO{f.user}, nil
 		}
 	}
 	return nil, nil
@@ -45,20 +46,20 @@ func (f *fakeUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model
 // fakeAdminRepo 覆盖详情单查与列表批量读取。
 type fakeAdminRepo struct {
 	repo.AdminMysqlRepo
-	admin *model.AdminModel
+	admin *do.AdminDO
 }
 
-func (f *fakeAdminRepo) FindAdminByID(_ context.Context, _ uint64) (*model.AdminModel, error) {
+func (f *fakeAdminRepo) FindAdminByID(_ context.Context, _ uint64) (*do.AdminDO, error) {
 	if f.admin == nil {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return f.admin, nil
 }
 
-func (f *fakeAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*model.AdminModel, error) {
+func (f *fakeAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*do.AdminDO, error) {
 	for _, id := range ids {
 		if f.admin != nil && f.admin.ID == id {
-			return []*model.AdminModel{f.admin}, nil
+			return []*do.AdminDO{f.admin}, nil
 		}
 	}
 	return nil, nil
@@ -70,7 +71,7 @@ func newTestArticleAppService(u repo.UserMysqlRepo, a repo.AdminMysqlRepo) *Arti
 }
 
 func TestResolveAuthor_User(t *testing.T) {
-	uRepo := &fakeUserRepo{user: &model.UserModel{ID: 5, NickName: "张三", Avatar: "http://a/5.png", Signature: "热爱写作"}}
+	uRepo := &fakeUserRepo{user: &do.UserDO{ID: 5, NickName: "张三", Avatar: "http://a/5.png", Signature: "热爱写作"}}
 	s := newTestArticleAppService(uRepo, &fakeAdminRepo{})
 
 	got := s.resolveAuthor(context.Background(), 5, 0)
@@ -83,7 +84,7 @@ func TestResolveAuthor_User(t *testing.T) {
 }
 
 func TestResolveAuthor_Admin(t *testing.T) {
-	aRepo := &fakeAdminRepo{admin: &model.AdminModel{ID: 3, AdminName: "管理员A", Avatar: "http://a/3.png", Remark: "站点维护"}}
+	aRepo := &fakeAdminRepo{admin: &do.AdminDO{ID: 3, AdminName: "管理员A", Avatar: "http://a/3.png", Remark: "站点维护"}}
 	s := newTestArticleAppService(&fakeUserRepo{}, aRepo)
 
 	got := s.resolveAuthor(context.Background(), 0, 3)
@@ -114,23 +115,23 @@ func TestResolveAuthor_NoneAndMissing(t *testing.T) {
 
 type pageAuthorUsers struct {
 	repo.UserMysqlRepo
-	users map[uint64]*model.UserModel
+	users map[uint64]*do.UserDO
 	reads int
 	ids   []uint64
 	err   error
 }
 
-func (r *pageAuthorUsers) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *pageAuthorUsers) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	panic("列表作者不能回退到用户单查")
 }
 
-func (r *pageAuthorUsers) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model.UserModel, error) {
+func (r *pageAuthorUsers) FindUsersByIDs(_ context.Context, ids []uint64) ([]*do.UserDO, error) {
 	r.reads++
 	r.ids = append([]uint64(nil), ids...)
 	if r.err != nil {
 		return nil, r.err
 	}
-	var users []*model.UserModel
+	var users []*do.UserDO
 	for i := len(ids) - 1; i >= 0; i-- {
 		if user := r.users[ids[i]]; user != nil {
 			users = append(users, user)
@@ -141,23 +142,23 @@ func (r *pageAuthorUsers) FindUsersByIDs(_ context.Context, ids []uint64) ([]*mo
 
 type pageAuthorAdmins struct {
 	repo.AdminMysqlRepo
-	admins map[uint64]*model.AdminModel
+	admins map[uint64]*do.AdminDO
 	reads  int
 	ids    []uint64
 	err    error
 }
 
-func (r *pageAuthorAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r *pageAuthorAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	panic("列表作者不能回退到管理员单查")
 }
 
-func (r *pageAuthorAdmins) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*model.AdminModel, error) {
+func (r *pageAuthorAdmins) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*do.AdminDO, error) {
 	r.reads++
 	r.ids = append([]uint64(nil), ids...)
 	if r.err != nil {
 		return nil, r.err
 	}
-	var admins []*model.AdminModel
+	var admins []*do.AdminDO
 	for i := len(ids) - 1; i >= 0; i-- {
 		if admin := r.admins[ids[i]]; admin != nil {
 			admins = append(admins, admin)
@@ -176,19 +177,19 @@ func TestArticleListAuthorsBatchReadsRemainBoundedAndLive(t *testing.T) {
 		article.UserID, article.AdminID, article.Status = ref.userID, ref.adminID, consts.ArticleStatusPublished
 		db.items[id] = article
 	}
-	users := &pageAuthorUsers{users: map[uint64]*model.UserModel{
+	users := &pageAuthorUsers{users: map[uint64]*do.UserDO{
 		9:  {ID: 9, NickName: "user-nine", Avatar: "/user-nine.png", Signature: "public-user-signature"},
 		10: {ID: 10, NickName: "user-ten"},
 	}}
-	admins := &pageAuthorAdmins{admins: map[uint64]*model.AdminModel{
+	admins := &pageAuthorAdmins{admins: map[uint64]*do.AdminDO{
 		9:  {ID: 9, AdminName: "admin-nine", Avatar: "/admin-nine.png", Remark: "private-admin-remark"},
 		11: {ID: 11, AdminName: "unused-admin-eleven"}, 12: {ID: 12, AdminName: "must-not-fallback"},
 	}}
 	s.userDomainService, s.adminDomainService = domainsvc.NewUserDomainService(users), domainsvc.NewAdminDomainService(admins)
-	query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 10}
-	check := func(result *dto.PageResult, name, avatar string) {
+	query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 10}
+	check := func(result *appresult.PageResult, name, avatar string) {
 		t.Helper()
-		want := map[uint64]*dto.AuthorInfo{
+		want := map[uint64]*appresult.AuthorInfoResult{
 			1: {Type: consts.AuthorTypeUser, Name: name, Avatar: "/user-nine.png", Signature: "public-user-signature"},
 			2: {Type: consts.AuthorTypeUser, Name: "user-ten"},
 			3: {Type: consts.AuthorTypeAdmin, Name: "admin-nine", Avatar: avatar},
@@ -237,8 +238,8 @@ func TestArticleListAuthorsBatchReadsRemainBoundedAndLive(t *testing.T) {
 func TestArticlePageAuthorsBatchFailureKeepsOtherIdentity(t *testing.T) {
 	for _, failure := range []string{"user", "admin"} {
 		t.Run(failure, func(t *testing.T) {
-			users := &pageAuthorUsers{users: map[uint64]*model.UserModel{9: {ID: 9, NickName: "user-nine"}}}
-			admins := &pageAuthorAdmins{admins: map[uint64]*model.AdminModel{9: {ID: 9, AdminName: "admin-nine", Remark: "private-remark"}}}
+			users := &pageAuthorUsers{users: map[uint64]*do.UserDO{9: {ID: 9, NickName: "user-nine"}}}
+			admins := &pageAuthorAdmins{admins: map[uint64]*do.AdminDO{9: {ID: 9, AdminName: "admin-nine", Remark: "private-remark"}}}
 			if failure == "user" {
 				users.err = errors.New("user database unavailable")
 			} else {
@@ -265,12 +266,12 @@ func TestArticlePageAuthorsEmptyGroupsSkipDomain(t *testing.T) {
 	if authors := app.resolvePageAuthors(ctx, []articleListItem{{}}); authors[authorRef{}] != nil {
 		t.Fatalf("零引用不应关联作者：%v", authors)
 	}
-	users := &pageAuthorUsers{users: map[uint64]*model.UserModel{1: {ID: 1, NickName: "only-user"}}}
+	users := &pageAuthorUsers{users: map[uint64]*do.UserDO{1: {ID: 1, NickName: "only-user"}}}
 	app.userDomainService = domainsvc.NewUserDomainService(users)
 	if authors := app.resolvePageAuthors(ctx, []articleListItem{{UserID: 1}}); authors[authorRef{userID: 1}].Name != "only-user" || users.reads != 1 {
 		t.Fatalf("仅用户作者查询错误：%v", authors)
 	}
-	admins := &pageAuthorAdmins{admins: map[uint64]*model.AdminModel{1: {ID: 1, AdminName: "only-admin"}}}
+	admins := &pageAuthorAdmins{admins: map[uint64]*do.AdminDO{1: {ID: 1, AdminName: "only-admin"}}}
 	app.userDomainService, app.adminDomainService = nil, domainsvc.NewAdminDomainService(admins)
 	if authors := app.resolvePageAuthors(ctx, []articleListItem{{AdminID: 1}}); authors[authorRef{adminID: 1}].Name != "only-admin" || admins.reads != 1 {
 		t.Fatalf("仅管理员作者查询错误：%v", authors)

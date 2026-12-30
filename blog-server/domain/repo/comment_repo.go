@@ -2,15 +2,14 @@ package repo
 
 import (
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"context"
 )
 
 type CommentMysqlRepo interface {
 	// CreateComment 创建评论
-	CreateComment(ctx context.Context, commentModel *model.CommentModel) error
+	CreateComment(ctx context.Context, commentModel *do.CommentDO) error
 	// ListCommentByPage 分页查询评论列表 + 返回总数
-	ListCommentByPage(ctx context.Context, query *do.CommentQuery) (list []*model.CommentModel, total int64, err error)
+	ListCommentByPage(ctx context.Context, query *do.CommentQuery) (list []*do.CommentDO, total int64, err error)
 	// UpdateCommentByUser 按评论ID和用户ID更新评论正文与审核状态
 	UpdateCommentByUser(ctx context.Context, commentID uint64, userID uint64, content string, status int) (int64, error)
 	// DeleteCommentByUser 按评论ID和用户ID软删除评论
@@ -20,7 +19,7 @@ type CommentMysqlRepo interface {
 	// DisLikeComment 只删除本人的关系并减少计数；关系不存在时 changed=false。
 	DisLikeComment(ctx context.Context, userID, commentID uint64) (changed bool, err error)
 	// GetCommentByID 根据ID查询评论(基础方法，建议加上)
-	GetCommentByID(ctx context.Context, commentID uint64) (*model.CommentModel, error)
+	GetCommentByID(ctx context.Context, commentID uint64) (*do.CommentDO, error)
 }
 
 // CommentRedisRepo 评论Redis仓储接口

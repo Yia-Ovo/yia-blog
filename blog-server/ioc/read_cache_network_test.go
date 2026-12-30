@@ -1,6 +1,8 @@
 package ioc
 
 import (
+	appcommand "blog-server/app/command"
+	"blog-server/domain/do"
 	"bufio"
 	"context"
 	"errors"
@@ -14,12 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"blog-server/api/dto"
 	appservice "blog-server/app/service"
 	"blog-server/common/consts"
 	domainrepo "blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 
 	"github.com/redis/go-redis/v9"
@@ -212,8 +212,8 @@ type networkCategoryRepo struct {
 
 type networkCategoryAdminRepo struct{ domainrepo.AdminMysqlRepo }
 
-func (networkCategoryAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: 9, Role: 1, Status: 1}, nil
+func (networkCategoryAdminRepo) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: 9, Role: 1, Status: 1}, nil
 }
 
 func networkCategoryWriteDomain(db domainrepo.CategoryMysqlRepo) *domainservice.CategoryDomainService {
@@ -223,14 +223,14 @@ func networkCategoryWriteDomain(db domainrepo.CategoryMysqlRepo) *domainservice.
 	return domainservice.NewCategoryDomainService(db, domain)
 }
 
-func (r *networkCategoryRepo) GetCategoryById(_ context.Context, id uint64) (*model.CategoryModel, error) {
+func (r *networkCategoryRepo) GetCategoryById(_ context.Context, id uint64) (*do.CategoryDO, error) {
 	r.reads.Add(1)
 	if r.readErr != nil {
 		return nil, r.readErr
 	}
-	return &model.CategoryModel{ID: id, Name: "fresh", Status: 1}, nil
+	return &do.CategoryDO{ID: id, Name: "fresh", Status: 1}, nil
 }
-func (r *networkCategoryRepo) CreateCategory(context.Context, *model.CategoryModel) error {
+func (r *networkCategoryRepo) CreateCategory(context.Context, *do.CategoryDO) error {
 	r.creates.Add(1)
 	return nil
 }
@@ -299,7 +299,7 @@ func TestReadCacheNetworkInvalidationFailureSkipsOldSnapshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	started := time.Now()
-	if err := app.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "fresh"}); err != nil {
+	if err := app.CreateCategory(ctx, 9, &appcommand.CreateCategoryCommand{Name: "fresh"}); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheFaultBound(t, started)

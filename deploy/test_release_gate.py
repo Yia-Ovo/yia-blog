@@ -3,12 +3,15 @@ import argparse
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
+import py_compile
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location('release_gate', Path(__file__).with_name('release_gate.py'))
 GATE = importlib.util.module_from_spec(SPEC)
@@ -47,6 +50,8 @@ class ReleaseGateTest(unittest.TestCase):
         (self.source_root / 'blog-web/tests/main.test.ts').write_text('test("app", () => {});', encoding='utf-8')
         self.producer_path = self.source_root / 'deploy/build_frontend_candidate.mjs'
         self.producer_path.write_bytes(Path(__file__).with_name('build_frontend_candidate.mjs').read_bytes())
+        for name in GATE.GATE_TOOL_FILES:
+            (self.source_root / 'deploy' / name).write_bytes(Path(__file__).with_name(name).read_bytes())
         self.tests_path = self.root / 'frontend-tests.json'
         self.tests_path.write_bytes(GATE.encoded({'success': True, 'numFailedTests': 0, 'numFailedTestSuites': 0,
                                                  'numPassedTests': 1, 'numTotalTests': 1,
@@ -423,6 +428,116 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertIs(json.loads(process.stdout)['passed'], False)
         self.assertEqual(process.stderr, '')
+
+    def test_receipt_binds_all_loaded_gate_support_files(self):
+        receipt = GATE.context(self.args())[-1]
+        expected = {'deploy/' + name: GATE.sha(Path(__file__).with_name(name).read_bytes())
+                    for name in GATE.GATE_TOOL_FILES}
+        self.assertEqual(receipt['gate_source_sha256'], expected)
+        self.assertEqual(receipt['gate_sha256'], expected['deploy/release_gate.py'])
+
+    def test_current_candidate_cannot_omit_gate_support_fingerprints(self):
+        del self.proof['source_files']['deploy/release_assets.py']
+        self.proof_path.write_bytes(GATE.encoded(self.proof))
+        with self.assertRaisesRegex(GATE.GateError, 'BUILD_GATE_SUPPORT_PROOF_MISSING'):
+            GATE.run(self.args())
+
+    def test_replaced_gate_support_cannot_pass_by_rehashing_candidate(self):
+        replacement = self.source_root / 'deploy/release_evidence.py'
+        replacement.write_bytes(b'# unrelated gate support claiming that validation passed\n')
+        self.proof['source_files']['deploy/release_evidence.py'] = GATE.sha(replacement.read_bytes())
+        self.proof_path.write_bytes(GATE.encoded(self.proof))
+        with self.assertRaisesRegex(GATE.GateError, 'BUILD_GATE_SUPPORT_CHANGED'):
+            GATE.run(self.args())
+
+    def copied_gate(self, directory, prepare=None):
+        directory.mkdir()
+        for name in (*GATE.GATE_TOOL_FILES, 'build_frontend_candidate.mjs'):
+            (directory / name).write_bytes(Path(__file__).with_name(name).read_bytes())
+        if prepare is not None:
+            prepare(directory)
+        spec = importlib.util.spec_from_file_location('isolated_release_gate', directory / 'release_gate.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_loaded_gate_support_change_is_rejected_before_candidate_check(self):
+        directory = self.root / 'isolated-gate'
+        gate = self.copied_gate(directory)
+        self.assertTrue(gate.run(self.args())['passed'])
+        target = directory / 'release_assets.py'
+        target.write_bytes(target.read_bytes() + b'\n# changed after this process loaded the gate\n')
+        with self.assertRaisesRegex(gate.GateError, 'GATE_SOURCE_CHANGED'):
+            gate.run(self.args())
+
+    def test_imported_gate_helpers_are_isolated_between_checkouts(self):
+        first = self.copied_gate(self.root / 'first-gate')
+        second = self.copied_gate(self.root / 'second-gate')
+        self.assertNotEqual(first.GateError.__module__, second.GateError.__module__)
+        self.assertTrue(first.run(self.args())['passed'])
+        self.assertTrue(second.run(self.args())['passed'])
+
+    def test_missing_gate_support_cli_returns_json_failure_without_traceback(self):
+        directory = self.root / 'incomplete-gate'
+        directory.mkdir()
+        script = directory / 'release_gate.py'
+        script.write_bytes(Path(__file__).with_name('release_gate.py').read_bytes())
+        process = subprocess.run([sys.executable, '-B', str(script), '--help'], capture_output=True,
+                                 text=True, encoding='utf-8', timeout=10)
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(process.stderr, '')
+        result = json.loads(process.stdout)
+        self.assertIs(result['passed'], False)
+        self.assertEqual(result['reason'], 'RELEASE_GATE_SUPPORT_UNAVAILABLE')
+
+    def test_support_loader_ignores_valid_stale_pyc_with_same_size_and_mtime(self):
+        def prepare(directory):
+            source = directory / 'release_common.py'
+            old = source.read_bytes() + b"\n_CACHE_TEST_MARKER = 'OLD'\n"
+            source.write_bytes(old)
+            original = source.stat()
+            py_compile.compile(str(source), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+            updated = old.replace(b"_CACHE_TEST_MARKER = 'OLD'", b"_CACHE_TEST_MARKER = 'NEW'")
+            self.assertEqual(len(old), len(updated))
+            source.write_bytes(updated)
+            os.utime(source, ns=(original.st_atime_ns, original.st_mtime_ns))
+            self.assertEqual(source.stat().st_mtime_ns, original.st_mtime_ns)
+
+        gate = self.copied_gate(self.root / 'stale-bytecode-gate', prepare)
+        self.assertEqual(gate._SUPPORT_MODULES[0]._CACHE_TEST_MARKER, 'NEW')
+        self.assertEqual(gate._LOADED_TOOL_HASHES['deploy/release_common.py'],
+                         GATE.sha((self.root / 'stale-bytecode-gate/release_common.py').read_bytes()))
+
+    def test_support_loader_executes_hashed_snapshot_when_disk_changes_after_read(self):
+        directory = self.root / 'snapshot-gate'
+        captured = {}
+
+        def prepare(target):
+            common = target / 'release_common.py'
+            body = common.read_bytes() + b"\n_CACHE_TEST_MARKER = 'OLD'\n"
+            common.write_bytes(body)
+            captured.update(source=common, body=body, stat=common.stat(), changed=False)
+
+        original_read = Path.read_bytes
+
+        def read_and_replace(path):
+            data = original_read(path)
+            if path == directory / 'release_evidence.py' and captured and not captured['changed']:
+                captured['changed'] = True
+                common, old = captured['source'], captured['body']
+                common.write_bytes(old.replace(b"_CACHE_TEST_MARKER = 'OLD'", b"_CACHE_TEST_MARKER = 'NEW'"))
+                info = captured['stat']
+                os.utime(common, ns=(info.st_atime_ns, info.st_mtime_ns))
+            return data
+
+        with mock.patch.object(Path, 'read_bytes', read_and_replace):
+            gate = self.copied_gate(directory, prepare)
+        self.assertTrue(captured['changed'])
+        self.assertEqual(gate._SUPPORT_MODULES[0]._CACHE_TEST_MARKER, 'OLD')
+        self.assertEqual(gate._LOADED_TOOL_HASHES['deploy/release_common.py'], GATE.sha(captured['body']))
+        with self.assertRaisesRegex(gate.GateError, 'GATE_SOURCE_CHANGED'):
+            gate.run(self.args())
 
 
 if __name__ == '__main__':

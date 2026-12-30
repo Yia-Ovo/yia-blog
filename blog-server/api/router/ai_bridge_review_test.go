@@ -43,7 +43,7 @@ func TestBridgeReviewHTTPWhitelistsOnlyJobIDAndPreservesState(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := publicTestEngine(c)
-	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

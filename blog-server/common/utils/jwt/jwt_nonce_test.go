@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"blog-server/api/dto"
 	"context"
 	"encoding/base64"
 	"testing"
@@ -19,7 +18,7 @@ func TestGeneratedTokensHaveIndependentIDs(t *testing.T) {
 				var token, id string
 				var err error
 				if identity == "user" {
-					token, err = GenerateUserToken(&dto.UserBaseDTO{ID: 17, TokenVersion: 4})
+					token, err = GenerateUserToken(&TokenIdentity{ID: 17, TokenVersion: 4})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -29,7 +28,7 @@ func TestGeneratedTokensHaveIndependentIDs(t *testing.T) {
 					}
 					id = claims.ID
 				} else {
-					token, err = GenerateAdminToken(&dto.AdminBaseDTO{ID: 17, TokenVersion: 4})
+					token, err = GenerateAdminToken(&TokenIdentity{ID: 17, TokenVersion: 4})
 					if err != nil {
 						t.Fatal(err)
 					}

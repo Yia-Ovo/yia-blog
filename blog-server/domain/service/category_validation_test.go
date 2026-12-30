@@ -10,7 +10,6 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 func TestCategoryValidationUsesBusinessErrors(t *testing.T) {
@@ -29,7 +28,7 @@ func TestCategoryValidationUsesBusinessErrors(t *testing.T) {
 			{"64 unicode characters", strings.Repeat("类", 64), 0, 0, 0},
 		} {
 			t.Run(operation+"/"+tc.name, func(t *testing.T) {
-				r := &fakeCategoryMysqlRepo{existing: &model.CategoryModel{ID: 1}}
+				r := &fakeCategoryMysqlRepo{existing: &do.CategoryDO{ID: 1}}
 				s := NewCategoryDomainService(r)
 				var err error
 				if operation == "create" {
@@ -66,7 +65,7 @@ func TestCategoryDuplicateNameIsNotDatabaseFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &fakeCategoryMysqlRepo{
-				existing: &model.CategoryModel{ID: 1}, createErr: tc.err, updateErr: tc.err,
+				existing: &do.CategoryDO{ID: 1}, createErr: tc.err, updateErr: tc.err,
 			}
 			s := NewCategoryDomainService(r)
 			if err := s.createCategory(context.Background(), &do.CategoryCreate{Name: "tech"}); !errors.Is(err, tc.want) {

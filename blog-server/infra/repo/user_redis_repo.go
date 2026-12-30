@@ -47,8 +47,8 @@ func isEmptyUser(user *model.UserModel) bool {
 }
 
 // ====================== 用户信息缓存 ======================
-// GetUserFromRedis 从Redis获取用户信息
-func (r *userRedisRepo) GetUserFromRedis(ctx context.Context, userID uint64) (*model.UserModel, error) {
+// getUserFromRedisModel 从Redis获取用户信息
+func (r *userRedisRepo) getUserFromRedisModel(ctx context.Context, userID uint64) (*model.UserModel, error) {
 	key := buildUserKey(userID)
 	data, err := r.rdb.Get(ctx, key).Result()
 
@@ -76,8 +76,8 @@ func (r *userRedisRepo) GetUserFromRedis(ctx context.Context, userID uint64) (*m
 	return &user, nil
 }
 
-// SetUserToRedis 将用户信息写入Redis缓存
-func (r *userRedisRepo) SetUserToRedis(ctx context.Context, userID uint64, user *model.UserModel) error {
+// setUserToRedisModel 将用户信息写入Redis缓存
+func (r *userRedisRepo) setUserToRedisModel(ctx context.Context, userID uint64, user *model.UserModel) error {
 	key := buildUserKey(userID)
 	var data []byte
 	var err error

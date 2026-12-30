@@ -44,6 +44,10 @@ async function openChat(linkId = link.link_id) {
   await screen.findByText('Question 1')
   await waitFor(() => expect(streams).toHaveLength(1))
 }
+function openProjectControls() {
+  fireEvent.click(document.querySelector<HTMLElement>('.ai-project-link-chat .ai-workspace-tools summary')!)
+  fireEvent.click(screen.getByRole('button', { name: '打开会话控制' }))
+}
 function scrollingPane() {
   const pane = screen.getByLabelText('聊天记录') as HTMLDivElement
   let height = 1000, top = 0
@@ -125,6 +129,28 @@ it('keeps the project reading icon and input draft while hiding and restoring it
   expect(form.hidden).toBe(false); expect(container.querySelector('#project-link-input')).toBe(field)
   expect(button.querySelector('svg')).toBe(icon); expect(field.value).toBe('项目未发送草稿')
   expect(requests).toEqual([])
+})
+
+it('uses the regular chat toolbar order and exposes project controls from the overflow menu', async () => {
+  render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onToggleReading={() => {}} />)
+  await screen.findByText('Question 1')
+  const toolbar = document.querySelector<HTMLElement>('.ai-project-link-chat .ai-chat-toolbar')!
+  expect(toolbar.classList.contains('ai-chat-toolbar-web')).toBe(true)
+  const order = Array.from(toolbar.children).map(element => {
+    const item = element as HTMLElement
+    if (item.classList.contains('ai-quota')) return 'status'
+    if (item.classList.contains('ai-chat-navigation-slot')) return 'navigator'
+    if (item.classList.contains('ai-style-toggle')) return 'style'
+    if (item.classList.contains('ai-reading-toggle')) return 'reading'
+    if (item.classList.contains('ai-focus-toggle')) return 'focus'
+    if (item.classList.contains('ai-workspace-tools')) return 'menu'
+    return null
+  }).filter(Boolean)
+  expect(order).toEqual(['status', 'navigator', 'style', 'reading', 'focus', 'menu'])
+  expect(toolbar.querySelector('.ai-project-controls-toggle')?.closest('.ai-workspace-tools')).not.toBeNull()
+  openProjectControls()
+  expect(document.querySelector('#project-link-controls')).not.toBeNull()
+  expect(document.querySelector('#project-link-controls')?.textContent).toContain('Main workspace')
 })
 
 it('parses split UTF-8, CRLF, multiline SSE data and comments with admin auth; aborts on logout', async () => {
@@ -308,7 +334,7 @@ it('keeps the original request ID and content after a lost send response', async
 
 it('shows handoff stages and the latest logical ledger summary inside collapsible session controls', async () => {
   await openChat()
-  fireEvent.click(screen.getByRole('button', { name: '会话控制' }))
+  openProjectControls()
   expect(screen.getByText(/1234abcd/)).toBeTruthy(); expect(screen.getByText(/line:88/)).toBeTruthy()
   expect(screen.getByText('Keep original history')).toBeTruthy(); expect(screen.getByText('go test ./...')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('目标 Sol 会话（可选）'), { target: { value: 'sess_sol_00000001' } })
@@ -323,7 +349,7 @@ it('shows handoff stages and the latest logical ledger summary inside collapsibl
 
 it('disables linking explicitly from session controls, retaining history and preventing send', async () => {
   await openChat()
-  fireEvent.click(screen.getByRole('button', { name: '会话控制' }))
+  openProjectControls()
   fireEvent.click(screen.getByRole('button', { name: '关闭互通' }))
   await screen.findByText('互通已关闭，历史保留，不能发送新输入。')
   expect(screen.getByText('Question 1')).toBeTruthy()
@@ -337,6 +363,7 @@ it('allows deleting a closed project link from web/mobile after confirmation', a
   const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
   const onDeleted = vi.fn()
   render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onDeleted={onDeleted} />)
+  fireEvent.click(document.querySelector<HTMLElement>('.ai-project-link-chat .ai-workspace-tools summary')!)
   const buttons = await screen.findAllByRole('button', { name: '删除此记录' })
   fireEvent.click(buttons[0]!)
   await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(link.link_id))

@@ -17,6 +17,8 @@ export const projectLinkMessages: MessageDictionary = {
   '项目实时互通': { en: 'Live project link', ja: 'プロジェクト連携', vi: 'Liên kết dự án trực tiếp' },
   '指令同步到本机对话，按有序队列实时回流。': { en: 'Messages sync to your local session and stream back in order.', ja: '入力はローカル会話に同期され、順序どおりに返答されます。', vi: 'Lệnh đồng bộ về phiên máy tính và trả kết quả theo thứ tự.' },
   '会话控制': { en: 'Session controls', ja: 'セッション制御', vi: 'Điều khiển phiên' },
+  '打开会话控制': { en: 'Open session controls', ja: 'セッション制御を開く', vi: 'Mở điều khiển phiên' },
+  '收起会话控制': { en: 'Close session controls', ja: 'セッション制御を閉じる', vi: 'Thu gọn điều khiển phiên' },
   '已关闭': { en: 'Closed', ja: '無効', vi: 'Đã tắt' },
   '实时流已连接': { en: 'Live connected', ja: 'リアルタイム接続中', vi: 'Đã kết nối trực tiếp' },
   '等待电脑领取': { en: 'Queued for computer', ja: 'パソコンの受領待ち', vi: 'Đang chờ máy tính nhận' },

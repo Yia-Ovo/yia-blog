@@ -43,6 +43,20 @@ blog-server/uploads/
 /deploy/*
 # Version only the shared release checks; local deployment material stays ignored.
 !/deploy/release_gate.py
+!/deploy/release_common.py
+!/deploy/release_evidence.py
+!/deploy/release_assets.py
+!/deploy/build_backend_candidate.py
+!/deploy/backend_evidence.py
+!/deploy/test_backend_candidate.py
+!/deploy/verify_cdn_acceptance.py
+!/deploy/test_cdn_acceptance.py
+!/deploy/test_archive_backend.py
+!/deploy/deployment_cli.py
+!/deploy/deployment_plan.py
+!/deploy/deployment_remote.py
+!/deploy/deployment_transport.py
+!/deploy/test_deployment_cli.py
 !/deploy/test_release_gate.py
 !/deploy/agent_release_hook.py
 !/deploy/test_agent_release_hook.py
@@ -89,3 +103,8 @@ blog-server/uploads/
 quote-service/.venv/
 quote-service/data/
 quote-service/.pytest_cache/
+
+# Public, isolated Ubuntu contract tests; other local operations remain ignored.
+!/deploy/ubuntu/test_backup.py
+!/deploy/ubuntu/test_nginx_preflight.py
+!/deploy/ubuntu/test_nginx_rate_limit.py

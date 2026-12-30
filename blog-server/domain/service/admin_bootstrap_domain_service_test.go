@@ -1,6 +1,7 @@
 package service
 
 import (
+	"blog-server/domain/do"
 	"context"
 	"errors"
 	"strings"
@@ -8,7 +9,6 @@ import (
 
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -18,7 +18,7 @@ type bootstrapAdminStore struct {
 	existing bool
 	queryErr error
 	writeErr error
-	written  *model.AdminModel
+	written  *do.AdminDO
 	calls    int
 }
 
@@ -30,11 +30,11 @@ func (s *bootstrapAdminStore) WithExclusiveAdmin(_ context.Context, callback fun
 	return callback(s, s.existing)
 }
 
-func (*bootstrapAdminStore) FindAdminByName(context.Context, string) (*model.AdminModel, error) {
+func (*bootstrapAdminStore) FindAdminByName(context.Context, string) (*do.AdminDO, error) {
 	return nil, nil
 }
 
-func (s *bootstrapAdminStore) CreateAdmin(_ context.Context, admin *model.AdminModel) error {
+func (s *bootstrapAdminStore) CreateAdmin(_ context.Context, admin *do.AdminDO) error {
 	s.written = admin
 	return s.writeErr
 }

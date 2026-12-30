@@ -1,9 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -119,7 +118,7 @@ func (s *NewsAppService) refresh(ctx context.Context) {
 	s.mu.Unlock()
 }
 
-func (s *NewsAppService) List(ctx context.Context, command NewsListCommand) (*dto.NewsListResp, error) {
+func (s *NewsAppService) List(ctx context.Context, command NewsListCommand) (*appresult.NewsListResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -130,13 +129,13 @@ func (s *NewsAppService) List(ctx context.Context, command NewsListCommand) (*dt
 	if err != nil {
 		return nil, err
 	}
-	result := &dto.NewsListResp{List: []dto.NewsItemResp{}, Sources: []dto.NewsSourceResp{}, Total: page.Total, Page: page.Page, Pages: page.Pages, Refreshing: refreshing}
+	result := &appresult.NewsListResult{List: []appresult.NewsItemResult{}, Sources: []appresult.NewsSourceResult{}, Total: page.Total, Page: page.Page, Pages: page.Pages, Refreshing: refreshing}
 	if !snapshot.CheckedAt.IsZero() {
 		checked := snapshot.CheckedAt
 		result.CheckedAt = &checked
 	}
 	for _, item := range page.Items {
-		value := convert.NewsItemToDTO(item)
+		value := appresult.NewsItemFromDO(item)
 		value.Kind = s.domain.DiscoveryKind(item)
 		value.Family = s.domain.Family(item.SourceID)
 		value.Categories = s.domain.Categories(item)
@@ -150,7 +149,7 @@ func (s *NewsAppService) List(ctx context.Context, command NewsListCommand) (*dt
 				break
 			}
 		}
-		value := dto.NewsSourceResp{ID: source.ID, Name: source.Name, Topic: source.Topic, Format: source.Format, URL: source.HomeURL, Stale: !state.Available || time.Since(state.LastSuccess) > consts.NewsStaleAfter}
+		value := appresult.NewsSourceResult{ID: source.ID, Name: source.Name, Topic: source.Topic, Format: source.Format, URL: source.HomeURL, Stale: !state.Available || time.Since(state.LastSuccess) > consts.NewsStaleAfter}
 		if !state.LastSuccess.IsZero() {
 			success := state.LastSuccess
 			value.LastSuccess = &success

@@ -1,6 +1,7 @@
 package router_test
 
 import (
+	"blog-server/domain/do"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,13 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/common/gin/response"
+	"blog-server/common/utils/jwt"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 	"blog-server/middleware"
 
@@ -70,10 +70,10 @@ type authRedisFailureUsers struct {
 	state *authRedisFailureState
 }
 
-func (r *authRedisFailureUsers) FindUserByID(_ context.Context, id uint64) (*model.UserModel, error) {
+func (r *authRedisFailureUsers) FindUserByID(_ context.Context, id uint64) (*do.UserDO, error) {
 	r.state.checkID(id)
 	r.state.lookupCalls++
-	return &model.UserModel{ID: id, Status: consts.UserStatusEnabled, TokenVersion: authRedisTestVersion}, nil
+	return &do.UserDO{ID: id, Status: consts.UserStatusEnabled, TokenVersion: authRedisTestVersion}, nil
 }
 
 type authRedisFailureAdmins struct {
@@ -81,10 +81,10 @@ type authRedisFailureAdmins struct {
 	state *authRedisFailureState
 }
 
-func (r *authRedisFailureAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *authRedisFailureAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	r.state.checkID(id)
 	r.state.lookupCalls++
-	return &model.AdminModel{ID: id, Status: consts.AdminStatusEnabled, Role: consts.AdminRoleNormal, TokenVersion: authRedisTestVersion}, nil
+	return &do.AdminDO{ID: id, Status: consts.AdminStatusEnabled, Role: consts.AdminRoleNormal, TokenVersion: authRedisTestVersion}, nil
 }
 
 type authRedisFailureUserRedis struct {
@@ -125,18 +125,18 @@ func authRedisFailureEngine(t *testing.T, admin bool, state *authRedisFailureSta
 		configureHTTPAdminAuthorization(container, 9)
 		container.AdminRedis = &authRedisFailureAdminRedis{state: state}
 		identityKey = consts.AdminIDKey
-		auth = middleware.AdminAuthMiddleware(nil, func(_ context.Context, token string) (*dto.AdminBaseDTO, common.Errno) {
+		auth = middleware.AdminAuthMiddleware(nil, func(_ context.Context, token string) (*jwt.TokenIdentity, common.Errno) {
 			state.checkToken(token)
 			state.parseCalls++
-			return &dto.AdminBaseDTO{ID: state.id, TokenVersion: authRedisTestVersion}, common.OK
+			return &jwt.TokenIdentity{ID: state.id, TokenVersion: authRedisTestVersion}, common.OK
 		})
 	} else {
 		container.UserRepo = &authRedisFailureUsers{state: state}
 		container.UserRedis = &authRedisFailureUserRedis{state: state}
-		auth = middleware.AuthMiddleware(nil, func(_ context.Context, token string) (*dto.UserBaseDTO, common.Errno) {
+		auth = middleware.AuthMiddleware(nil, func(_ context.Context, token string) (*jwt.TokenIdentity, common.Errno) {
 			state.checkToken(token)
 			state.parseCalls++
-			return &dto.UserBaseDTO{ID: state.id, TokenVersion: authRedisTestVersion}, common.OK
+			return &jwt.TokenIdentity{ID: state.id, TokenVersion: authRedisTestVersion}, common.OK
 		})
 	}
 	previousContainer := ioc.AppContainer

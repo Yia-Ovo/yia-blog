@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainservice "blog-server/domain/service"
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func waitAIModelTurn(t *testing.T, app *AIAppService, cmd AISendCommand) *dto.AIConversation {
+func waitAIModelTurn(t *testing.T, app *AIAppService, cmd AISendCommand) *appresult.AIConversation {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {

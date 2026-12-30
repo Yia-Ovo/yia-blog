@@ -5,7 +5,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +19,7 @@ func (h *NewsHandler) List(c *gin.Context) {
 	defer cancel()
 	var request dto.NewsListReq
 	if err := c.ShouldBindQuery(&request); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	if request.Page == 0 {
@@ -32,9 +31,9 @@ func (h *NewsHandler) List(c *gin.Context) {
 		if !ok {
 			errno = common.ServerErr
 		}
-		response.WriteResp(c, nil, errno)
+		writeNonAIResult(c, nil, errno)
 		return
 	}
 	c.Header("Cache-Control", "public, max-age=60")
-	response.WriteResp(c, value, common.OK)
+	writeNonAIResult(c, value, common.OK)
 }

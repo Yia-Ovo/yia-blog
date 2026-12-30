@@ -5,18 +5,15 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"fmt"
 	"testing"
-
-	"gorm.io/gorm"
 )
 
 type userManagementDomainUsers struct {
 	repo.UserMysqlRepo
-	user            *model.UserModel
+	user            *do.UserDO
 	list            []*do.UserDO
 	lookupErr       error
 	listErr         error
@@ -29,7 +26,7 @@ type userManagementDomainUsers struct {
 	status          int
 }
 
-func (r *userManagementDomainUsers) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *userManagementDomainUsers) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	r.lookups++
 	return r.user, r.lookupErr
 }
@@ -47,17 +44,17 @@ func (r *userManagementDomainUsers) UpdateUserStatus(_ context.Context, id uint6
 
 type userManagementDomainAdmins struct {
 	repo.AdminMysqlRepo
-	admin *model.AdminModel
+	admin *do.AdminDO
 	err   error
 }
 
-func (r *userManagementDomainAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r *userManagementDomainAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	return r.admin, r.err
 }
 
 func userManagementDomainPair() (*userManagementDomainUsers, *userManagementDomainAdmins) {
-	return &userManagementDomainUsers{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled, TokenVersion: 9}},
-		&userManagementDomainAdmins{admin: &model.AdminModel{ID: 7, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled}}
+	return &userManagementDomainUsers{user: &do.UserDO{ID: 7, Status: consts.UserStatusEnabled, TokenVersion: 9}},
+		&userManagementDomainAdmins{admin: &do.AdminDO{ID: 7, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled}}
 }
 
 func userManagementTestDomain(users repo.UserMysqlRepo, admins repo.AdminMysqlRepo) *UserManagementDomainService {
@@ -78,7 +75,7 @@ func TestUserManagementDomainRequiresLiveAuthorizedAdmin(t *testing.T) {
 		{"legacy editor", func(r *userManagementDomainAdmins) { r.admin.Role = consts.AdminRoleContentEditor }, 7, common.PermissionDeniedErr.Code},
 		{"legacy moderator", func(r *userManagementDomainAdmins) { r.admin.Role = consts.AdminRoleCommentModerator }, 7, common.PermissionDeniedErr.Code},
 		{"disabled", func(r *userManagementDomainAdmins) { r.admin.Status = consts.AdminStatusDisabled }, 7, common.PermissionDeniedErr.Code},
-		{"deleted", func(r *userManagementDomainAdmins) { r.admin.DeletedAt = gorm.DeletedAt{Valid: true} }, 7, common.PermissionDeniedErr.Code},
+		{"deleted", func(r *userManagementDomainAdmins) { r.admin.DeletedAt = do.NullableTime{Valid: true} }, 7, common.PermissionDeniedErr.Code},
 		{"missing", func(r *userManagementDomainAdmins) { r.admin = nil }, 7, common.PermissionDeniedErr.Code},
 		{"unknown role", func(r *userManagementDomainAdmins) { r.admin.Role = 9 }, 7, common.PermissionDeniedErr.Code},
 		{"query error", func(r *userManagementDomainAdmins) { r.err = errors.New("db unavailable") }, 7, common.AdminQueryErr.Code},
@@ -144,7 +141,7 @@ func TestUserManagementDomainRejectsInvalidTargetOrSnapshot(t *testing.T) {
 		code   int
 	}{
 		{"missing", func(r *userManagementDomainUsers) { r.user = nil }, 7, 2, common.UserNotFoundErr.Code},
-		{"deleted", func(r *userManagementDomainUsers) { r.user.DeletedAt = gorm.DeletedAt{Valid: true} }, 7, 2, common.UserNotFoundErr.Code},
+		{"deleted", func(r *userManagementDomainUsers) { r.user.DeletedAt = do.NullableTime{Valid: true} }, 7, 2, common.UserNotFoundErr.Code},
 		{"lookup error", func(r *userManagementDomainUsers) { r.lookupErr = errors.New("db unavailable") }, 7, 2, common.UserQueryErr.Code},
 		{"invalid current state", func(r *userManagementDomainUsers) { r.user.Status = 9 }, 7, 2, common.UserStatusInvalidErr.Code},
 		{"no target", func(*userManagementDomainUsers) {}, 0, 2, common.ParamErr.Code},

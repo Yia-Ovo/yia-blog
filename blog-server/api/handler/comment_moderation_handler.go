@@ -5,7 +5,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"time"
 
@@ -30,7 +29,7 @@ func (h *CommentModerationHandler) ListAdminComments(c *gin.Context) {
 	}
 	var req dto.CommentModerationPageQueryReq
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
@@ -47,7 +46,7 @@ func (h *CommentModerationHandler) ReviewComment(c *gin.Context) {
 	}
 	var req dto.CommentReviewReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)

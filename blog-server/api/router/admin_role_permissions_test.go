@@ -1,14 +1,12 @@
 package router_test
 
 import (
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/common/utils/jwt"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 	"context"
 	"encoding/json"
@@ -105,7 +103,7 @@ func TestAdminPasswordHTTPChangeRevokesOldTokens(t *testing.T) {
 	engine, ownerToken := publicTestEngine(c), accountHTTPAdminToken(t, 9)
 	makeToken := func(version uint64) string {
 		t.Helper()
-		token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 10, TokenVersion: version})
+		token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 10, TokenVersion: version})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,9 +131,9 @@ func TestAdminArticleHTTPRoleScope(t *testing.T) {
 			c, articles := managementHTTPContainer(t)
 			c.AdminRepo.(*managementHTTPAdmins).roles = map[uint64]int{9: role}
 			articles.articles = append(articles.articles,
-				&model.ArticleModel{ID: 4, AdminID: 8, Content: "foreign-admin-secret"},
-				&model.ArticleModel{ID: 5, AdminID: 9, UserID: 7, Content: "mixed-author-secret"})
-			token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+				&do.ArticleDO{ID: 4, AdminID: 8, Content: "foreign-admin-secret"},
+				&do.ArticleDO{ID: 5, AdminID: 9, UserID: 7, Content: "mixed-author-secret"})
+			token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,10 +176,10 @@ func TestOrdinaryAdminHTTPWritesAllAuthorsWithoutChangingIdentity(t *testing.T) 
 	c, articles := managementHTTPContainer(t)
 	c.AdminRepo.(*managementHTTPAdmins).roles = map[uint64]int{9: 1}
 	articles.articles = append(articles.articles,
-		&model.ArticleModel{ID: 4, AdminID: 10, Title: "other administrator"},
-		&model.ArticleModel{ID: 5, AdminID: 9, UserID: 7, Title: "dual author"})
+		&do.ArticleDO{ID: 4, AdminID: 10, Title: "other administrator"},
+		&do.ArticleDO{ID: 5, AdminID: 9, UserID: 7, Title: "dual author"})
 	engine := publicTestEngine(c)
-	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +206,7 @@ func TestRetiredAdminRolesCannotWriteArticles(t *testing.T) {
 			c, articles := managementHTTPContainer(t)
 			c.AdminRepo.(*managementHTTPAdmins).roles = map[uint64]int{9: role}
 			engine := publicTestEngine(c)
-			token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+			token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 			if err != nil {
 				t.Fatal(err)
 			}

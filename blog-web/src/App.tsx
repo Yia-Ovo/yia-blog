@@ -1,5 +1,5 @@
 import { useI18n } from './i18n'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches } from 'react-router-dom'
 import { authApi } from './api'
@@ -23,11 +23,13 @@ import UiIcon from './components/UiIcon'
 import Avatar from './components/Avatar'
 import LanguageSwitcher from './components/LanguageSwitcher'
 import PageScrollProgress from './components/PageScrollProgress'
-import AIMobileMenu from './components/AIMobileMenu'
 import GlobalTooltip from './components/GlobalTooltip'
 import { AIWorkspaceLayoutContext, type AIWorkspaceDraft } from './components/AIWorkspaceLayoutContext'
 import './styles/ai-focus-workspace.css'
 import { adminWorkspace, hasAdminPermission } from './lib/adminPermissions'
+
+
+const AIMobileMenu = lazy(() => import('./components/AIMobileMenu'))
 
 export default function App() {
   const { t } = useI18n()
@@ -118,7 +120,7 @@ export default function App() {
     const token = sessions[identity]?.token
     void run(() => authApi.logout(identity), () => {
       clearSession(identity, token)
-      notify('已退出登录。')
+      notify('已退出登录。', 'logout')
     }, (cause) => {
       if (!(cause instanceof ApiError && cause.authExpired)) notify(errorMessage(cause), 'error')
     })
@@ -161,7 +163,7 @@ export default function App() {
   return <LeaveGuardContext.Provider value={registerLeaveGuard}><AIWorkspaceLayoutContext.Provider value={{ focusMode: aiFocus, setFocusMode: setAIFocus, navigation: <nav className="main-nav" aria-label={t('主导航')}>{navigationLinks}</nav>, controls: headerControls, draftRef: aiDraft }}>
     <a className="skip-link" href="#main">{t("跳到正文")}</a>
     <div className="studio-shell" data-workspace={aiWorkspace ? 'ai' : authWorkspace ? 'auth' : dashboardWorkspace ? 'dashboard' : undefined} data-ai-mobile={mobileAI ? 'true' : undefined} data-ai-focus={aiWorkspace && aiFocus ? 'true' : undefined}>
-    {mobileAI && <AIMobileMenu navigation={mainNavigation} controls={headerControls} pathname={location.pathname} />}
+    {mobileAI && <Suspense fallback={null}><AIMobileMenu navigation={mainNavigation} controls={headerControls} pathname={location.pathname} /></Suspense>}
     {!mobileAI && <aside className="site-sidebar" aria-label={t('你的记录空间')}>
       <Link className="brand" to="/" aria-label={t("Yia 博客首页")}><span>Yia<span className="brand-dot">.</span></span><small>JOURNAL</small></Link>
       <p className="nav-label">{t("你的记录空间")}</p>

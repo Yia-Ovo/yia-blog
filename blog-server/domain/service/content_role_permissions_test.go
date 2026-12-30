@@ -4,7 +4,6 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"fmt"
 	"testing"
@@ -15,7 +14,7 @@ type roleCategoryRepo struct {
 	writes int
 }
 
-func (r *roleCategoryRepo) CreateCategory(context.Context, *model.CategoryModel) error {
+func (r *roleCategoryRepo) CreateCategory(context.Context, *do.CategoryDO) error {
 	r.writes++
 	return nil
 }
@@ -24,7 +23,7 @@ func TestContentDomainFixedRolePermissions(t *testing.T) {
 	ctx := context.Background()
 	for _, role := range []int{0, 1, 2, 3, 9} {
 		t.Run(fmt.Sprint(role), func(t *testing.T) {
-			admins := contentTestAdminDomain(&contentTestAdmins{admin: &model.AdminModel{ID: 9, Role: role, Status: 1}})
+			admins := contentTestAdminDomain(&contentTestAdmins{admin: &do.AdminDO{ID: 9, Role: role, Status: 1}})
 			categories := &roleCategoryRepo{}
 			err := NewCategoryDomainService(categories, admins).CreateCategoryByAdmin(ctx, 9, &do.CategoryCreate{Name: "role category"})
 			categoryAllowed := role == 0 || role == 1
@@ -34,7 +33,7 @@ func TestContentDomainFixedRolePermissions(t *testing.T) {
 			if !categoryAllowed && !contentErrorMatches(err, common.PermissionDeniedErr) {
 				t.Fatalf("wrong category denial: %v", err)
 			}
-			comments := &moderationTestRepo{comment: &model.CommentModel{ID: 3, ArticleID: 11, Content: "original", Status: 0}}
+			comments := &moderationTestRepo{comment: &do.CommentDO{ID: 3, ArticleID: 11, Content: "original", Status: 0}}
 			moderation := NewCommentModerationDomainService(NewCommentDomainService(comments, nil), admins, comments)
 			_, err = moderation.ReviewComment(ctx, 9, &do.CommentReview{CommentID: 3, ExpectedContent: "original", ExpectedStatus: 0, Status: 1})
 			commentAllowed := role == 0 || role == 1

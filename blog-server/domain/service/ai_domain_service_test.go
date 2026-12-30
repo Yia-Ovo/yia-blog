@@ -4,7 +4,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"strings"
 	"testing"
@@ -13,10 +12,10 @@ import (
 
 type aiAdminRepo struct {
 	repo.AdminMysqlRepo
-	admin *model.AdminModel
+	admin *do.AdminDO
 }
 
-func (r aiAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r aiAdminRepo) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	return r.admin, nil
 }
 
@@ -28,7 +27,7 @@ func TestAIAuthorizationAndOwnership(t *testing.T) {
 		allow  bool
 	}{{"owner", 1, 1, true}, {"not allowed", 2, 1, false}, {"disabled", 1, 0, false}, {"anonymous", 0, 1, false}} {
 		t.Run(sample.name, func(t *testing.T) {
-			s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Status: sample.status}}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 3)
+			s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: &do.AdminDO{ID: sample.id, Status: sample.status}}), do.AIAccessPolicy{AllowedAdminIDs: []uint64{1}}, 3)
 			err := s.Authorize(context.Background(), sample.id)
 			if (err == nil) != sample.allow {
 				t.Fatalf("authorization: %v", err)

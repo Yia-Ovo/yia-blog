@@ -1,14 +1,13 @@
 package service
 
 import (
+	appcommand "blog-server/app/command"
 	"context"
 	"testing"
 
-	"blog-server/api/dto"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type categoryPageRepo struct {
@@ -16,7 +15,7 @@ type categoryPageRepo struct {
 	query do.CategoryQuery
 }
 
-func (r *categoryPageRepo) ListCategoryByPage(_ context.Context, query *do.CategoryQuery) ([]*model.CategoryModel, int64, error) {
+func (r *categoryPageRepo) ListCategoryByPage(_ context.Context, query *do.CategoryQuery) ([]*do.CategoryDO, int64, error) {
 	r.query = *query
 	return nil, 11, nil
 }
@@ -25,7 +24,7 @@ func TestCategoryPaginationUsesEffectiveQuery(t *testing.T) {
 	for _, size := range []int{0, -1, 51} {
 		r := &categoryPageRepo{}
 		s := NewCategoryAppService(domainservice.NewCategoryDomainService(r), nil)
-		page, err := s.ListCategoryByPage(context.Background(), &dto.CategoryPageQuery{PageSize: size})
+		page, err := s.ListCategoryByPage(context.Background(), &appcommand.CategoryPageCommand{PageSize: size})
 		if err != nil {
 			t.Fatal(err)
 		}

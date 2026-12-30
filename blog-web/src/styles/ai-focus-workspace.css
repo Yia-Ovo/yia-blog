@@ -49,9 +49,7 @@
   .ai-chat-navigation-slot:not(:empty) { display: flex; width: 52px; min-width: 52px; height: 44px; }
   .ai-page .ai-quota, .ai-page[data-focus="true"] .ai-focus-toggle { display: none; }
   .ai-workspace-tools > summary { width: 44px; height: 44px; }
-  .ai-page .ai-project-controls-toggle { width: 44px; min-height: 44px; padding: 0; }
   .ai-page .ai-project-link-drawer > .ai-tool-button { min-height: 44px; }
-  .ai-page .ai-project-controls-toggle > span { display: none; }
   .ai-workspace-tools-menu > .ai-tool-button { min-height: 44px; }
   .ai-page .ai-messages { padding: 14px 16px 8px; }
   .ai-page .ai-composer { padding: 6px 10px 8px; }

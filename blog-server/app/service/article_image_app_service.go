@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
@@ -21,7 +21,7 @@ func NewArticleImageAppService(domain *domainservice.ArticleImageDomainService, 
 	return &ArticleImageAppService{domain: domain, files: files}
 }
 
-func (s *ArticleImageAppService) UploadAdmin(ctx context.Context, id uint64, data []byte) (*dto.ArticleImageUploadResp, error) {
+func (s *ArticleImageAppService) UploadAdmin(ctx context.Context, id uint64, data []byte) (*appresult.ArticleImageUploadResult, error) {
 	image, err := s.domain.PrepareAdmin(ctx, id, data)
 	if err != nil {
 		return nil, err
@@ -29,7 +29,7 @@ func (s *ArticleImageAppService) UploadAdmin(ctx context.Context, id uint64, dat
 	return s.save(ctx, image)
 }
 
-func (s *ArticleImageAppService) UploadUser(ctx context.Context, id uint64, data []byte) (*dto.ArticleImageUploadResp, error) {
+func (s *ArticleImageAppService) UploadUser(ctx context.Context, id uint64, data []byte) (*appresult.ArticleImageUploadResult, error) {
 	image, err := s.domain.PrepareUser(ctx, id, data)
 	if err != nil {
 		return nil, err
@@ -37,14 +37,14 @@ func (s *ArticleImageAppService) UploadUser(ctx context.Context, id uint64, data
 	return s.save(ctx, image)
 }
 
-func (s *ArticleImageAppService) save(ctx context.Context, image *do.ArticleImage) (*dto.ArticleImageUploadResp, error) {
+func (s *ArticleImageAppService) save(ctx context.Context, image *do.ArticleImage) (*appresult.ArticleImageUploadResult, error) {
 	name, err := s.files.Save(ctx, image.Data)
 	if err != nil {
 		failed := common.ServerErr
 		failed.Msg = "文章图片保存失败，请稍后重试"
 		return nil, failed
 	}
-	return &dto.ArticleImageUploadResp{URL: consts.ArticleImageRoute + name, Width: image.Width, Height: image.Height, ContentType: image.ContentType}, nil
+	return &appresult.ArticleImageUploadResult{URL: consts.ArticleImageRoute + name, Width: image.Width, Height: image.Height, ContentType: image.ContentType}, nil
 }
 
 func (s *ArticleImageAppService) Image(ctx context.Context, name string) (*do.ArticleImage, error) {

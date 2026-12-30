@@ -8,7 +8,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -22,12 +21,12 @@ import (
 
 type attachmentHTTPAdmins struct{ repo.AdminMysqlRepo }
 
-func (*attachmentHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (*attachmentHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	role := consts.AdminRoleNormal
 	if id == 1 {
 		role = consts.AdminRoleSuper
 	}
-	return &model.AdminModel{ID: id, Role: role, Status: consts.AdminStatusEnabled}, nil
+	return &do.AdminDO{ID: id, Role: role, Status: consts.AdminStatusEnabled}, nil
 }
 
 func TestBridgeAttachmentHTTPMultipartBinaryAndLegacyClaim(t *testing.T) {
@@ -56,7 +55,7 @@ func TestBridgeAttachmentHTTPMultipartBinaryAndLegacyClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := publicTestEngine(c)
-	adminToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	adminToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

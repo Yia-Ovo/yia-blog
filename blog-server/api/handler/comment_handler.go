@@ -5,7 +5,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"blog-server/common/utils/logger"
 	"context"
 	"strconv"
@@ -30,7 +29,7 @@ func (h *CommentHandler) CreateComment(c *gin.Context) {
 	var req dto.CommentCreateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Warn("[API] 创建评论参数绑定失败", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
 		return
 	}
 
@@ -42,7 +41,7 @@ func (h *CommentHandler) CreateComment(c *gin.Context) {
 			zap.Bool("context_key_exists", exists),
 			zap.Bool("user_type_valid", ok),
 		)
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后发表评论"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后发表评论"))
 		return
 	}
 
@@ -67,7 +66,7 @@ func (h *CommentHandler) CreateComment(c *gin.Context) {
 			zap.Uint64("article_id", req.ArticleID),
 			zap.Error(err),
 		)
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
@@ -75,7 +74,7 @@ func (h *CommentHandler) CreateComment(c *gin.Context) {
 		zap.Uint64("user_id", user.ID),
 		zap.Uint64("article_id", req.ArticleID),
 	)
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // ListCommentByPage 分页查询评论（公开入口，免登录）GET /api/blog/v1/comment/listComment
@@ -84,7 +83,7 @@ func (h *CommentHandler) ListCommentByPage(c *gin.Context) {
 	var req dto.CommentPageQueryReq
 	if err := c.ShouldBindQuery(&req); err != nil {
 		logger.Warn("[API] 评论分页查询参数绑定失败", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("评论查询参数格式不正确"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("评论查询参数格式不正确"))
 		return
 	}
 
@@ -104,11 +103,11 @@ func (h *CommentHandler) ListCommentByPage(c *gin.Context) {
 	list, total, err := h.commentAppService.ListPublicComments(ctx, query)
 	if err != nil {
 		logger.Error("[API] 分页查询评论失败", zap.Any("query", req), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
-	response.WriteResp(c, gin.H{
+	writeNonAIResult(c, gin.H{
 		"list":  list,
 		"total": total,
 	}, common.OK)
@@ -121,7 +120,7 @@ func (h *CommentHandler) GetCommentByID(c *gin.Context) {
 	id, err := strconv.ParseUint(idStr, 10, 64)
 	if err != nil {
 		logger.Warn("评论ID格式非法", zap.String("id", idStr))
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 
@@ -131,11 +130,11 @@ func (h *CommentHandler) GetCommentByID(c *gin.Context) {
 	comment, err := h.commentAppService.GetPublicComment(ctx, id)
 	if err != nil {
 		logger.Error("根据ID查询评论失败", zap.Uint64("comment_id", id), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
-	response.WriteResp(c, comment, common.OK)
+	writeNonAIResult(c, comment, common.OK)
 }
 
 // UpdateComment 更新评论 POST /api/blog/v1/comment/updateComment
@@ -143,7 +142,7 @@ func (h *CommentHandler) UpdateComment(c *gin.Context) {
 	var req dto.CommentUpdateReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Warn("[API] 更新评论参数绑定失败", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
 		return
 	}
 
@@ -158,18 +157,18 @@ func (h *CommentHandler) UpdateComment(c *gin.Context) {
 			zap.Bool("context_key_exists", exists),
 			zap.Bool("user_id_type_valid", ok),
 		)
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后修改评论"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后修改评论"))
 		return
 	}
 	err := h.commentAppService.UpdateComment(ctx, operatorID, req.ID, req.Content)
 	if err != nil {
 		logger.Error("[API] 更新评论失败", zap.Uint64("comment_id", req.ID), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
 	logger.Info("[API] 更新评论成功", zap.Uint64("comment_id", req.ID))
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // DeleteComment 删除评论 POST /api/blog/v1/comment/deleteComment
@@ -177,7 +176,7 @@ func (h *CommentHandler) DeleteComment(c *gin.Context) {
 	var req dto.CommentDeleteReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Warn("[API] 删除评论参数格式非法", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("评论参数格式不正确"))
 		return
 	}
 
@@ -189,7 +188,7 @@ func (h *CommentHandler) DeleteComment(c *gin.Context) {
 			zap.Bool("context_key_exists", exists),
 			zap.Bool("user_id_type_valid", ok),
 		)
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后删除评论"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后删除评论"))
 		return
 	}
 
@@ -199,12 +198,12 @@ func (h *CommentHandler) DeleteComment(c *gin.Context) {
 	err := h.commentAppService.DeleteComment(ctx, userID, req.ID)
 	if err != nil {
 		logger.Error("[API] 删除评论失败", zap.Uint64("comment_id", req.ID), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
 	logger.Info("[API] 删除评论成功", zap.Uint64("comment_id", req.ID))
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // LikeComment 评论点赞 POST /api/blog/v1/comment/likeComment
@@ -215,7 +214,7 @@ func (h *CommentHandler) LikeComment(c *gin.Context) {
 	var req Req
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Warn("评论ID格式非法", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 
@@ -227,7 +226,7 @@ func (h *CommentHandler) LikeComment(c *gin.Context) {
 			zap.Bool("context_key_exists", exists),
 			zap.Bool("user_id_type_valid", ok),
 		)
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后点赞"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后点赞"))
 		return
 	}
 
@@ -237,11 +236,11 @@ func (h *CommentHandler) LikeComment(c *gin.Context) {
 	err := h.commentAppService.LikeComment(ctx, userID, req.ID)
 	if err != nil {
 		logger.Error("评论点赞失败", zap.Uint64("comment_id", req.ID), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // DisLikeComment 取消评论点赞 POST /api/blog/v1/comment/disLikeComment
@@ -252,7 +251,7 @@ func (h *CommentHandler) DisLikeComment(c *gin.Context) {
 	var req Req
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Warn("评论ID格式非法", zap.Error(err))
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 
@@ -264,7 +263,7 @@ func (h *CommentHandler) DisLikeComment(c *gin.Context) {
 			zap.Bool("context_key_exists", exists),
 			zap.Bool("user_id_type_valid", ok),
 		)
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后取消点赞"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("登录状态已失效，请重新登录后取消点赞"))
 		return
 	}
 
@@ -274,11 +273,11 @@ func (h *CommentHandler) DisLikeComment(c *gin.Context) {
 	err := h.commentAppService.DisLikeComment(ctx, userID, req.ID)
 	if err != nil {
 		logger.Error("取消点赞失败", zap.Uint64("comment_id", req.ID), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // GetArticleCommentCount 获取文章评论总数 GET /api/blog/v1/comment/getArticleCommentCount
@@ -287,7 +286,7 @@ func (h *CommentHandler) GetArticleCommentCount(c *gin.Context) {
 	articleID, err := strconv.ParseUint(articleIDStr, 10, 64)
 	if err != nil {
 		logger.Warn("文章ID格式非法", zap.String("article_id", articleIDStr))
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 
@@ -297,9 +296,9 @@ func (h *CommentHandler) GetArticleCommentCount(c *gin.Context) {
 	count, err := h.commentAppService.GetArticleCommentCount(ctx, articleID)
 	if err != nil {
 		logger.Error("获取文章评论数失败", zap.Uint64("article_id", articleID), zap.Error(err))
-		response.WriteResp(c, nil, err.(common.Errno))
+		writeNonAIResult(c, nil, err.(common.Errno))
 		return
 	}
 
-	response.WriteResp(c, gin.H{"count": count}, common.OK)
+	writeNonAIResult(c, gin.H{"count": count}, common.OK)
 }

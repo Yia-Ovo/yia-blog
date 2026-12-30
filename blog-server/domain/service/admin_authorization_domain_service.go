@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"context"
@@ -69,7 +68,7 @@ func (s *AdminAuthorizationDomainService) loadAdmin(ctx context.Context, id uint
 	if admin == nil || admin.ID != id || admin.DeletedAt.Valid {
 		return nil, common.AdminNotFoundErr
 	}
-	return convert.AdminModelToDO(admin), nil
+	return admin, nil
 }
 
 // validateIdentity 在登录的原快照上校验，避免旧密码验证后使用新令牌版本签发会话。

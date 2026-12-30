@@ -1,24 +1,23 @@
 package service
 
 import (
+	appcommand "blog-server/app/command"
 	"context"
 	"testing"
 
-	"blog-server/api/dto"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type profileUserRepo struct {
 	repo.UserMysqlRepo
-	user   model.UserModel
+	user   do.UserDO
 	update *do.UserInfoUpdate
 }
 
-func (r *profileUserRepo) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *profileUserRepo) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	copy := r.user
 	return &copy, nil
 }
@@ -53,10 +52,10 @@ type profileUserCache struct {
 	deletes int
 }
 
-func (r *profileUserCache) GetUserFromRedis(context.Context, uint64) (*model.UserModel, error) {
+func (r *profileUserCache) GetUserFromRedis(context.Context, uint64) (*do.UserDO, error) {
 	return nil, repo.ErrCacheMiss
 }
-func (r *profileUserCache) SetUserToRedis(context.Context, uint64, *model.UserModel) error {
+func (r *profileUserCache) SetUserToRedis(context.Context, uint64, *do.UserDO) error {
 	return nil
 }
 func (r *profileUserCache) DelUserFromRedis(context.Context, uint64) error { r.deletes++; return nil }
@@ -65,15 +64,15 @@ func TestUserProfilePreservesOptionalFieldsAndAccountStatus(t *testing.T) {
 	name, empty, unknown := "new-name", "", 0
 	for _, tt := range []struct {
 		name       string
-		req        *dto.UserUpdateInfoReq
+		req        *appcommand.UserUpdateInfoCommand
 		wantGender int
 		wantEmail  string
 	}{
-		{"omitted", &dto.UserUpdateInfoReq{NickName: &name}, 2, "old@example.com"},
-		{"explicit-zero", &dto.UserUpdateInfoReq{Gender: &unknown, Email: &empty, Avatar: &empty, Signature: &empty}, 0, ""},
+		{"omitted", &appcommand.UserUpdateInfoCommand{NickName: &name}, 2, "old@example.com"},
+		{"explicit-zero", &appcommand.UserUpdateInfoCommand{Gender: &unknown, Email: &empty, Avatar: &empty, Signature: &empty}, 0, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			r := &profileUserRepo{user: model.UserModel{ID: 7, NickName: "old-name", Gender: 2, Email: "old@example.com", Avatar: "old.png", Signature: "old", Status: consts.UserStatusEnabled}}
+			r := &profileUserRepo{user: do.UserDO{ID: 7, NickName: "old-name", Gender: 2, Email: "old@example.com", Avatar: "old.png", Signature: "old", Status: consts.UserStatusEnabled}}
 			cache := &profileUserCache{}
 			app := NewUserAppService(domainservice.NewUserDomainService(r), cache)
 			got, err := app.UpdateUserInfo(context.Background(), 7, tt.req)

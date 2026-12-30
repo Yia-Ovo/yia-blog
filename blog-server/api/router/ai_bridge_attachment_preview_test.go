@@ -57,7 +57,7 @@ func TestBridgeAttachmentPreviewHTTPPrivateImageAndImportMessageMetadata(t *test
 		t.Fatal(err)
 	}
 	engine := publicTestEngine(c)
-	adminToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	adminToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

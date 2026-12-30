@@ -1,6 +1,8 @@
 package service
 
 import (
+	appresult "blog-server/app/result"
+	appcommand "blog-server/app/command"
 	"context"
 	"errors"
 	"fmt"
@@ -10,12 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type categoryMemoryReadCache struct {
@@ -76,14 +76,14 @@ func (r *categoryMemoryReadCache) Invalidate(_ context.Context) error {
 type categoryCacheDB struct {
 	repo.CategoryMysqlRepo
 	mu                                       sync.Mutex
-	items                                    map[uint64]model.CategoryModel
+	items                                    map[uint64]do.CategoryDO
 	gets, lists                              int
 	readErr, createErr, updateErr, deleteErr error
 	getStarted                               chan struct{}
 	getGate                                  <-chan struct{}
 }
 
-func (r *categoryCacheDB) GetCategoryById(ctx context.Context, id uint64) (*model.CategoryModel, error) {
+func (r *categoryCacheDB) GetCategoryById(ctx context.Context, id uint64) (*do.CategoryDO, error) {
 	r.mu.Lock()
 	r.gets++
 	item, ok := r.items[id]
@@ -111,14 +111,14 @@ func (r *categoryCacheDB) GetCategoryById(ctx context.Context, id uint64) (*mode
 	return &item, nil
 }
 
-func (r *categoryCacheDB) ListCategoryByPage(_ context.Context, query *do.CategoryQuery) ([]*model.CategoryModel, int64, error) {
+func (r *categoryCacheDB) ListCategoryByPage(_ context.Context, query *do.CategoryQuery) ([]*do.CategoryDO, int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lists++
 	if r.readErr != nil {
 		return nil, 0, r.readErr
 	}
-	items := make([]*model.CategoryModel, 0)
+	items := make([]*do.CategoryDO, 0)
 	for _, item := range r.items {
 		if !strings.Contains(item.Name, query.Name) || (query.Status != nil && item.Status != *query.Status) {
 			continue
@@ -139,7 +139,7 @@ func (r *categoryCacheDB) ListCategoryByPage(_ context.Context, query *do.Catego
 	return items[start:end], int64(total), nil
 }
 
-func (r *categoryCacheDB) CreateCategory(_ context.Context, item *model.CategoryModel) error {
+func (r *categoryCacheDB) CreateCategory(_ context.Context, item *do.CategoryDO) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.createErr != nil {
@@ -186,7 +186,7 @@ func (r *categoryCacheDB) DeleteCategory(_ context.Context, id uint64) error {
 }
 
 func newCategoryCacheFixture() (*CategoryAppService, *categoryCacheDB, *categoryMemoryReadCache) {
-	db := &categoryCacheDB{items: map[uint64]model.CategoryModel{
+	db := &categoryCacheDB{items: map[uint64]do.CategoryDO{
 		1: {ID: 1, Name: "Go", Status: 1},
 		2: {ID: 2, Name: "Redis", Status: 0},
 	}}
@@ -194,7 +194,7 @@ func newCategoryCacheFixture() (*CategoryAppService, *categoryCacheDB, *category
 	return NewCategoryAppService(domainservice.NewCategoryDomainService(db, appContentAdminDomain(1)), cache), db, cache
 }
 
-func categoryPageIDs(t *testing.T, page *dto.PageResult) []uint64 {
+func categoryPageIDs(t *testing.T, page *appresult.PageResult) []uint64 {
 	t.Helper()
 	items, ok := page.List.([]map[string]interface{})
 	if !ok {
@@ -212,17 +212,17 @@ func TestCategoryReadCacheNormalizesAndSeparatesQueries(t *testing.T) {
 	ctx := context.Background()
 	disabled, enabled := 0, 1
 	cases := []struct {
-		query dto.CategoryPageQuery
+		query appcommand.CategoryPageCommand
 		ids   string
 		total int64
 	}{
-		{dto.CategoryPageQuery{}, "[1 2]", 2},
-		{dto.CategoryPageQuery{PageNum: 1, PageSize: 51}, "[1 2]", 2},
-		{dto.CategoryPageQuery{PageNum: 1, PageSize: 1}, "[1]", 2},
-		{dto.CategoryPageQuery{PageNum: 2, PageSize: 1}, "[2]", 2},
-		{dto.CategoryPageQuery{Name: "Go"}, "[1]", 1},
-		{dto.CategoryPageQuery{Status: &disabled}, "[2]", 1},
-		{dto.CategoryPageQuery{Status: &enabled}, "[1]", 1},
+		{appcommand.CategoryPageCommand{}, "[1 2]", 2},
+		{appcommand.CategoryPageCommand{PageNum: 1, PageSize: 51}, "[1 2]", 2},
+		{appcommand.CategoryPageCommand{PageNum: 1, PageSize: 1}, "[1]", 2},
+		{appcommand.CategoryPageCommand{PageNum: 2, PageSize: 1}, "[2]", 2},
+		{appcommand.CategoryPageCommand{Name: "Go"}, "[1]", 1},
+		{appcommand.CategoryPageCommand{Status: &disabled}, "[2]", 1},
+		{appcommand.CategoryPageCommand{Status: &enabled}, "[1]", 1},
 	}
 	for _, tc := range cases {
 		for i := 0; i < 2; i++ {
@@ -276,16 +276,16 @@ func TestCategoryReadCacheDetailAndNegative(t *testing.T) {
 func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T) {
 	s, _, cache := newCategoryCacheFixture()
 	ctx := context.Background()
-	_, _ = s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{})
+	_, _ = s.ListCategoryByPage(ctx, &appcommand.CategoryPageCommand{})
 	_, _ = s.GetCategoryById(ctx, 1)
 	_, _ = s.GetCategoryById(ctx, 3)
-	if err := s.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "New"}); err != nil {
+	if err := s.CreateCategory(ctx, 9, &appcommand.CreateCategoryCommand{Name: "New"}); err != nil {
 		t.Fatal(err)
 	}
 	if created, err := s.GetCategoryById(ctx, 3); err != nil || created["name"] != "New" {
 		t.Fatalf("negative not invalidated: %v %v", created, err)
 	}
-	if page, err := s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{}); err != nil || page.Total != 3 {
+	if page, err := s.ListCategoryByPage(ctx, &appcommand.CategoryPageCommand{}); err != nil || page.Total != 3 {
 		t.Fatalf("created list=%v err=%v", page, err)
 	}
 	disabled := 0
@@ -295,7 +295,7 @@ func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T)
 	if detail, err := s.GetCategoryById(ctx, 1); err != nil || detail["name"] != "Renamed" || detail["status"] != 0 {
 		t.Fatalf("updated detail=%v err=%v", detail, err)
 	}
-	if page, err := s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{Name: "Renamed"}); err != nil || page.Total != 1 {
+	if page, err := s.ListCategoryByPage(ctx, &appcommand.CategoryPageCommand{Name: "Renamed"}); err != nil || page.Total != 1 {
 		t.Fatalf("updated list=%v err=%v", page, err)
 	}
 	if err := s.DeleteCategory(ctx, 9, 1); err != nil {
@@ -304,7 +304,7 @@ func TestCategoryReadCacheWritesInvalidateListsDetailsAndNegatives(t *testing.T)
 	if _, err := s.GetCategoryById(ctx, 1); !errors.Is(err, common.CategoryNotFoundErr) {
 		t.Fatalf("deleted detail err=%v", err)
 	}
-	if page, err := s.ListCategoryByPage(ctx, &dto.CategoryPageQuery{}); err != nil || page.Total != 2 {
+	if page, err := s.ListCategoryByPage(ctx, &appcommand.CategoryPageCommand{}); err != nil || page.Total != 2 {
 		t.Fatalf("deleted list=%v err=%v", page, err)
 	}
 	if cache.invalidations != 3 {
@@ -317,7 +317,7 @@ func TestCategoryReadCacheFailedWritesDoNotInvalidate(t *testing.T) {
 	ctx := context.Background()
 	_, _ = s.GetCategoryById(ctx, 1)
 	db.createErr, db.updateErr, db.deleteErr = errors.New("create failed"), errors.New("update failed"), errors.New("delete failed")
-	if err := s.CreateCategory(ctx, 9, &dto.CreateCategoryReq{Name: "New"}); err == nil {
+	if err := s.CreateCategory(ctx, 9, &appcommand.CreateCategoryCommand{Name: "New"}); err == nil {
 		t.Fatal("create should fail")
 	}
 	if err := s.UpdateCategory(ctx, 9, 1, "Changed", nil, nil); err == nil {
@@ -449,7 +449,7 @@ func TestCategoryReadCacheCreateDoesNotAcceptOlderNegativeFill(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("old database read did not start")
 	}
-	if err := s.CreateCategory(context.Background(), 9, &dto.CreateCategoryReq{Name: "Created"}); err != nil {
+	if err := s.CreateCategory(context.Background(), 9, &appcommand.CreateCategoryCommand{Name: "Created"}); err != nil {
 		t.Fatal(err)
 	}
 	db.mu.Lock()

@@ -19,7 +19,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 
 	"github.com/gin-gonic/gin"
@@ -27,11 +26,11 @@ import (
 
 type publicArticleRepo struct {
 	repo.ArticleMysqlRepo
-	articles []*model.ArticleModel
+	articles []*do.ArticleDO
 	query    *do.ArticleQuery
 }
 
-func (r *publicArticleRepo) GetArticleById(_ context.Context, id uint64) (*model.ArticleModel, error) {
+func (r *publicArticleRepo) GetArticleById(_ context.Context, id uint64) (*do.ArticleDO, error) {
 	for _, article := range r.articles {
 		if article.ID == id {
 			copied := *article
@@ -41,10 +40,10 @@ func (r *publicArticleRepo) GetArticleById(_ context.Context, id uint64) (*model
 	return nil, nil
 }
 
-func (r *publicArticleRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *publicArticleRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	copied := *query
 	r.query = &copied
-	var list []*model.ArticleModel
+	var list []*do.ArticleDO
 	for _, article := range r.articles {
 		if !slices.Contains(query.ExcludeIDs, article.ID) && (query.Status == nil || article.Status == *query.Status) {
 			list = append(list, article)
@@ -77,7 +76,7 @@ func articleTestApp(r repo.ArticleMysqlRepo) *appservice.ArticleAppService {
 func TestPublicArticleDetailVisibility(t *testing.T) {
 	for _, status := range []int{consts.ArticleStatusDraft, consts.ArticleStatusPublished, consts.ArticleStatusOffline, 99} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			r := &publicArticleRepo{articles: []*model.ArticleModel{{ID: 31, Status: status, Content: "private-body-marker"}}}
+			r := &publicArticleRepo{articles: []*do.ArticleDO{{ID: 31, Status: status, Content: "private-body-marker"}}}
 			engine := publicTestEngine(&ioc.Container{ArticleApp: articleTestApp(r)})
 			w := httptest.NewRecorder()
 			engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/blog/v1/article/getArticleById?id=31", nil))
@@ -107,7 +106,7 @@ func TestPublicArticleDetailVisibility(t *testing.T) {
 func TestPublicArticleListForcesPublished(t *testing.T) {
 	for _, query := range []string{"page_num=1&page_size=10", "page_num=1&page_size=10&status=0", "page_num=1&page_size=10&status=2"} {
 		t.Run(query, func(t *testing.T) {
-			r := &publicArticleRepo{articles: []*model.ArticleModel{
+			r := &publicArticleRepo{articles: []*do.ArticleDO{
 				{ID: 1, Status: consts.ArticleStatusDraft, Summary: "private-summary-marker"},
 				{ID: 2, Status: consts.ArticleStatusPublished, Title: "public"},
 				{ID: 3, Status: consts.ArticleStatusOffline, Summary: "private-summary-marker"},
@@ -152,7 +151,7 @@ func TestArticlePaginationUsesEffectiveQuery(t *testing.T) {
 		t.Run(tt.query, func(t *testing.T) {
 			r := &publicArticleRepo{}
 			for i := 0; i < tt.total; i++ {
-				r.articles = append(r.articles, &model.ArticleModel{ID: uint64(i + 1), Status: consts.ArticleStatusPublished})
+				r.articles = append(r.articles, &do.ArticleDO{ID: uint64(i + 1), Status: consts.ArticleStatusPublished})
 			}
 			w := httptest.NewRecorder()
 			publicTestEngine(&ioc.Container{ArticleApp: articleTestApp(r)}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/blog/v1/article/listArticle?"+tt.query, nil))
@@ -197,7 +196,7 @@ func TestArticleQueryBindsSnakeCaseFilters(t *testing.T) {
 
 func TestPublicArticleExclusionBindingAndPagination(t *testing.T) {
 	for _, input := range []string{"2,3,2", "3,2"} {
-		r := &publicArticleRepo{articles: []*model.ArticleModel{{ID: 1, Status: 1}, {ID: 2, Status: 1}, {ID: 3, Status: 1}, {ID: 4, Status: 1}, {ID: 5, Status: 0}}}
+		r := &publicArticleRepo{articles: []*do.ArticleDO{{ID: 1, Status: 1}, {ID: 2, Status: 1}, {ID: 3, Status: 1}, {ID: 4, Status: 1}, {ID: 5, Status: 0}}}
 		w := httptest.NewRecorder()
 		publicTestEngine(&ioc.Container{ArticleApp: articleTestApp(r)}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/blog/v1/article/listArticle?page_size=1&page_num=2&exclude_ids="+input+"&status=0", nil))
 		var body struct {

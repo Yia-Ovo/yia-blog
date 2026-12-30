@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  NGINX_CI_IMAGE: nginx@sha256:1eadbb07820339e8bbfed18c771691970baee292ec4ab2558f1453d26153e22d
+
 jobs:
   release-contract:
     name: Release contract (${{ matrix.os }})
@@ -26,11 +29,22 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify release gate, hooks and packager
-        run: >-
-          python -B -c "import shutil,sys,unittest;
-          assert shutil.which('pwsh') or shutil.which('powershell'), 'PowerShell contract runtime is required';
-          result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('deploy',pattern='test_*.py'));
-          sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)"
+        shell: bash
+        run: |
+          python -B -c "import shutil; assert shutil.which('pwsh') or shutil.which('powershell'), 'PowerShell contract runtime is required'"
+          python -B tools/ci/run_checks.py deploy --output-dir "$RUNNER_TEMP/release-contract" --temp-root "$RUNNER_TEMP/yt"
+      - name: Verify isolated backup and Nginx preflight contracts
+        shell: bash
+        run: python -B tools/ci/run_checks.py ubuntu --output-dir "$RUNNER_TEMP/ubuntu-contract" --temp-root "$RUNNER_TEMP/yt"
+      - name: Preserve contract evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-contract-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/release-contract
+            ${{ runner.temp }}/ubuntu-contract
+          retention-days: 7
 
   frontend-build:
     name: Frontend build
@@ -69,6 +83,9 @@ jobs:
         with:
           go-version-file: blog-server/go.mod
           cache-dependency-path: blog-server/go.sum
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
       - name: Run backend tests with race detector
         working-directory: blog-server
         run: go test -race -count=1 -timeout 240s ./...
@@ -76,8 +93,15 @@ jobs:
         working-directory: blog-server
         run: go vet ./...
       - name: Build backend
-        working-directory: blog-server
-        run: go build -trimpath -o "${{ runner.temp }}/blog-server" .
+        run: |
+          python -B deploy/build_backend_candidate.py build --repo-root "$GITHUB_WORKSPACE" --output-dir "$RUNNER_TEMP/backend-candidate" --cache-root "$RUNNER_TEMP/backend-cache" --module-cache "$(cd blog-server && go env GOMODCACHE)"
+      - name: Preserve frozen backend evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-candidate
+          path: ${{ runner.temp }}/backend-candidate
+          retention-days: 7
 
   repo-guard:
     name: Repository structure guard and codex-sync tests
@@ -96,9 +120,17 @@ jobs:
         run: python -B tools/repo-guard/check_secrets.py
       - name: Test structure and secret guardrails
         run: python -B -m unittest discover -s tools/repo-guard -p "test_*.py" -v
+      - name: Test CI execution and skip policy
+        run: python -B -m unittest discover -s tools/ci -p "test_*.py" -v
       - name: Test codex-sync Python bridge
-        working-directory: blog-server/tools/codex-sync
-        run: python -B -m unittest test_bridge_attachments test_bridge_scheduler test_desktop_proxy_integration test_desktop_transport test_stdio_proxy -v
+        run: python -B tools/ci/run_checks.py codex --output-dir "${{ runner.temp }}/codex-contract" --temp-root "${{ runner.temp }}/yt"
+      - name: Preserve Codex evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codex-linux-contract
+          path: ${{ runner.temp }}/codex-contract
+          retention-days: 7
 
   project-link-build:
     name: Project-link CLI test and build
@@ -121,6 +153,81 @@ jobs:
       - name: Build project-link binary
         working-directory: tools/project-link
         run: go build -trimpath -o "${{ runner.temp }}/yia-link" ./cmd/yia-link
+
+  windows-native:
+    name: Windows native IPC and launcher contracts
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Compile launcher and run native contracts in a short temporary root
+        run: python -B tools/ci/run_checks.py native --output-dir "$env:RUNNER_TEMP/native-contract" --temp-root "$env:RUNNER_TEMP/yt"
+      - name: Preserve native evidence including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-windows-contract
+          path: ${{ runner.temp }}/native-contract
+          retention-days: 7
+
+  quote-tests:
+    name: Quote service isolated tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            quote-service/requirements.prod.txt
+            quote-service/requirements.test.txt
+            quote-service/constraints.test.txt
+      - name: Install constrained dependencies in a temporary virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/quote-venv"
+          "$RUNNER_TEMP/quote-venv/bin/python" -m pip install --require-virtualenv -r quote-service/requirements.prod.txt -r quote-service/requirements.test.txt -c quote-service/constraints.test.txt
+          "$RUNNER_TEMP/quote-venv/bin/python" -m pip check
+      - name: Run all quote tests using mocked sources and temporary data
+        run: '"$RUNNER_TEMP/quote-venv/bin/python" -B tools/ci/run_checks.py quote --output-dir "$RUNNER_TEMP/quote-contract" --temp-root "$RUNNER_TEMP/yt"'
+      - name: Preserve quote evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quote-contract
+          path: ${{ runner.temp }}/quote-contract
+          retention-days: 7
+
+  nginx-template:
+    name: Nginx isolated rate-limit integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the immutable official test image explicitly
+        run: docker pull "$NGINX_CI_IMAGE"
+      - name: Validate the real template without network or published ports
+        run: python -B deploy/ubuntu/test_nginx_rate_limit.py --image "$NGINX_CI_IMAGE" 2>&1 | tee "$RUNNER_TEMP/nginx-contract.log"
+      - name: Preserve Nginx evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nginx-contract
+          path: ${{ runner.temp }}/nginx-contract.log
+          retention-days: 7
 
 # These jobs validate source changes only. They do not upload CDN resources,
 # receive production credentials, deploy, or enable remote branch protection.

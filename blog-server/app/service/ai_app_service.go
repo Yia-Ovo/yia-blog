@@ -1,10 +1,9 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -153,7 +152,7 @@ func aiStorageError(err error) error {
 	return common.ServerErr.WithMsg("AI 数据暂时无法读取或保存，请稍后再试。")
 }
 
-func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOverview, error) {
+func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*appresult.AIOverview, error) {
 	access, err := s.access(ctx, adminID)
 	if err != nil {
 		return nil, err
@@ -169,10 +168,10 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 			return nil, aiStorageError(err)
 		}
 	}
-	result := &dto.AIOverview{Model: s.model, DailyLimit: s.dailyLimit, KnowledgeDocuments: documents, PrivateKnowledgeEnabled: access.PrivateKnowledge, WebSearchEnabled: s.webSearch != nil, Conversations: []dto.AIConversation{}}
+	result := &appresult.AIOverview{Model: s.model, DailyLimit: s.dailyLimit, KnowledgeDocuments: documents, PrivateKnowledgeEnabled: access.PrivateKnowledge, WebSearchEnabled: s.webSearch != nil, Conversations: []appresult.AIConversation{}}
 	result.ForkSnapshots = s.forks != nil
 	for _, option := range s.modelOptions() {
-		result.Models = append(result.Models, dto.AIModelOption{ID: option.ID, Name: option.Name, Model: option.Model})
+		result.Models = append(result.Models, appresult.AIModelOption{ID: option.ID, Name: option.Name, Model: option.Model})
 	}
 	err = s.update(ctx, access, func(state *do.AIState) error {
 		s.domain.ExpirePending(state, time.Now())
@@ -187,7 +186,7 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 			if !s.domain.ImportedConversationVisible(c, activeImports) {
 				continue
 			}
-			result.Conversations = append(result.Conversations, convert.AIConversationToDTO(c, false))
+			result.Conversations = append(result.Conversations, appresult.AIConversationFromDO(c, false))
 		}
 		return nil
 	})
@@ -195,7 +194,7 @@ func (s *AIAppService) Overview(ctx context.Context, adminID uint64) (*dto.AIOve
 	return result, aiStorageError(err)
 }
 
-func (s *AIAppService) Conversation(ctx context.Context, adminID uint64, id string) (*dto.AIConversation, error) {
+func (s *AIAppService) Conversation(ctx context.Context, adminID uint64, id string) (*appresult.AIConversation, error) {
 	access, err := s.access(ctx, adminID)
 	if err != nil {
 		return nil, err
@@ -204,7 +203,7 @@ func (s *AIAppService) Conversation(ctx context.Context, adminID uint64, id stri
 	if err != nil {
 		return nil, err
 	}
-	var result dto.AIConversation
+	var result appresult.AIConversation
 	err = s.update(ctx, access, func(state *do.AIState) error {
 		s.domain.ExpirePending(state, time.Now())
 		c, err := s.domain.Conversation(state, adminID, id)
@@ -214,7 +213,7 @@ func (s *AIAppService) Conversation(ctx context.Context, adminID uint64, id stri
 		if err := s.domain.ImportedConversationAccess(*c, access, activeImports); err != nil {
 			return err
 		}
-		result = convert.AIConversationToDTO(*c, true)
+		result = appresult.AIConversationFromDO(*c, true)
 		return nil
 	})
 	return &result, aiStorageError(err)
@@ -244,7 +243,7 @@ func (s *AIAppService) DeleteConversation(ctx context.Context, adminID uint64, i
 }
 
 // Send 先保存任务再后台生成，普通 API 仍在三秒内返回，不延长全站超时。
-func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConversation, error) {
+func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*appresult.AIConversation, error) {
 	access, err := s.access(ctx, cmd.AdminID)
 	if err != nil {
 		return nil, err
@@ -281,7 +280,7 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 		if err != nil {
 			return nil, err
 		}
-		result := convert.AIConversationToDTO(*conversation, true)
+		result := appresult.AIConversationFromDO(*conversation, true)
 		return &result, nil
 	}
 	var studyContext, studyID, studyProjectID string
@@ -412,12 +411,12 @@ func (s *AIAppService) Send(ctx context.Context, cmd AISendCommand) (*dto.AIConv
 		if err != nil {
 			return nil, aiStorageError(err)
 		}
-		result := convert.AIConversationToDTO(conversation, true)
+		result := appresult.AIConversationFromDO(conversation, true)
 		return &result, nil
 	}
 	cmd.generationControl = s.registerGeneration(cmd.AdminID, cmd.ConversationID, cmd.RequestID)
 	cmd.studyLeaseKey, studyOwned = studyLease, false
 	go s.generate(cmd, conversation, memory, cmd.ContextMode == consts.AIContextProject)
-	result := convert.AIConversationToDTO(conversation, true)
+	result := appresult.AIConversationFromDO(conversation, true)
 	return &result, nil
 }

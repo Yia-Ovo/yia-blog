@@ -1,6 +1,7 @@
 package handler
 
 import (
+	apiConvert "blog-server/api/convert"
 	"blog-server/common"
 	"blog-server/common/gin/response"
 	"errors"
@@ -25,7 +26,7 @@ func managementActorID(c *gin.Context, key string) (uint64, bool) {
 
 func writeManagementResult(c *gin.Context, data any, err error) {
 	if err == nil {
-		response.WriteResp(c, data, common.OK)
+		response.WriteResp(c, apiConvert.NonAIResultToDTO(data), common.OK)
 		return
 	}
 	var errno common.Errno

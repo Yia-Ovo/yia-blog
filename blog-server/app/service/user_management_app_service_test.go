@@ -1,10 +1,10 @@
 package service
 
 import (
+	do "blog-server/domain/do"
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainsvc "blog-server/domain/service"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"testing"
@@ -17,8 +17,8 @@ type userManagementFlowUsers struct {
 	writes   int
 }
 
-func (r *userManagementFlowUsers) FindUserByID(_ context.Context, id uint64) (*model.UserModel, error) {
-	return &model.UserModel{ID: id, Status: r.status, TokenVersion: 9}, nil
+func (r *userManagementFlowUsers) FindUserByID(_ context.Context, id uint64) (*do.UserDO, error) {
+	return &do.UserDO{ID: id, Status: r.status, TokenVersion: 9}, nil
 }
 
 func (r *userManagementFlowUsers) UpdateUserStatus(context.Context, uint64, int, uint64, int) error {
@@ -28,8 +28,8 @@ func (r *userManagementFlowUsers) UpdateUserStatus(context.Context, uint64, int,
 
 type userManagementFlowAdmins struct{ repo.AdminMysqlRepo }
 
-func (*userManagementFlowAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
+func (*userManagementFlowAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
 }
 
 type userManagementFlowCache struct {

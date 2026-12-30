@@ -1,10 +1,9 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"container/list"
@@ -202,7 +201,7 @@ func (s *AIAppService) PreviewBridgeAttachment(ctx context.Context, command AIBr
 	return preview, nil
 }
 
-func (s *AIAppService) importedBridgeAttachments(ctx context.Context, imported *do.AIImportedThread, messages []do.AIMessage, output []dto.AIMessage) error {
+func (s *AIAppService) importedBridgeAttachments(ctx context.Context, imported *do.AIImportedThread, messages []do.AIMessage, output []appresult.AIMessage) error {
 	for i, message := range messages {
 		output[i].ClientRequestID = message.RequestID
 	}
@@ -225,7 +224,7 @@ func (s *AIAppService) importedBridgeAttachments(ctx context.Context, imported *
 		}
 		output[i].ClientRequestID = association.RequestID
 		for _, file := range association.Attachments {
-			output[i].BridgeAttachments = append(output[i].BridgeAttachments, convert.AIBridgeAttachmentToDTO(file))
+			output[i].BridgeAttachments = append(output[i].BridgeAttachments, appresult.AIBridgeAttachmentFromDO(file))
 		}
 	}
 	return nil

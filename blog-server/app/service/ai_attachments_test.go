@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -23,8 +22,8 @@ import (
 
 type attachmentAdmins struct{ repo.AdminMysqlRepo }
 
-func (attachmentAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
+func (attachmentAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
 }
 
 func TestAIAttachmentsReachProviderPersistAndRemainPrivate(t *testing.T) {

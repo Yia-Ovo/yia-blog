@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -25,7 +24,7 @@ type attachmentTestAdmins struct {
 	version      uint64
 }
 
-func (r *attachmentTestAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *attachmentTestAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	role := consts.AdminRoleNormal
 	if id == 1 {
 		role = r.role
@@ -33,7 +32,7 @@ func (r *attachmentTestAdmins) FindAdminByID(_ context.Context, id uint64) (*mod
 	if id == 3 {
 		role = consts.AdminRoleSuper
 	}
-	return &model.AdminModel{ID: id, Role: role, Status: r.status, TokenVersion: r.version}, nil
+	return &do.AdminDO{ID: id, Role: role, Status: r.status, TokenVersion: r.version}, nil
 }
 
 func attachmentTestApp(t *testing.T) (*AIAppService, *attachmentTestAdmins, *infrarepo.AIBridgeFileRepo, *infrarepo.AIBridgeAttachmentFileRepo, string, string) {

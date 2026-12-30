@@ -1,14 +1,13 @@
 package ioc
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	appSrv "blog-server/app/service"
 	"blog-server/common/consts"
 	"blog-server/config"
 	"blog-server/domain/do"
 	domainRepo "blog-server/domain/repo"
 	domainSrv "blog-server/domain/service"
-	"blog-server/infra/model"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -121,9 +120,9 @@ func TestResponsesDefaultRemainsWithOptionalGemini(t *testing.T) {
 }
 
 // aiProviderTestModelByID 校验唯一模型身份，不将通道能力绑定到列表位置。
-func aiProviderTestModelByID(t *testing.T, options []dto.AIModelOption, id string) dto.AIModelOption {
+func aiProviderTestModelByID(t *testing.T, options []appresult.AIModelOption, id string) appresult.AIModelOption {
 	t.Helper()
-	var result dto.AIModelOption
+	var result appresult.AIModelOption
 	count := 0
 	for _, option := range options {
 		if option.ID == id {
@@ -177,6 +176,6 @@ func aiProviderTestApp(t *testing.T, cfg config.AIConfig) *appSrv.AIAppService {
 
 type aiProviderTestAdmins struct{ domainRepo.AdminMysqlRepo }
 
-func (aiProviderTestAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
+func (aiProviderTestAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: id, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled}, nil
 }

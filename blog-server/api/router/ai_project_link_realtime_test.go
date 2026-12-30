@@ -11,7 +11,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"blog-server/middleware"
 	"bufio"
@@ -86,7 +85,7 @@ type projectLinkRealtimeHTTPAdmins struct {
 	version atomic.Uint64
 }
 
-func (r *projectLinkRealtimeHTTPAdmins) FindAdminByID(ctx context.Context, id uint64) (*model.AdminModel, error) {
+func (r *projectLinkRealtimeHTTPAdmins) FindAdminByID(ctx context.Context, id uint64) (*do.AdminDO, error) {
 	admin, err := r.base.FindAdminByID(ctx, id)
 	if admin != nil && id == 1 {
 		admin.TokenVersion = r.version.Load()
@@ -158,11 +157,11 @@ func newProjectLinkRealtimeHTTPFixture(t *testing.T, withHub bool, window ...tim
 	f.server = httptest.NewServer(engine)
 	t.Cleanup(f.server.Close)
 	t.Cleanup(f.client.CloseIdleConnections)
-	f.ownerToken, err = jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	f.ownerToken, err = jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.otherToken, err = jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 2})
+	f.otherToken, err = jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -741,7 +740,7 @@ func TestAIProjectLinkRealtimeAdminStreamReadOnlyAuth(t *testing.T) {
 	f.redis.failed.Store(false)
 	assertRejected("mismatched account", 2, rawOwner)
 	assertRejected("ordinary administrator", 2, "Bearer "+f.otherToken)
-	userToken, err := jwt.GenerateUserToken(&dto.UserBaseDTO{ID: 1})
+	userToken, err := jwt.GenerateUserToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

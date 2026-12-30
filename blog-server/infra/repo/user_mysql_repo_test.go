@@ -9,7 +9,6 @@ import (
 
 	"blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"gorm.io/gorm"
 )
@@ -89,7 +88,7 @@ func TestUserLookupDistinguishesMissingAndFailure(t *testing.T) {
 			db := newSQLTestDB(t)
 			captureSQL(t, db, "query", &sqlCapture{err: queryErr})
 			r := NewUserMysqlRepo(db)
-			var user *model.UserModel
+			var user *do.UserDO
 			var err error
 			if lookup == "id" {
 				user, err = r.FindUserByID(context.Background(), 7)

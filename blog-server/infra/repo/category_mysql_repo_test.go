@@ -9,7 +9,6 @@ import (
 
 	"blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
@@ -69,7 +68,7 @@ func TestCategoryDuplicateKeyTranslation(t *testing.T) {
 				r := NewCategoryMysqlRepo(db)
 				var err error
 				if operation == "create" {
-					err = r.CreateCategory(context.Background(), &model.CategoryModel{Name: "tech", Status: 1})
+					err = r.CreateCategory(context.Background(), &do.CategoryDO{Name: "tech", Status: 1})
 				} else {
 					err = r.UpdateCategory(context.Background(), &do.CategoryUpdate{ID: 1, Name: "tech"})
 				}

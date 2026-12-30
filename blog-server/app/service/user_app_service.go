@@ -1,12 +1,11 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appcommand "blog-server/app/command"
+	appresult "blog-server/app/result"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/jwt"
 	"blog-server/common/utils/logger"
-	"blog-server/common/utils/password"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"blog-server/domain/service"
@@ -33,28 +32,23 @@ func NewUserAppService(
 }
 
 // Register 用户注册：调用领域服务
-func (s *UserAppService) Register(ctx context.Context, req *dto.UserRegisterReq) error {
+func (s *UserAppService) Register(ctx context.Context, req *appcommand.UserRegisterCommand) error {
 	if req == nil {
 		logger.Warn("[APP] 用户注册参数为空")
 		return common.ParamErr.WithMsg("注册参数不能为空")
 	}
 
-	// 密码格式校验
-	if msg := password.CheckPasswordFormat("", req.Password); msg != "" {
-		logger.Warn("[APP] 注册密码格式错误", zap.String("reason", msg))
-		return common.UserNewPasswordInvalidErr.WithMsg(msg)
-	}
-
-	// 检查昵称是否存在
-	_, err := s.userDomainService.FindUserByNickname(ctx, req.NickName)
-	if err == nil {
-		logger.Warn("[APP] 用户昵称已存在", zap.String("nickname", req.NickName))
-		return common.UserExistErr.WithMsg("该昵称已被占用")
+	// 密码规则由Domain统一定义，保留原入口的校验顺序。
+	if err := s.userDomainService.ValidatePasswordChange("", req.Password); err != nil {
+		return err
 	}
 
 	// 执行注册
-	err = s.userDomainService.Register(ctx, req.NickName, req.Password)
+	err := s.userDomainService.Register(ctx, req.NickName, req.Password)
 	if err != nil {
+		if errno, ok := err.(common.Errno); ok && (errno.Code == common.UserExistErr.Code || errno.Code == common.UserNewPasswordInvalidErr.Code) {
+			return errno
+		}
 		logger.Error("[APP] 用户注册失败", zap.String("nickname", req.NickName), zap.Error(err))
 		return err.(common.Errno).WithMsg("注册失败，请稍后重试")
 	}
@@ -64,7 +58,7 @@ func (s *UserAppService) Register(ctx context.Context, req *dto.UserRegisterReq)
 }
 
 // Login 用户登录：应用层处理 JWT + 缓存
-func (s *UserAppService) Login(ctx context.Context, req *dto.UserLoginReq) (*dto.LoginResp, error) {
+func (s *UserAppService) Login(ctx context.Context, req *appcommand.UserLoginCommand) (*appresult.UserLoginResult, error) {
 	if req == nil {
 		logger.Warn("[APP] 用户登录参数为空")
 		return nil, common.LoginParamEmptyErr.WithMsg("请求参数不能为空")
@@ -95,8 +89,8 @@ func (s *UserAppService) Login(ctx context.Context, req *dto.UserLoginReq) (*dto
 	_ = s.userRedisRepo.DelUserFromRedis(ctx, userDO.ID)
 
 	// 生成 Token
-	loginUserDTO := convert.UserDOToBaseDTO(userDO)
-	token, err := jwt.GenerateUserToken(&loginUserDTO)
+	loginUserDTO := appresult.UserBaseFromDO(userDO)
+	token, err := jwt.GenerateUserToken(&jwt.TokenIdentity{ID: userDO.ID, TokenVersion: userDO.TokenVersion})
 	if err != nil {
 		logger.Error("[APP] 生成用户 Token 失败", zap.Uint64("user_id", userDO.ID), zap.Error(err))
 		return nil, common.ServerErr.WithMsg("服务异常，生成令牌失败").WithErr(err)
@@ -120,7 +114,7 @@ func (s *UserAppService) Login(ctx context.Context, req *dto.UserLoginReq) (*dto
 		expireShow = ""
 	}
 	logger.Info("[APP] 用户登录成功", zap.Uint64("user_id", userDO.ID), zap.String("nickname", req.NickName))
-	return &dto.LoginResp{
+	return &appresult.UserLoginResult{
 		Token:  token,
 		Expire: expireShow,
 		Data:   loginUserDTO,
@@ -155,7 +149,7 @@ func (s *UserAppService) Logout(ctx context.Context, userID uint64, token string
 }
 
 // GetUserInfo 获取用户信息：缓存优先
-func (s *UserAppService) GetUserInfo(ctx context.Context, id uint64) (*dto.UserInfoData, error) {
+func (s *UserAppService) GetUserInfo(ctx context.Context, id uint64) (*appresult.UserInfoResult, error) {
 	if id <= 0 {
 		logger.Warn("[APP] 获取用户信息参数非法")
 		return nil, common.ParamErr.WithMsg("用户ID参数非法")
@@ -172,8 +166,8 @@ func (s *UserAppService) GetUserInfo(ctx context.Context, id uint64) (*dto.UserI
 		}
 
 		// 正常缓存
-		userDO := convert.UserModelToDO(userModel)
-		return convert.UserDOToUserInfoData(userDO), nil
+		userDO := userModel
+		return appresult.UserInfoFromDO(userDO), nil
 	}
 
 	// 2. 缓存未命中/异常 → 查数据库
@@ -185,22 +179,21 @@ func (s *UserAppService) GetUserInfo(ctx context.Context, id uint64) (*dto.UserI
 	}
 
 	// 3. 回写缓存（正常用户/空值都会写）
-	_ = s.userRedisRepo.SetUserToRedis(ctx, id, convert.UserDOToModel(userDO))
+	_ = s.userRedisRepo.SetUserToRedis(ctx, id, userDO)
 
-	return convert.UserDOToUserInfoData(userDO), nil
+	return appresult.UserInfoFromDO(userDO), nil
 }
 
 // UpdatePWD 修改密码
-func (s *UserAppService) UpdatePWD(ctx context.Context, id uint64, req *dto.UserUpdatePWDReq) error {
+func (s *UserAppService) UpdatePWD(ctx context.Context, id uint64, req *appcommand.UserUpdatePasswordCommand) error {
 	if req == nil {
 		logger.Warn("[APP] 修改密码参数为空")
 		return common.UserPwdParamEmptyErr.WithMsg("修改密码参数不能为空")
 	}
 
 	// 密码格式校验
-	if msg := password.CheckPasswordFormat(req.OldPassword, req.NewPassword); msg != "" {
-		logger.Warn("[APP] 新密码格式错误", zap.String("reason", msg))
-		return common.UserNewPasswordInvalidErr.WithMsg(msg)
+	if err := s.userDomainService.ValidatePasswordChange(req.OldPassword, req.NewPassword); err != nil {
+		return err
 	}
 
 	// 修改密码
@@ -223,7 +216,7 @@ func (s *UserAppService) UpdatePWD(ctx context.Context, id uint64, req *dto.User
 }
 
 // UpdateUserInfo 更新用户信息
-func (s *UserAppService) UpdateUserInfo(ctx context.Context, userID uint64, req *dto.UserUpdateInfoReq) (*dto.UserInfoData, error) {
+func (s *UserAppService) UpdateUserInfo(ctx context.Context, userID uint64, req *appcommand.UserUpdateInfoCommand) (*appresult.UserInfoResult, error) {
 	if userID <= 0 || req == nil {
 		logger.Warn("[APP] 更新用户信息参数非法")
 		return nil, common.ParamErr.WithMsg("请求参数非法")
@@ -250,7 +243,7 @@ func (s *UserAppService) UpdateUserInfo(ctx context.Context, userID uint64, req 
 }
 
 // FindUserByNickname 根据昵称查询公开资料，完整资料由鉴权后的 GetUserInfo 返回。
-func (s *UserAppService) FindUserByNickname(ctx context.Context, req *dto.UserFindInfoReq) (*dto.PublicUserInfo, error) {
+func (s *UserAppService) FindUserByNickname(ctx context.Context, req *appcommand.UserFindInfoCommand) (*appresult.PublicUserInfoResult, error) {
 	if req == nil {
 		logger.Warn("[APP] 查询用户参数为空")
 		return nil, common.ParamErr.WithMsg("查询参数不能为空")
@@ -267,5 +260,5 @@ func (s *UserAppService) FindUserByNickname(ctx context.Context, req *dto.UserFi
 		return nil, err.(common.Errno).WithMsg("用户信息查询异常")
 	}
 
-	return convert.UserDOToPublicUserInfo(userDO), nil
+	return appresult.PublicUserFromDO(userDO), nil
 }

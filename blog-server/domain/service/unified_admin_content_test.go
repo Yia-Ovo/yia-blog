@@ -4,7 +4,6 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"fmt"
 	"testing"
@@ -12,29 +11,29 @@ import (
 
 type unifiedAdminArticleRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 	query   *do.ArticleQuery
-	created *model.ArticleModel
-	updated *model.ArticleModel
+	created *do.ArticleDO
+	updated *do.ArticleDO
 	reads   int
 	deletes int
 }
 
-func (r *unifiedAdminArticleRepo) GetArticleById(context.Context, uint64) (*model.ArticleModel, error) {
+func (r *unifiedAdminArticleRepo) GetArticleById(context.Context, uint64) (*do.ArticleDO, error) {
 	r.reads++
 	return r.article, nil
 }
-func (r *unifiedAdminArticleRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *unifiedAdminArticleRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	r.reads++
 	copy := *query
 	r.query = &copy
-	return []*model.ArticleModel{r.article}, 1, nil
+	return []*do.ArticleDO{r.article}, 1, nil
 }
-func (r *unifiedAdminArticleRepo) CreateArticle(_ context.Context, article *model.ArticleModel) error {
+func (r *unifiedAdminArticleRepo) CreateArticle(_ context.Context, article *do.ArticleDO) error {
 	r.created = article
 	return nil
 }
-func (r *unifiedAdminArticleRepo) UpdateArticle(_ context.Context, article *model.ArticleModel) error {
+func (r *unifiedAdminArticleRepo) UpdateArticle(_ context.Context, article *do.ArticleDO) error {
 	r.updated = article
 	return nil
 }
@@ -48,8 +47,8 @@ func TestUnifiedAdministratorManagesAllArticleAuthors(t *testing.T) {
 		for _, author := range []struct{ user, admin uint64 }{{7, 0}, {0, 8}} {
 			t.Run(fmt.Sprintf("role-%d-user-%d-admin-%d", role, author.user, author.admin), func(t *testing.T) {
 				ctx := context.Background()
-				r := &unifiedAdminArticleRepo{article: &model.ArticleModel{ID: 3, UserID: author.user, AdminID: author.admin, Content: "private draft"}}
-				admins := contentTestAdminDomain(&contentTestAdmins{admin: &model.AdminModel{ID: 9, Role: role, Status: 1}})
+				r := &unifiedAdminArticleRepo{article: &do.ArticleDO{ID: 3, UserID: author.user, AdminID: author.admin, Content: "private draft"}}
+				admins := contentTestAdminDomain(&contentTestAdmins{admin: &do.AdminDO{ID: 9, Role: role, Status: 1}})
 				s := NewArticleManagementDomainService(NewArticleDomainService(r), nil, admins)
 				query := &do.ArticleQuery{UserID: &author.user, AdminID: &author.admin}
 				if _, _, err := s.ListAdminArticles(ctx, 9, query); err != nil || r.query.UserID != nil || r.query.AdminID != nil {
@@ -75,7 +74,7 @@ func TestUnifiedAdministratorManagesAllArticleAuthors(t *testing.T) {
 func TestLegacyRolesCannotWriteArticlesBeforeMigration(t *testing.T) {
 	for _, role := range []int{do.AdminRoleEditor, do.AdminRoleModerator, 9} {
 		r := &unifiedAdminArticleRepo{}
-		admins := contentTestAdminDomain(&contentTestAdmins{admin: &model.AdminModel{ID: 9, Role: role, Status: 1}})
+		admins := contentTestAdminDomain(&contentTestAdmins{admin: &do.AdminDO{ID: 9, Role: role, Status: 1}})
 		s := NewArticleManagementDomainService(NewArticleDomainService(r), nil, admins)
 		for _, err := range []error{
 			s.CreateAdminArticle(context.Background(), 9, &do.ArticleCreate{Title: "New", Content: "Body"}),

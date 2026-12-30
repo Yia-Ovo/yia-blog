@@ -1,7 +1,6 @@
 package router_test
 
 import (
-	"blog-server/api/dto"
 	appservice "blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
@@ -38,7 +37,7 @@ func TestAIImportRoutesRejectAuthenticatedRegularAdmin(t *testing.T) {
 	// 若路由漏挂超管中间件，禁用 App 将返回 503，从而与预期拒绝码区分。
 	c.AIApp = appservice.NewAIAppService(nil, nil, nil, nil, false, "", 50)
 	engine := publicTestEngine(c)
-	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +53,7 @@ func TestAIBridgeRoutesRejectAnonymousAndOrdinaryAdmin(t *testing.T) {
 	c, _ := managementHTTPContainer(t)
 	c.AIApp = appservice.NewAIAppService(nil, nil, nil, nil, false, "", 50)
 	engine := publicTestEngine(c)
-	token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}

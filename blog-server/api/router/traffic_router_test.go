@@ -47,7 +47,7 @@ func TestTrafficRoutesPublicSummaryAndAdminMetricsAuth(t *testing.T) {
 	}
 
 	// 3. 已启用管理员正常读取完整监控报告。
-	adminToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	adminToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

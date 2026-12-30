@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"context"
 	"strings"
@@ -16,8 +15,8 @@ import (
 
 type aiTestAdmins struct{ repo.AdminMysqlRepo }
 
-func (aiTestAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: 1, Status: 1}, nil
+func (aiTestAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: 1, Status: 1}, nil
 }
 
 type aiTestKnowledge struct{}

@@ -1,9 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	domainRepo "blog-server/domain/repo"
 	domainSrv "blog-server/domain/service"
@@ -22,7 +21,7 @@ func NewTrafficAppService(domain *domainSrv.TrafficDomainService, monitor domain
 	return &TrafficAppService{domain: domain, monitor: monitor}
 }
 
-func (s *TrafficAppService) PublicSummary(ctx context.Context) (*dto.TrafficPublicSummaryDTO, error) {
+func (s *TrafficAppService) PublicSummary(ctx context.Context) (*appresult.TrafficPublicSummaryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, common.ServerErr
 	}
@@ -31,11 +30,11 @@ func (s *TrafficAppService) PublicSummary(ctx context.Context) (*dto.TrafficPubl
 	}
 	snap := s.monitor.Snapshot(time.Now())
 	summary := s.domain.BuildPublicSummary(snap)
-	result := convert.TrafficPublicSummaryToDTO(summary)
+	result := appresult.TrafficPublicFromDO(summary)
 	return &result, nil
 }
 
-func (s *TrafficAppService) AdminMetrics(ctx context.Context, adminID uint64) (*dto.TrafficAdminMetricsDTO, error) {
+func (s *TrafficAppService) AdminMetrics(ctx context.Context, adminID uint64) (*appresult.TrafficAdminMetricsResult, error) {
 	if s.domain == nil || s.monitor == nil {
 		return nil, common.ServerErr
 	}
@@ -51,6 +50,6 @@ func (s *TrafficAppService) AdminMetrics(ctx context.Context, adminID uint64) (*
 		NumGC:      mem.NumGC,
 	}
 	report := s.domain.BuildAdminReport(snap, rt)
-	result := convert.TrafficAdminReportToDTO(report)
+	result := appresult.TrafficAdminFromDO(report)
 	return &result, nil
 }

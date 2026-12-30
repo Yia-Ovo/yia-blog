@@ -9,16 +9,15 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 type fakeCommentMysqlRepo struct {
 	repo.CommentMysqlRepo
 
-	comment  *model.CommentModel
-	comments map[uint64]*model.CommentModel
+	comment  *do.CommentDO
+	comments map[uint64]*do.CommentDO
 
-	created *model.CommentModel
+	created *do.CommentDO
 
 	updateCalled  bool
 	updateUserID  uint64
@@ -34,25 +33,25 @@ type fakeCommentMysqlRepo struct {
 
 	// listQuery 记录最终下发到 Repo 的查询条件，用于断言领域层是否钉死了可见范围
 	listQuery  *do.CommentQuery
-	listResult []*model.CommentModel
+	listResult []*do.CommentDO
 	listTotal  int64
 }
 
 func (f *fakeCommentMysqlRepo) ListCommentByPage(
 	_ context.Context,
 	query *do.CommentQuery,
-) ([]*model.CommentModel, int64, error) {
+) ([]*do.CommentDO, int64, error) {
 	f.listQuery = query
 	return f.listResult, f.listTotal, nil
 }
 
-func (f *fakeCommentMysqlRepo) CreateComment(_ context.Context, comment *model.CommentModel) error {
+func (f *fakeCommentMysqlRepo) CreateComment(_ context.Context, comment *do.CommentDO) error {
 	copy := *comment
 	f.created = &copy
 	return nil
 }
 
-func (f *fakeCommentMysqlRepo) GetCommentByID(_ context.Context, commentID uint64) (*model.CommentModel, error) {
+func (f *fakeCommentMysqlRepo) GetCommentByID(_ context.Context, commentID uint64) (*do.CommentDO, error) {
 	if f.comments != nil {
 		return f.comments[commentID], nil
 	}
@@ -100,14 +99,14 @@ type fakeCommentArticleRepo struct {
 	err     error
 }
 
-func (f *fakeCommentArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*model.ArticleModel, error) {
+func (f *fakeCommentArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*do.ArticleDO, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	if f.missing {
 		return nil, nil
 	}
-	return &model.ArticleModel{ID: articleID, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, nil
+	return &do.ArticleDO{ID: articleID, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, nil
 }
 
 func newTestCommentDomainService(commentRepo repo.CommentMysqlRepo) *CommentDomainService {
@@ -118,7 +117,7 @@ func TestCreateCommentForcesServerManagedFields(t *testing.T) {
 	fake := &fakeCommentMysqlRepo{}
 	srv := newTestCommentDomainService(fake)
 
-	err := srv.CreateComment(context.Background(), commentModelToDOForTest(&model.CommentModel{
+	err := srv.CreateComment(context.Background(), commentModelToDOForTest(&do.CommentDO{
 		UserID:    7,
 		AdminID:   99,
 		ArticleID: 10,
@@ -146,7 +145,7 @@ func TestCreateCommentForcesServerManagedFields(t *testing.T) {
 
 func TestUpdateCommentByOwnerResetsStatus(t *testing.T) {
 	fake := &fakeCommentMysqlRepo{
-		comment:    &model.CommentModel{ID: 3, UserID: 7, ArticleID: 11, Content: "old", Status: consts.CommentStatusPassed},
+		comment:    &do.CommentDO{ID: 3, UserID: 7, ArticleID: 11, Content: "old", Status: consts.CommentStatusPassed},
 		updateRows: 1,
 	}
 	srv := newTestCommentDomainService(fake)
@@ -168,7 +167,7 @@ func TestUpdateCommentByOwnerResetsStatus(t *testing.T) {
 
 func TestUpdateCommentRejectsOtherUser(t *testing.T) {
 	fake := &fakeCommentMysqlRepo{
-		comment: &model.CommentModel{ID: 3, UserID: 7, ArticleID: 11, Content: "old"},
+		comment: &do.CommentDO{ID: 3, UserID: 7, ArticleID: 11, Content: "old"},
 	}
 	srv := newTestCommentDomainService(fake)
 
@@ -181,7 +180,7 @@ func TestUpdateCommentRejectsOtherUser(t *testing.T) {
 
 func TestDeleteCommentChecksOwnership(t *testing.T) {
 	fake := &fakeCommentMysqlRepo{
-		comment:    &model.CommentModel{ID: 3, UserID: 7, ArticleID: 11},
+		comment:    &do.CommentDO{ID: 3, UserID: 7, ArticleID: 11},
 		deleteRows: 1,
 	}
 	srv := newTestCommentDomainService(fake)
@@ -230,16 +229,16 @@ func TestCreateCommentRejectsMissingArticle(t *testing.T) {
 func TestCreateCommentValidatesParentArticle(t *testing.T) {
 	tests := []struct {
 		name    string
-		parent  *model.CommentModel
+		parent  *do.CommentDO
 		wantErr common.Errno
 	}{
 		{name: "父评论不存在", wantErr: common.CommentNotFoundErr},
-		{name: "父评论属于其他文章", parent: &model.CommentModel{ID: 5, ArticleID: 20}, wantErr: common.ParamErr},
+		{name: "父评论属于其他文章", parent: &do.CommentDO{ID: 5, ArticleID: 20}, wantErr: common.ParamErr},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			commentRepo := &fakeCommentMysqlRepo{comments: map[uint64]*model.CommentModel{5: tt.parent}}
+			commentRepo := &fakeCommentMysqlRepo{comments: map[uint64]*do.CommentDO{5: tt.parent}}
 			srv := newTestCommentDomainService(commentRepo)
 
 			err := srv.CreateComment(context.Background(), &do.CommentDO{
@@ -286,7 +285,7 @@ func TestCommentContentValidation(t *testing.T) {
 	}
 }
 
-func commentModelToDOForTest(comment *model.CommentModel) *do.CommentDO {
+func commentModelToDOForTest(comment *do.CommentDO) *do.CommentDO {
 	return &do.CommentDO{
 		ID:        comment.ID,
 		UserID:    comment.UserID,
@@ -344,7 +343,7 @@ func TestGetPublicCommentHidesUnapprovedComment(t *testing.T) {
 		consts.CommentStatusRejected,
 	} {
 		commentRepo := &fakeCommentMysqlRepo{
-			comment: &model.CommentModel{ID: 5, ArticleID: 1, Status: status},
+			comment: &do.CommentDO{ID: 5, ArticleID: 1, Status: status},
 		}
 		srv := NewCommentDomainService(commentRepo, &fakeCommentArticleRepo{})
 
@@ -359,7 +358,7 @@ func TestGetPublicCommentHidesUnapprovedComment(t *testing.T) {
 // TestGetPublicCommentReturnsPassedComment 审核通过的评论正常返回。
 func TestGetPublicCommentReturnsPassedComment(t *testing.T) {
 	commentRepo := &fakeCommentMysqlRepo{
-		comment: &model.CommentModel{ID: 5, ArticleID: 1, Status: consts.CommentStatusPassed},
+		comment: &do.CommentDO{ID: 5, ArticleID: 1, Status: consts.CommentStatusPassed},
 	}
 	srv := NewCommentDomainService(commentRepo, &fakeCommentArticleRepo{})
 

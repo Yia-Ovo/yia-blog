@@ -3,19 +3,20 @@ package do
 import "time"
 
 type UserDO struct {
-	ID           uint64     `json:"id"`
-	NickName     string     `json:"nick_name"`
-	Password     string     `json:"-"`
-	Avatar       string     `json:"avatar"`
-	Gender       int        `json:"gender"` // 性别：0-未知 1-男 2-女
-	Status       int        `json:"status"`
-	TokenVersion uint64     `json:"-"`
-	LastLoginAt  *time.Time `json:"last_login_time"`
-	CreateAt     time.Time  `json:"create_at"`
-	UpdateAt     time.Time  `json:"update_at"`
-	IsDeleted    bool       `json:"is_deleted"`
-	Signature    string     `json:"signature"` // 个性签名
-	Email        string     `json:"email"`
+	DeletedAt    NullableTime `json:"-"` // 仓储内部软删除元数据，不进入响应或领域缓存投影。
+	ID           uint64       `json:"id"`
+	NickName     string       `json:"nick_name"`
+	Password     string       `json:"-"`
+	Avatar       string       `json:"avatar"`
+	Gender       int          `json:"gender"` // 性别：0-未知 1-男 2-女
+	Status       int          `json:"status"`
+	TokenVersion uint64       `json:"-"`
+	LastLoginAt  *time.Time   `json:"last_login_time"`
+	CreateAt     time.Time    `json:"create_at"`
+	UpdateAt     time.Time    `json:"update_at"`
+	IsDeleted    bool         `json:"is_deleted"`
+	Signature    string       `json:"signature"` // 个性签名
+	Email        string       `json:"email"`
 }
 
 // UserInfoUpdate 仅包含用户本人可编辑的资料。nil 保留原值，非 nil 的零值用于清空或重置。

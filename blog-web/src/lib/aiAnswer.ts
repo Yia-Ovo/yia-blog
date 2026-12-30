@@ -4,6 +4,9 @@ import { renderMarkdown } from './markdown'
 const OPTION_LABEL_RE = /(^|\n)([A-H]\.)(?=\s)/g
 const WORD_OR_CJK_RE = /[\p{L}\p{N}]/u
 const PUNCT_OR_SYMBOL_RE = /[\p{P}\p{S}]/u
+const VERDICT_ROW_RE = /^(?:[A-H][.、]?\s*)?(正确|错误)(?=\s*(?:[：:，,。；;]|$))/
+const VERDICT_WORD_RE = /正确(?=\s*(?:[：:，,。；;]|$))|错误(?=\s*(?:[：:，,。；;]|$))/g
+const ANSWER_LABEL_RE = /正确答案|错误答案/g
 
 function normalizeCJKBoldInParagraph(paragraph: string): string {
   if (!paragraph.includes('**')) return paragraph
@@ -169,7 +172,7 @@ function markLeadingBoldLine(paragraph: HTMLParagraphElement): void {
   }
 }
 
-function decorateOptionLabels(paragraph: HTMLParagraphElement): void {
+function decorateOptionLabels(paragraph: HTMLElement): void {
   const nodes = Array.from(paragraph.childNodes)
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i]!
@@ -204,6 +207,45 @@ function decorateOptionLabels(paragraph: HTMLParagraphElement): void {
   }
 }
 
+function wrapTextMatches(scope: HTMLElement, pattern: RegExp, classFor: (match: string) => string): void {
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    const parent = node.parentElement
+    if (!parent || parent.closest('pre, code, a')) continue
+    nodes.push(node)
+  }
+  for (const node of nodes) {
+    const text = node.nodeValue || ''
+    const matches = Array.from(text.matchAll(pattern))
+    if (!matches.length) continue
+    const fragment = document.createDocumentFragment()
+    let cursor = 0
+    for (const match of matches) {
+      const index = match.index ?? 0
+      if (index > cursor) fragment.append(document.createTextNode(text.slice(cursor, index)))
+      const span = document.createElement('span')
+      span.className = classFor(match[0])
+      span.textContent = match[0]
+      fragment.append(span)
+      cursor = index + match[0].length
+    }
+    if (cursor < text.length) fragment.append(document.createTextNode(text.slice(cursor)))
+    node.replaceWith(fragment)
+  }
+}
+
+function decorateVerdicts(block: HTMLElement): void {
+  const match = VERDICT_ROW_RE.exec((block.textContent || '').trimStart())
+  if (!match) return
+  const verdict = match[1] === '错误' ? 'incorrect' : 'correct'
+  block.dataset.verdict = verdict
+  const item = block.closest('li')
+  if (item) item.dataset.verdict = verdict
+  wrapTextMatches(block, VERDICT_WORD_RE, word => word === '错误' ? 'ai-verdict-wrong' : 'ai-verdict-correct')
+}
+
 export function renderAIAnswer(source: string): string {
   const template = document.createElement('template')
   template.innerHTML = renderMarkdown(normalizeCJKBoldMarkdown(formatAIMathMarkdown(source)))
@@ -217,6 +259,15 @@ export function renderAIAnswer(source: string): string {
     }
     markLeadingBoldLine(paragraph)
     decorateOptionLabels(paragraph)
+    decorateVerdicts(paragraph)
+  })
+  template.content.querySelectorAll<HTMLLIElement>('li').forEach(item => {
+    if (item.querySelector(':scope > p, :scope > ul, :scope > ol')) return
+    decorateOptionLabels(item)
+    decorateVerdicts(item)
+  })
+  template.content.querySelectorAll<HTMLElement>('h1, h2, h3, h4, p.ai-lead-heading, strong.ai-lead-heading-inline').forEach(element => {
+    wrapTextMatches(element, ANSWER_LABEL_RE, label => label === '错误答案' ? 'ai-verdict-wrong' : 'ai-verdict-correct')
   })
   return template.innerHTML
 }

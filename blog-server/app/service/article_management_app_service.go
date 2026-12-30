@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/domain/do"
 	domainservice "blog-server/domain/service"
@@ -29,17 +29,17 @@ func NewArticleManagementAppService(domain *domainservice.ArticleManagementDomai
 }
 
 // ListMyArticles 读取本人文章列表。
-func (s *ArticleManagementAppService) ListMyArticles(ctx context.Context, userID uint64, query *ArticleManagementQuery) (*dto.PageResult, error) {
+func (s *ArticleManagementAppService) ListMyArticles(ctx context.Context, userID uint64, query *ArticleManagementQuery) (*appresult.PageResult, error) {
 	return s.list(ctx, userID, query, s.domain.ListMyArticles)
 }
 
 // ListAdminArticles 读取管理员文章列表。
-func (s *ArticleManagementAppService) ListAdminArticles(ctx context.Context, adminID uint64, query *ArticleManagementQuery) (*dto.PageResult, error) {
+func (s *ArticleManagementAppService) ListAdminArticles(ctx context.Context, adminID uint64, query *ArticleManagementQuery) (*appresult.PageResult, error) {
 	return s.list(ctx, adminID, query, s.domain.ListAdminArticles)
 }
 
 // GetMyArticle 读取本人文章详情。
-func (s *ArticleManagementAppService) GetMyArticle(ctx context.Context, userID, articleID uint64) (*dto.ManagedArticle, error) {
+func (s *ArticleManagementAppService) GetMyArticle(ctx context.Context, userID, articleID uint64) (*appresult.ManagedArticleResult, error) {
 	article, err := s.domain.GetMyArticle(ctx, userID, articleID)
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func (s *ArticleManagementAppService) GetMyArticle(ctx context.Context, userID, 
 }
 
 // GetAdminArticle 读取管理员文章详情。
-func (s *ArticleManagementAppService) GetAdminArticle(ctx context.Context, adminID, articleID uint64) (*dto.ManagedArticle, error) {
+func (s *ArticleManagementAppService) GetAdminArticle(ctx context.Context, adminID, articleID uint64) (*appresult.ManagedArticleResult, error) {
 	article, err := s.domain.GetAdminArticle(ctx, adminID, articleID)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (s *ArticleManagementAppService) GetAdminArticle(ctx context.Context, admin
 	return &result, nil
 }
 
-func (s *ArticleManagementAppService) list(ctx context.Context, actorID uint64, q *ArticleManagementQuery, load func(context.Context, uint64, *do.ArticleQuery) ([]do.ArticleDO, int64, error)) (*dto.PageResult, error) {
+func (s *ArticleManagementAppService) list(ctx context.Context, actorID uint64, q *ArticleManagementQuery, load func(context.Context, uint64, *do.ArticleQuery) ([]do.ArticleDO, int64, error)) (*appresult.PageResult, error) {
 	if q == nil {
 		return nil, common.ParamErr
 	}
@@ -67,15 +67,15 @@ func (s *ArticleManagementAppService) list(ctx context.Context, actorID uint64, 
 	if err != nil {
 		return nil, err
 	}
-	list := make([]dto.ManagedArticle, 0, len(articles))
+	list := make([]appresult.ManagedArticleResult, 0, len(articles))
 	for i := range articles {
 		list = append(list, managedArticle(&articles[i], false))
 	}
-	return &dto.PageResult{Total: total, Pages: int((total + int64(query.PageSize) - 1) / int64(query.PageSize)), List: list, PageNum: query.PageNum, PageSize: query.PageSize}, nil
+	return &appresult.PageResult{Total: total, Pages: int((total + int64(query.PageSize) - 1) / int64(query.PageSize)), List: list, PageNum: query.PageNum, PageSize: query.PageSize}, nil
 }
 
-func managedArticle(article *do.ArticleDO, detail bool) dto.ManagedArticle {
-	result := dto.ManagedArticle{
+func managedArticle(article *do.ArticleDO, detail bool) appresult.ManagedArticleResult {
+	result := appresult.ManagedArticleResult{
 		ID: article.ID, UserID: article.UserID, AdminID: article.AdminID,
 		Title: article.Title, Cover: article.Cover, Summary: article.Summary,
 		CategoryID: article.CategoryID, TagIDs: article.TagIDs, Status: article.Status,

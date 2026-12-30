@@ -12,28 +12,27 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 
 	"github.com/gin-gonic/gin"
 )
 
 type commentHandlerMysqlRepo struct {
 	repo.CommentMysqlRepo
-	created *model.CommentModel
+	created *do.CommentDO
 
 	// listResult 模拟库里已有的评论，用于验证公开响应的字段白名单
-	listResult []*model.CommentModel
+	listResult []*do.CommentDO
 	listTotal  int64
 
 	// comment 模拟按ID查到的评论，用于验证公开详情的可见性
-	comment *model.CommentModel
+	comment *do.CommentDO
 }
 
-func (f *commentHandlerMysqlRepo) GetCommentByID(_ context.Context, _ uint64) (*model.CommentModel, error) {
+func (f *commentHandlerMysqlRepo) GetCommentByID(_ context.Context, _ uint64) (*do.CommentDO, error) {
 	return f.comment, nil
 }
 
-func (f *commentHandlerMysqlRepo) CreateComment(_ context.Context, comment *model.CommentModel) error {
+func (f *commentHandlerMysqlRepo) CreateComment(_ context.Context, comment *do.CommentDO) error {
 	copy := *comment
 	f.created = &copy
 	return nil
@@ -42,7 +41,7 @@ func (f *commentHandlerMysqlRepo) CreateComment(_ context.Context, comment *mode
 func (f *commentHandlerMysqlRepo) ListCommentByPage(
 	_ context.Context,
 	_ *do.CommentQuery,
-) ([]*model.CommentModel, int64, error) {
+) ([]*do.CommentDO, int64, error) {
 	return f.listResult, f.listTotal, nil
 }
 
@@ -50,8 +49,8 @@ type commentHandlerArticleRepo struct {
 	repo.ArticleMysqlRepo
 }
 
-func (f *commentHandlerArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*model.ArticleModel, error) {
-	return &model.ArticleModel{ID: articleID, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, nil
+func (f *commentHandlerArticleRepo) GetArticleById(_ context.Context, articleID uint64) (*do.ArticleDO, error) {
+	return &do.ArticleDO{ID: articleID, Status: consts.ArticleStatusPublished, CommentStatus: consts.ArticleCommentsEnabled}, nil
 }
 
 type commentHandlerRedisRepo struct {
@@ -109,7 +108,7 @@ func TestCreateCommentIgnoresServerManagedJSONFields(t *testing.T) {
 func TestListCommentByPageHidesPrivateFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mysqlRepo := &commentHandlerMysqlRepo{
-		listResult: []*model.CommentModel{
+		listResult: []*do.CommentDO{
 			{
 				ID:        1,
 				UserID:    7,
@@ -173,7 +172,7 @@ func TestListCommentByPageHidesPrivateFields(t *testing.T) {
 func TestGetCommentByIDHidesUnapprovedComment(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mysqlRepo := &commentHandlerMysqlRepo{
-		comment: &model.CommentModel{
+		comment: &do.CommentDO{
 			ID:        5,
 			ArticleID: 10,
 			Nickname:  "user",

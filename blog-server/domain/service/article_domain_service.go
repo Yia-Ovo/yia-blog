@@ -3,18 +3,15 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"time"
 	"unicode/utf8"
 
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 // ArticleDomainService 纯净领域服务：仅依赖MySQL仓储，仅处理业务规则
@@ -32,7 +29,7 @@ func NewArticleDomainService(articleMysqlRepo repo.ArticleMysqlRepo) *ArticleDom
 // CreateArticle 创建文章：仅业务校验 + 数据库操作
 func (a *ArticleDomainService) CreateArticle(ctx context.Context, articleDO *do.ArticleCreate) error {
 	// 业务规则校验
-	// 判空必须在第一次解引用之前：convert 层统一 nil 契约后，nil 不应流到持久化层
+	// 领域入口先拒绝 nil，仓储只接收经过校验的领域对象。
 	if articleDO == nil {
 		logger.Warn("创建文章失败：领域对象为空")
 		return common.ParamErr
@@ -61,16 +58,16 @@ func (a *ArticleDomainService) CreateArticle(ctx context.Context, articleDO *do.
 	if commentStatus != consts.ArticleCommentsDisabled && commentStatus != consts.ArticleCommentsEnabled {
 		return common.ParamErr.WithMsg("评论开关不合法")
 	}
-	articleModel := convert.ArticleDOToModel(&do.ArticleDO{
+	article := &do.ArticleDO{
 		UserID: articleDO.UserID, AdminID: articleDO.AdminID,
 		Title: articleDO.Title, Cover: articleDO.Cover, Summary: articleDO.Summary,
 		Content: articleDO.Content, CategoryID: articleDO.CategoryID, TagIDs: articleDO.TagIDs,
 		Status: articleDO.Status, Sort: articleDO.Sort, IsTop: articleDO.IsTop,
 		CommentStatus: commentStatus, PublishAt: articleDO.PublishAt,
-	})
+	}
 
 	// 调用MySQL仓储
-	err := a.articleMysqlRepo.CreateArticle(ctx, articleModel)
+	err := a.articleMysqlRepo.CreateArticle(ctx, article)
 	if err != nil {
 		logger.Error("创建文章数据库操作失败", zap.String("title", articleDO.Title), zap.Error(err))
 		return err
@@ -95,14 +92,14 @@ func (a *ArticleDomainService) ListArticleByPage(ctx context.Context, query *do.
 	}
 
 	// 直接查询数据库（缓存逻辑在应用层）
-	modelList, total, err := a.articleMysqlRepo.ListArticleByPage(ctx, query)
+	records, total, err := a.articleMysqlRepo.ListArticleByPage(ctx, query)
 	if err != nil {
 		logger.Error("分页查询文章失败", zap.Any("query", query), zap.Error(err))
 		return nil, 0, common.DatabaseErr
 	}
 
 	logger.Info("分页查询文章成功", zap.Int64("total", total))
-	return convert.ArticleModelListToDOList(modelList), total, nil
+	return domainArticleValues(records), total, nil
 }
 
 // GetPublicArticleByID 对未发布文章使用与不存在相同的错误，避免泄露私有内容。
@@ -126,20 +123,20 @@ func (a *ArticleDomainService) GetArticleById(ctx context.Context, id uint64) (*
 	}
 
 	// 查询数据库
-	articleModel, err := a.articleMysqlRepo.GetArticleById(ctx, id)
+	article, err := a.articleMysqlRepo.GetArticleById(ctx, id)
 	if err != nil {
 		logger.Error("根据ID查询文章失败", zap.Uint64("article_id", id), zap.Error(err))
 		return nil, common.DatabaseErr
 	}
 
 	// 数据不存在
-	if articleModel == nil {
+	if article == nil {
 		logger.Warn("文章不存在", zap.Uint64("article_id", id))
 		return nil, common.ArticleNotFoundErr
 	}
 
 	logger.Info("根据ID查询文章成功", zap.Uint64("article_id", id))
-	return convert.ArticleModelToDO(articleModel), nil
+	return article, nil
 }
 
 // UpdateArticle 更新文章（管理员/任意）：加载既有行确认存在，再提交可编辑字段。
@@ -274,26 +271,26 @@ func validateArticleUpdate(articleDO *do.ArticleDO) error {
 }
 
 // loadArticleOrErr 加载既有文章行：不存在返回 ArticleNotFoundErr，其余错误返回 DatabaseErr
-func (a *ArticleDomainService) loadArticleOrErr(ctx context.Context, id uint64) (*model.ArticleModel, error) {
-	articleModel, err := a.articleMysqlRepo.GetArticleById(ctx, id)
+func (a *ArticleDomainService) loadArticleOrErr(ctx context.Context, id uint64) (*do.ArticleDO, error) {
+	article, err := a.articleMysqlRepo.GetArticleById(ctx, id)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, repo.ErrNotFound) {
 			logger.Warn("文章不存在", zap.Uint64("article_id", id))
 			return nil, common.ArticleNotFoundErr
 		}
 		logger.Error("加载文章失败", zap.Uint64("article_id", id), zap.Error(err))
 		return nil, common.DatabaseErr
 	}
-	if articleModel == nil {
+	if article == nil {
 		logger.Warn("文章不存在", zap.Uint64("article_id", id))
 		return nil, common.ArticleNotFoundErr
 	}
-	return articleModel, nil
+	return article, nil
 }
 
-// applyEditableFields 将可编辑字段从 DO 覆盖到既有 Model
+// applyEditableFields 仅合并领域对象中的可编辑字段。
 // 仅覆盖允许请求方修改的字段，保留作者(user_id/admin_id)、views/likes/comments、create_at 等
-func applyEditableFields(dst *model.ArticleModel, src *do.ArticleDO) {
+func applyEditableFields(dst *do.ArticleDO, src *do.ArticleDO) {
 	dst.Title = src.Title
 	dst.Cover = src.Cover
 	dst.Summary = src.Summary

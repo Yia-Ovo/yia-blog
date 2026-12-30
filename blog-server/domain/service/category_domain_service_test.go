@@ -7,7 +7,6 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 // fakeCategoryMysqlRepo 只实现测试用到的方法，其余由内嵌接口占位（未实现的方法被调用会 panic，
@@ -16,12 +15,12 @@ type fakeCategoryMysqlRepo struct {
 	repo.CategoryMysqlRepo
 
 	// created 记录最终下发到 Repo 的 Model，用于断言字段没有在转换途中被丢弃
-	created      *model.CategoryModel
+	created      *do.CategoryDO
 	createCalled bool
 	createErr    error
 
 	// existing 是 GetCategoryById 的返回值，nil 模拟「分类不存在」（Repo 约定返回 (nil, nil)）
-	existing *model.CategoryModel
+	existing *do.CategoryDO
 
 	// updated 记录最终下发到 Repo 的更新入参，用于断言未提交的字段没有在途中被压平成 0
 	updated      *do.CategoryUpdate
@@ -29,13 +28,13 @@ type fakeCategoryMysqlRepo struct {
 	updateErr    error
 }
 
-func (f *fakeCategoryMysqlRepo) CreateCategory(_ context.Context, category *model.CategoryModel) error {
+func (f *fakeCategoryMysqlRepo) CreateCategory(_ context.Context, category *do.CategoryDO) error {
 	f.createCalled = true
 	f.created = category
 	return f.createErr
 }
 
-func (f *fakeCategoryMysqlRepo) GetCategoryById(_ context.Context, _ uint64) (*model.CategoryModel, error) {
+func (f *fakeCategoryMysqlRepo) GetCategoryById(_ context.Context, _ uint64) (*do.CategoryDO, error) {
 	return f.existing, nil
 }
 
@@ -111,7 +110,7 @@ func TestCreateCategory_RejectsEmptyName(t *testing.T) {
 // 该分类都会被静默写成 status=0（禁用）+ sort=0——这是必然触发而非偶发。
 func TestUpdateCategory_OmittedFieldsStayNil(t *testing.T) {
 	fake := &fakeCategoryMysqlRepo{
-		existing: &model.CategoryModel{ID: 7, Name: "old", Sort: 5, Status: 1},
+		existing: &do.CategoryDO{ID: 7, Name: "old", Sort: 5, Status: 1},
 	}
 	svc := NewCategoryDomainService(fake)
 
@@ -144,7 +143,7 @@ func TestUpdateCategory_OmittedFieldsStayNil(t *testing.T) {
 func TestUpdateCategory_ExplicitZeroIsPreserved(t *testing.T) {
 	zero := 0
 	fake := &fakeCategoryMysqlRepo{
-		existing: &model.CategoryModel{ID: 7, Name: "old", Sort: 5, Status: 1},
+		existing: &do.CategoryDO{ID: 7, Name: "old", Sort: 5, Status: 1},
 	}
 	svc := NewCategoryDomainService(fake)
 
@@ -192,7 +191,7 @@ func TestUpdateCategory_NotFound(t *testing.T) {
 // TestUpdateCategory_RejectsEmptyName 名称为空在更新路径同样应被领域层拦下。
 func TestUpdateCategory_RejectsEmptyName(t *testing.T) {
 	fake := &fakeCategoryMysqlRepo{
-		existing: &model.CategoryModel{ID: 7, Name: "old", Sort: 5, Status: 1},
+		existing: &do.CategoryDO{ID: 7, Name: "old", Sort: 5, Status: 1},
 	}
 	svc := NewCategoryDomainService(fake)
 

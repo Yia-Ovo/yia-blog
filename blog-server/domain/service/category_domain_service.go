@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -70,11 +69,11 @@ func (c *CategoryDomainService) createCategory(ctx context.Context, categoryDO *
 		return err
 	}
 
-	// DO转Model：新建时 ID 为 0，主键交给数据库自增，create_at/update_at 由表默认值填充
-	categoryModel := convert.CategoryDOToModel(&do.CategoryDO{Name: categoryDO.Name, Sort: categoryDO.Sort, Status: status})
+	// 已完成领域校验，直接把领域对象交给仓储。：新建时 ID 为 0，主键交给数据库自增，create_at/update_at 由表默认值填充
+	category := &do.CategoryDO{Name: categoryDO.Name, Sort: categoryDO.Sort, Status: status}
 
 	// 调用MySQL仓储
-	err := c.categoryMysqlRepo.CreateCategory(ctx, categoryModel)
+	err := c.categoryMysqlRepo.CreateCategory(ctx, category)
 	if err != nil {
 		if errors.Is(err, repo.ErrDuplicateKey) {
 			return common.CategoryExistErr
@@ -94,14 +93,14 @@ func (c *CategoryDomainService) ListCategoryByPage(ctx context.Context, query *d
 	}
 
 	// 查询数据库
-	modelList, total, err := c.categoryMysqlRepo.ListCategoryByPage(ctx, query)
+	records, total, err := c.categoryMysqlRepo.ListCategoryByPage(ctx, query)
 	if err != nil {
 		logger.Error("分页查询分类失败", zap.Any("query", query), zap.Error(err))
 		return nil, 0, common.DatabaseErr
 	}
 
 	logger.Info("分页查询分类成功", zap.Int64("total", total))
-	return convert.CategoryModelListToDOList(modelList), total, nil
+	return domainCategoryValues(records), total, nil
 }
 
 // NormalizeCategoryQuery 统一数据库查询和缓存键使用的有效分页参数。
@@ -127,22 +126,26 @@ func (c *CategoryDomainService) GetCategoryById(ctx context.Context, id uint64) 
 	}
 
 	// 查询数据库
-	// 1. 先接收 model
-	model, err := c.categoryMysqlRepo.GetCategoryById(ctx, id)
+	// 仓储已完成持久化模型到领域对象的映射。
+	category, err := c.categoryMysqlRepo.GetCategoryById(ctx, id)
 	if err != nil {
 		logger.Error("根据ID查询分类失败", zap.Uint64("id", id), zap.Error(err))
 		return nil, common.DatabaseErr
 	}
 
-	if model == nil {
+	if category == nil {
 		// Repo 约定：查不到返回 (nil, nil)，与 DB 故障（err != nil）区分开
 		logger.Warn("分类不存在", zap.Uint64("id", id))
 		return nil, common.CategoryNotFoundErr
 	}
 
-	// 2. 再调用 convert 转成 DO
+	// 返回仓储提供的领域对象。
 	logger.Info("根据ID查询分类成功", zap.Uint64("id", id))
-	return convert.CategoryModelToDO(model), nil
+	// 历史转换把零主键记录投影为空对象，保持该兼容契约。
+	if category.ID == 0 {
+		return nil, nil
+	}
+	return category, nil
 }
 
 // updateCategory 在授权入口之后更新分类。
@@ -169,8 +172,7 @@ func (c *CategoryDomainService) updateCategory(ctx context.Context, upd *do.Cate
 		return err
 	}
 
-	// 更新数据库：直接下传 CategoryUpdate，不经 DO→Model 转换，
-	// 否则 Sort/Status 的 nil 会在 Model 的值类型字段上退化成 0，指针语义前功尽弃。
+	// 部分更新保持未传字段为 nil，仓储仅写入本次提交的列。
 	err := c.categoryMysqlRepo.UpdateCategory(ctx, upd)
 	if err != nil {
 		if errors.Is(err, repo.ErrDuplicateKey) {

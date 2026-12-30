@@ -10,13 +10,13 @@ import (
 	"testing"
 
 	"blog-server/api/dto"
+	"blog-server/app/command"
 	appservice "blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 
 	"github.com/gin-gonic/gin"
 )
@@ -39,8 +39,8 @@ func insertedColumn(t *testing.T, captured *sqlCapture, column string) interface
 
 type categoryCreateAdminSQLRepo struct{ domainrepo.AdminMysqlRepo }
 
-func (categoryCreateAdminSQLRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
-	return &model.AdminModel{ID: 9, Role: 1, Status: 1}, nil
+func (categoryCreateAdminSQLRepo) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
+	return &do.AdminDO{ID: 9, Role: 1, Status: 1}, nil
 }
 
 func categoryCreateSQLDomain(r domainrepo.CategoryMysqlRepo) *domainservice.CategoryDomainService {
@@ -70,7 +70,7 @@ func TestCreateArticleAndCategoryPreserveZeroAndDefaults(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := appservice.NewArticleAppService(domainservice.NewArticleDomainService(NewArticleMysqlRepo(db)), nil, nil, nil)
-			if err := app.CreateArticle(context.Background(), 7, &req); err != nil {
+			if err := app.CreateArticle(context.Background(), 7, &command.CreateArticleCommand{Title: req.Title, Content: req.Content, CommentStatus: req.CommentStatus}); err != nil {
 				t.Fatal(err)
 			}
 			if got := insertedColumn(t, captured, "comment_status"); got != tt.want {
@@ -90,7 +90,7 @@ func TestCreateArticleAndCategoryPreserveZeroAndDefaults(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := appservice.NewCategoryAppService(categoryCreateSQLDomain(NewCategoryMysqlRepo(db)), nil)
-			if err := app.CreateCategory(context.Background(), 9, &req); err != nil {
+			if err := app.CreateCategory(context.Background(), 9, &command.CreateCategoryCommand{Name: req.Name, Sort: req.Sort, Status: req.Status}); err != nil {
 				t.Fatal(err)
 			}
 			if got := insertedColumn(t, captured, "status"); got != tt.want {
@@ -102,7 +102,7 @@ func TestCreateArticleAndCategoryPreserveZeroAndDefaults(t *testing.T) {
 
 type adminCreateSQLRepo struct{ domainrepo.AdminMysqlRepo }
 
-func (r *adminCreateSQLRepo) FindAdminByName(context.Context, string) (*model.AdminModel, error) {
+func (r *adminCreateSQLRepo) FindAdminByName(context.Context, string) (*do.AdminDO, error) {
 	return nil, nil
 }
 
@@ -111,7 +111,7 @@ func TestCreateAdminPreservesExplicitRole(t *testing.T) {
 		db := newSQLTestDB(t)
 		captured := &sqlCapture{rows: 1}
 		captureSQL(t, db, "create", captured)
-		admin := &model.AdminModel{AdminName: "admin", Password: "hash", Role: role, Status: 1}
+		admin := &do.AdminDO{AdminName: "admin", Password: "hash", Role: role, Status: 1}
 		if err := NewAdminMysqlRepo(db).CreateAdmin(context.Background(), admin); err != nil {
 			t.Fatal(err)
 		}

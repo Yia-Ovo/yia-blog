@@ -3,6 +3,7 @@ package convert
 import (
 	"blog-server/api/dto"
 	"blog-server/domain/do"
+	infraConvert "blog-server/infra/convert"
 	"blog-server/infra/model"
 )
 
@@ -11,21 +12,7 @@ func UserModelToDO(m *model.UserModel) *do.UserDO {
 	if m == nil || m.ID == 0 {
 		return nil
 	}
-	return &do.UserDO{
-		ID:           m.ID,
-		NickName:     m.NickName,
-		Password:     m.Password,
-		Status:       m.Status,
-		IsDeleted:    m.DeletedAt.Valid,
-		TokenVersion: m.TokenVersion,
-		LastLoginAt:  m.LastLoginAt,
-		Avatar:       m.Avatar,
-		Gender:       m.Gender,
-		Signature:    m.Signature,
-		Email:        m.Email,
-		CreateAt:     m.CreateAt,
-		UpdateAt:     m.UpdateAt,
-	}
+	return infraConvert.UserModelToDO(m)
 }
 
 // UserDOToModel 领域对象转 GORM 模型。
@@ -33,23 +20,7 @@ func UserModelToDO(m *model.UserModel) *do.UserDO {
 // 空值防穿透缓存不依赖本函数返回空对象：isEmptyUser 同时接受 nil 与 ID==0，
 // 因此 SetUserToRedis 收到 nil 仍会写入空值占位并套用短 TTL，行为与返回空对象时一致。
 func UserDOToModel(d *do.UserDO) *model.UserModel {
-	if d == nil {
-		return nil
-	}
-	return &model.UserModel{
-		ID:           d.ID,
-		NickName:     d.NickName,
-		Password:     d.Password,
-		Status:       d.Status,
-		TokenVersion: d.TokenVersion,
-		LastLoginAt:  d.LastLoginAt,
-		Avatar:       d.Avatar,
-		Gender:       d.Gender,
-		Signature:    d.Signature,
-		Email:        d.Email,
-		CreateAt:     d.CreateAt,
-		UpdateAt:     d.UpdateAt,
-	}
+	return infraConvert.UserDOToModel(d)
 }
 
 // UserDOToPublicUserInfo 只投影访客可见字段，不能复用本人资料 DTO。

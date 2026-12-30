@@ -1,9 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"context"
@@ -44,7 +43,7 @@ func (s *AIAppService) pruneBridgeAttachments(ctx context.Context, st *do.AIBrid
 	return s.bridgeFiles.Prune(ctx, a.AdminID, plan)
 }
 
-func (s *AIAppService) UploadBridgeAttachment(ctx context.Context, command AIBridgeAttachmentCommand) (*dto.AIBridgeAttachment, error) {
+func (s *AIAppService) UploadBridgeAttachment(ctx context.Context, command AIBridgeAttachmentCommand) (*appresult.AIBridgeAttachment, error) {
 	a, version, err := s.bridgeOwner(ctx, command.AdminID)
 	if err != nil {
 		return nil, err
@@ -52,7 +51,7 @@ func (s *AIAppService) UploadBridgeAttachment(ctx context.Context, command AIBri
 	if s.bridgeFiles == nil {
 		return nil, common.ServerErr.WithMsg("电脑附件同步尚未配置。")
 	}
-	var result dto.AIBridgeAttachment
+	var result appresult.AIBridgeAttachment
 	err = s.bridge.Update(ctx, a.AdminID, func(st *do.AIBridgeState) error {
 		now := time.Now()
 		if err := s.pruneBridgeAttachments(ctx, st, a, now); err != nil {
@@ -65,7 +64,7 @@ func (s *AIAppService) UploadBridgeAttachment(ctx context.Context, command AIBri
 		if err := s.bridgeFiles.Put(ctx, a.AdminID, file, command.Data); err != nil {
 			return err
 		}
-		result = convert.AIBridgeAttachmentToDTO(file)
+		result = appresult.AIBridgeAttachmentFromDO(file)
 		return nil
 	})
 	return &result, aiStorageError(err)

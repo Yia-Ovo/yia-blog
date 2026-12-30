@@ -4,7 +4,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"errors"
 	"io"
@@ -29,7 +28,7 @@ func articleImageHTTPError(c *gin.Context, err error) {
 	if errors.As(err, &supplied) {
 		errno = supplied
 	}
-	response.WriteResp(c, nil, errno)
+	writeNonAIResult(c, nil, errno)
 }
 
 func readArticleImage(c *gin.Context) ([]byte, error) {
@@ -81,7 +80,7 @@ func (h *ArticleImageHandler) upload(c *gin.Context, identityKey string, admin b
 			articleImageHTTPError(c, err)
 			return
 		}
-		response.WriteResp(c, result, common.OK)
+		writeNonAIResult(c, result, common.OK)
 		return
 	}
 	result, err := h.app.UploadUser(ctx, id, data)
@@ -89,7 +88,7 @@ func (h *ArticleImageHandler) upload(c *gin.Context, identityKey string, admin b
 		articleImageHTTPError(c, err)
 		return
 	}
-	response.WriteResp(c, result, common.OK)
+	writeNonAIResult(c, result, common.OK)
 }
 
 func (h *ArticleImageHandler) Image(c *gin.Context) {

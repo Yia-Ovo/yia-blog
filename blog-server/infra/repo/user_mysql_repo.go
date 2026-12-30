@@ -29,7 +29,7 @@ func (r *userMysqlRepo) userBaseQuery(ctx context.Context) *gorm.DB {
 // ====================== 用户基础操作 ======================
 
 // --------------------- 1. 创建用户 ---------------------
-func (r *userMysqlRepo) CreateUser(ctx context.Context, userModel *model.UserModel) error {
+func (r *userMysqlRepo) createUserModel(ctx context.Context, userModel *model.UserModel) error {
 	if userModel == nil {
 		logger.Error("[MYSQL] 创建用户失败，用户模型为空")
 		return gorm.ErrInvalidData
@@ -44,7 +44,7 @@ func (r *userMysqlRepo) CreateUser(ctx context.Context, userModel *model.UserMod
 }
 
 // --------------------- 2. 根据昵称查询用户 ---------------------
-func (r *userMysqlRepo) FindUserByNickname(ctx context.Context, nickName string) (*model.UserModel, error) {
+func (r *userMysqlRepo) findUserByNicknameModel(ctx context.Context, nickName string) (*model.UserModel, error) {
 	var userModel model.UserModel
 
 	err := r.userBaseQuery(ctx).
@@ -63,7 +63,7 @@ func (r *userMysqlRepo) FindUserByNickname(ctx context.Context, nickName string)
 }
 
 // --------------------- 3. 根据用户ID查询用户 ---------------------
-func (r *userMysqlRepo) FindUserByID(ctx context.Context, userID uint64) (*model.UserModel, error) {
+func (r *userMysqlRepo) findUserByIDModel(ctx context.Context, userID uint64) (*model.UserModel, error) {
 	var userModel model.UserModel
 
 	err := r.userBaseQuery(ctx).
@@ -81,8 +81,8 @@ func (r *userMysqlRepo) FindUserByID(ctx context.Context, userID uint64) (*model
 	return &userModel, nil
 }
 
-// FindUsersByIDs 在一次查询中取得用户资料，保持基础查询的软删除条件。
-func (r *userMysqlRepo) FindUsersByIDs(ctx context.Context, userIDs []uint64) ([]*model.UserModel, error) {
+// findUsersByIDsModel 在一次查询中取得用户资料，保持基础查询的软删除条件。
+func (r *userMysqlRepo) findUsersByIDsModel(ctx context.Context, userIDs []uint64) ([]*model.UserModel, error) {
 	users := make([]*model.UserModel, 0)
 	if len(userIDs) == 0 {
 		return users, nil

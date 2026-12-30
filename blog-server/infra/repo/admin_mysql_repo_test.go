@@ -10,7 +10,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainrepo "blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"gorm.io/gorm"
 )
@@ -31,7 +30,7 @@ func TestAdminLookupDistinguishesMissingAndFailure(t *testing.T) {
 				db := newSQLTestDB(t)
 				captureSQL(t, db, "query", &sqlCapture{err: tc.err})
 				r := NewAdminMysqlRepo(db)
-				var admin *model.AdminModel
+				var admin *do.AdminDO
 				var err error
 				if lookup == "id" {
 					admin, err = r.FindAdminByID(context.Background(), 2)

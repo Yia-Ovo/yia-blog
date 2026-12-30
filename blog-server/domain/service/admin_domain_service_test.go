@@ -11,16 +11,15 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 type adminSecurityRepo struct {
 	repo.AdminMysqlRepo
-	admins       map[uint64]*model.AdminModel
+	admins       map[uint64]*do.AdminDO
 	lookupErrors map[uint64]error
-	nameResult   *model.AdminModel
+	nameResult   *do.AdminDO
 	nameErr      error
 	writeErr     error
 	writes       int
@@ -33,11 +32,11 @@ type adminSecurityRepo struct {
 	loginAt      *time.Time
 }
 
-func (r *adminSecurityRepo) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *adminSecurityRepo) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	return r.admins[id], r.lookupErrors[id]
 }
 
-func (r *adminSecurityRepo) FindAdminByName(_ context.Context, _ string) (*model.AdminModel, error) {
+func (r *adminSecurityRepo) FindAdminByName(_ context.Context, _ string) (*do.AdminDO, error) {
 	return r.nameResult, r.nameErr
 }
 
@@ -77,7 +76,7 @@ func (r *adminSecurityRepo) UpdateLastLoginInfo(_ context.Context, _ uint64, at 
 }
 
 func adminPair() *adminSecurityRepo {
-	return &adminSecurityRepo{admins: map[uint64]*model.AdminModel{
+	return &adminSecurityRepo{admins: map[uint64]*do.AdminDO{
 		1: {ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled},
 		2: {ID: 2, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled},
 	}}
@@ -258,10 +257,10 @@ func TestAdminLoginRecordsCurrentTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldTime := time.Now().Add(-24 * time.Hour)
-	r := &adminSecurityRepo{nameResult: &model.AdminModel{
+	r := &adminSecurityRepo{nameResult: &do.AdminDO{
 		ID: 1, Password: string(hash), Status: consts.AdminStatusEnabled, LastLoginAt: &oldTime,
 	}}
-	r.admins = map[uint64]*model.AdminModel{1: r.nameResult}
+	r.admins = map[uint64]*do.AdminDO{1: r.nameResult}
 	before := time.Now()
 	admin, err := configuredAdminDomain(r).Login(context.Background(), "admin", "Password123")
 	assertAdminErrCode(t, err, 0)

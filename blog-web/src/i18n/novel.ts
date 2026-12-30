@@ -1,3 +1,5 @@
+import { registerMessages } from './index'
+
 export const novelMessages = {
   '拖动阅读菜单': { en: 'Move reading menu', ja: '読書メニューを移動', vi: 'Di chuyển menu đọc' },
   '拖动调整位置，也可用方向键移动，Home 键复位': { en: 'Drag to move, or use arrow keys; Home resets position', ja: 'ドラッグまたは矢印キーで移動、Home キーで位置を戻す', vi: 'Kéo hoặc dùng phím mũi tên để di chuyển; Home để đặt lại' },
@@ -133,3 +135,5 @@ export const novelMessages = {
     "vi": "Bên ngoài cánh cửa là một tương lai bên bờ sụp đổ. Có người được triệu tập đến, có người chưa từng rời đi. Hành trình về nhà bắt đầu từ đây."
   }
 } satisfies Record<string, { en: string; ja: string; vi: string }>
+
+registerMessages('novel', novelMessages)

@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -95,11 +94,11 @@ func (c *CommentDomainService) CreateComment(ctx context.Context, commentDO *do.
 	commentDO.CreateAt = time.Now()
 	commentDO.UpdateAt = commentDO.CreateAt
 
-	// DO转Model
-	commentModel := convert.CommentDOToModel(commentDO)
+	// 已完成领域校验，直接把领域对象交给仓储。
+	comment := commentDO
 
 	// 调用MySQL仓储
-	err = c.commentMysqlRepo.CreateComment(ctx, commentModel)
+	err = c.commentMysqlRepo.CreateComment(ctx, comment)
 	if err != nil {
 		logger.Error("[DOMAIN] 创建评论数据库操作失败", zap.Uint64("article_id", commentDO.ArticleID), zap.Error(err))
 		return common.DatabaseErr
@@ -129,7 +128,7 @@ func (c *CommentDomainService) ListCommentByPage(ctx context.Context, query *do.
 	}
 
 	logger.Info("分页查询评论成功", zap.Int64("total", total))
-	return convert.CommentModelListToDOList(list), total, nil
+	return domainCommentValues(list), total, nil
 }
 
 // GetCommentByID 根据ID查询评论：仅参数校验 + 数据库查询
@@ -143,20 +142,20 @@ func (c *CommentDomainService) GetCommentByID(ctx context.Context, commentID uin
 	}
 
 	// 查询数据库
-	commentModel, err := c.commentMysqlRepo.GetCommentByID(ctx, commentID)
+	comment, err := c.commentMysqlRepo.GetCommentByID(ctx, commentID)
 	if err != nil {
 		logger.Error("[DOMAIN] 根据ID查询评论失败", zap.Uint64("comment_id", commentID), zap.Error(err))
 		return nil, common.DatabaseErr
 	}
 
 	// 数据不存在
-	if commentModel == nil {
+	if comment == nil {
 		logger.Warn("[DOMAIN] 评论不存在", zap.Uint64("comment_id", commentID))
 		return nil, common.CommentNotFoundErr
 	}
 
 	logger.Info("[DOMAIN] 根据ID查询评论成功", zap.Uint64("comment_id", commentID))
-	return convert.CommentModelToDO(commentModel), nil
+	return comment, nil
 }
 
 // EnsureArticlePublic 校验文章当前对访客可见；缓存命中也必须先通过该领域规则。

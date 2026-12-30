@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
@@ -21,13 +21,13 @@ func NewAppearanceAppService(domain *domainservice.AppearanceDomainService) *App
 	return &AppearanceAppService{domain: domain, now: time.Now}
 }
 
-func (s *AppearanceAppService) Today(ctx context.Context) (*dto.DailyAppearanceResp, error) {
+func (s *AppearanceAppService) Today(ctx context.Context) (*appresult.DailyAppearanceResult, error) {
 	now := s.now()
 	today, err := s.domain.Today(ctx, now)
 	if err != nil {
 		return nil, common.ServerErr
 	}
-	return &dto.DailyAppearanceResp{
+	return &appresult.DailyAppearanceResult{
 		Date: today.Date, ImageURL: consts.AppearanceImageRoute + today.ImageID,
 		ServerTime: now, NextChangeAt: today.NextChangeAt,
 	}, nil

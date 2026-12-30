@@ -2,10 +2,10 @@ package handler
 
 import (
 	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"time"
 
@@ -42,14 +42,14 @@ func (h *ArticleManagementHandler) GetAdminArticle(c *gin.Context) {
 	h.detail(c, consts.AdminIDKey, h.app.GetAdminArticle)
 }
 
-func (h *ArticleManagementHandler) list(c *gin.Context, identityKey string, load func(context.Context, uint64, *service.ArticleManagementQuery) (*dto.PageResult, error)) {
+func (h *ArticleManagementHandler) list(c *gin.Context, identityKey string, load func(context.Context, uint64, *service.ArticleManagementQuery) (*appresult.PageResult, error)) {
 	actorID, ok := managementActorID(c, identityKey)
 	if !ok {
 		return
 	}
 	var req dto.ArticlePageQuery
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
@@ -58,14 +58,14 @@ func (h *ArticleManagementHandler) list(c *gin.Context, identityKey string, load
 	writeManagementResult(c, result, err)
 }
 
-func (h *ArticleManagementHandler) detail(c *gin.Context, identityKey string, load func(context.Context, uint64, uint64) (*dto.ManagedArticle, error)) {
+func (h *ArticleManagementHandler) detail(c *gin.Context, identityKey string, load func(context.Context, uint64, uint64) (*appresult.ManagedArticleResult, error)) {
 	actorID, ok := managementActorID(c, identityKey)
 	if !ok {
 		return
 	}
 	var req dto.ArticleIDQueryReq
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr)
+		writeNonAIResult(c, nil, common.ParamErr)
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)

@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
@@ -45,7 +45,7 @@ func NewCommentModerationAppService(domain *domainservice.CommentModerationDomai
 }
 
 // ListAdminComments 将内部评论转换为管理响应白名单。
-func (s *CommentModerationAppService) ListAdminComments(ctx context.Context, adminID uint64, q *CommentModerationQuery) (*dto.PageResult, error) {
+func (s *CommentModerationAppService) ListAdminComments(ctx context.Context, adminID uint64, q *CommentModerationQuery) (*appresult.PageResult, error) {
 	if q == nil {
 		return nil, common.ParamErr
 	}
@@ -54,11 +54,11 @@ func (s *CommentModerationAppService) ListAdminComments(ctx context.Context, adm
 	if err != nil {
 		return nil, err
 	}
-	list := make([]dto.ManagedComment, 0, len(comments))
+	list := make([]appresult.ManagedCommentResult, 0, len(comments))
 	for _, comment := range comments {
-		list = append(list, dto.ManagedComment{ID: comment.ID, ArticleID: comment.ArticleID, ParentID: comment.ParentID, Nickname: comment.Nickname, Avatar: comment.Avatar, Content: comment.Content, Status: comment.Status, Likes: comment.Likes, CreateAt: comment.CreateAt, UpdateAt: comment.UpdateAt})
+		list = append(list, appresult.ManagedCommentResult{ID: comment.ID, ArticleID: comment.ArticleID, ParentID: comment.ParentID, Nickname: comment.Nickname, Avatar: comment.Avatar, Content: comment.Content, Status: comment.Status, Likes: comment.Likes, CreateAt: comment.CreateAt, UpdateAt: comment.UpdateAt})
 	}
-	return &dto.PageResult{Total: total, Pages: int((total + int64(query.Size) - 1) / int64(query.Size)), List: list, PageNum: query.Page, PageSize: query.Size}, nil
+	return &appresult.PageResult{Total: total, Pages: int((total + int64(query.Size) - 1) / int64(query.Size)), List: list, PageNum: query.Page, PageSize: query.Size}, nil
 }
 
 // ReviewComment 审核成功及幂等重试后均尝试清除公开计数缓存。

@@ -1,9 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	domainservice "blog-server/domain/service"
 	infrarepo "blog-server/infra/repo"
@@ -82,7 +81,7 @@ func waitMessageActionGeneration(t *testing.T, app *AIAppService, cmd AISendComm
 	}
 }
 
-func assertActionReply(t *testing.T, value *dto.AIConversation, requestID, status, content string) {
+func assertActionReply(t *testing.T, value *appresult.AIConversation, requestID, status, content string) {
 	t.Helper()
 	for _, m := range value.Messages {
 		if m.ID == requestID+"-a" {
@@ -95,8 +94,8 @@ func assertActionReply(t *testing.T, value *dto.AIConversation, requestID, statu
 	t.Fatal("reply is missing")
 }
 
-func messageActionDTO(value *do.AIConversation) *dto.AIConversation {
-	result := convert.AIConversationToDTO(*value, true)
+func messageActionDTO(value *do.AIConversation) *appresult.AIConversation {
+	result := appresult.AIConversationFromDO(*value, true)
 	return &result
 }
 

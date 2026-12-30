@@ -1,18 +1,16 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appcommand "blog-server/app/command"
+	appresult "blog-server/app/result"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/jwt"
 	"blog-server/common/utils/logger"
-	"blog-server/common/utils/password"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"blog-server/domain/service"
 	"context"
 	"errors"
-	"regexp"
 
 	"go.uber.org/zap"
 )
@@ -37,8 +35,8 @@ func NewAdminAppService(
 // CreateAdmin 创建管理员
 func (s *AdminAppService) CreateAdmin(
 	ctx context.Context,
-	req *dto.AdminCreateReq,
-) (*dto.AdminInfoData, error) {
+	req *appcommand.AdminCreateCommand,
+) (*appresult.AdminInfoResult, error) {
 	if req == nil {
 		logger.Warn("[APP] 创建管理员参数为空")
 		return nil, common.ParamErr.WithMsg("参数不能为空")
@@ -58,16 +56,16 @@ type CreateManagedAdminCommand struct {
 	Role       int
 }
 
-func (s *AdminAppService) CreateManagedAdmin(ctx context.Context, command CreateManagedAdminCommand) (*dto.AdminInfoData, error) {
+func (s *AdminAppService) CreateManagedAdmin(ctx context.Context, command CreateManagedAdminCommand) (*appresult.AdminInfoResult, error) {
 	admin, err := s.adminDomainService.CreateManagedAdmin(ctx, command.OperatorID, command.AdminName, command.Password, command.Role)
 	if err != nil {
 		return nil, err
 	}
-	return convert.AdminDOToAdminInfoData(admin), nil
+	return appresult.AdminInfoFromDO(admin), nil
 }
 
 // Login 管理员登录
-func (s *AdminAppService) Login(ctx context.Context, req *dto.AdminLoginReq) (*dto.AdminLoginResp, error) {
+func (s *AdminAppService) Login(ctx context.Context, req *appcommand.AdminLoginCommand) (*appresult.AdminLoginResult, error) {
 	if req == nil {
 		logger.Warn("[APP] 管理员登录参数为空")
 		return nil, common.LoginParamEmptyErr.WithMsg("请求参数不能为空")
@@ -96,8 +94,8 @@ func (s *AdminAppService) Login(ctx context.Context, req *dto.AdminLoginReq) (*d
 	_ = s.adminRedisRepo.DelAdminFromRedis(ctx, adminDO.ID)
 
 	// 生成 Token
-	loginDTO := convert.AdminDOToAdminBaseDTO(adminDO)
-	token, err := jwt.GenerateAdminToken(&loginDTO)
+	loginDTO := appresult.AdminBaseFromDO(adminDO)
+	token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: adminDO.ID, TokenVersion: adminDO.TokenVersion})
 	if err != nil {
 		logger.Error("[APP] 生成管理员 Token 失败", zap.Error(err))
 		return nil, common.ServerErr.WithMsg("生成令牌失败").WithErr(err)
@@ -122,7 +120,7 @@ func (s *AdminAppService) Login(ctx context.Context, req *dto.AdminLoginReq) (*d
 	}
 
 	logger.Info("[APP] 管理员登录成功", zap.Uint64("id", adminDO.ID))
-	return &dto.AdminLoginResp{
+	return &appresult.AdminLoginResult{
 		Token:  token,
 		Expire: expireShow,
 		Data:   loginDTO,
@@ -156,7 +154,7 @@ func (s *AdminAppService) Logout(ctx context.Context, adminID uint64, token stri
 }
 
 // GetAdminInfo 实时核验身份与角色；缓存中的旧角色不参与权限和所有者判定。
-func (s *AdminAppService) GetAdminInfo(ctx context.Context, id uint64) (*dto.AdminInfoData, error) {
+func (s *AdminAppService) GetAdminInfo(ctx context.Context, id uint64) (*appresult.AdminInfoResult, error) {
 	if id <= 0 {
 		logger.Warn("[APP] 管理员ID非法")
 		return nil, common.ParamErr.WithMsg("ID非法")
@@ -176,22 +174,21 @@ func (s *AdminAppService) GetAdminInfo(ctx context.Context, id uint64) (*dto.Adm
 
 	// 回写缓存
 	if s.adminRedisRepo != nil {
-		_ = s.adminRedisRepo.SetAdminToRedis(ctx, id, convert.AdminDOToModel(adminDO))
+		_ = s.adminRedisRepo.SetAdminToRedis(ctx, id, adminDO)
 	}
 
-	return convert.AdminDOToAdminInfoData(adminDO), nil
+	return appresult.AdminInfoFromDO(adminDO), nil
 }
 
 // UpdatePWD 修改密码
-func (s *AdminAppService) UpdatePWD(ctx context.Context, id uint64, req *dto.AdminUpdatePWDReq) error {
+func (s *AdminAppService) UpdatePWD(ctx context.Context, id uint64, req *appcommand.AdminUpdatePasswordCommand) error {
 	if req == nil {
 		logger.Warn("[APP] 修改密码参数为空")
 		return common.UserPwdParamEmptyErr.WithMsg("参数不能为空")
 	}
 
-	if msg := password.CheckPasswordFormat(req.OldPassword, req.NewPassword); msg != "" {
-		logger.Warn("[APP] 新密码格式错误", zap.String("reason", msg))
-		return common.UserNewPasswordInvalidErr.WithMsg(msg)
+	if err := s.adminDomainService.ValidatePasswordChange(req.OldPassword, req.NewPassword); err != nil {
+		return err
 	}
 
 	err := s.adminDomainService.UpdatePWD(ctx, id, req.NewPassword, req.OldPassword)
@@ -214,7 +211,7 @@ func (s *AdminAppService) UpdatePWD(ctx context.Context, id uint64, req *dto.Adm
 // UpdateAdminRole 变更管理员角色。
 // operatorID 来自鉴权态（操作者），req.ID 是被操作对象——两个 id 不能混用。
 // 权限规则全部在 Domain 校验，这里只做编排：调用领域服务 + 清理目标的缓存与在线令牌。
-func (s *AdminAppService) UpdateAdminRole(ctx context.Context, operatorID uint64, req *dto.AdminUpdateRoleReq) error {
+func (s *AdminAppService) UpdateAdminRole(ctx context.Context, operatorID uint64, req *appcommand.AdminUpdateRoleCommand) error {
 	if req == nil {
 		logger.Warn("[APP] 修改管理员角色参数为空")
 		return common.ParamErr.WithMsg("参数不能为空")
@@ -245,16 +242,15 @@ func (s *AdminAppService) UpdateAdminRole(ctx context.Context, operatorID uint64
 }
 
 // UpdateAdminInfo 更新信息
-func (s *AdminAppService) UpdateAdminInfo(ctx context.Context, id uint64, req *dto.AdminUpdateInfoReq) (*dto.AdminInfoData, error) {
+func (s *AdminAppService) UpdateAdminInfo(ctx context.Context, id uint64, req *appcommand.AdminUpdateInfoCommand) (*appresult.AdminInfoResult, error) {
 	if id <= 0 || req == nil {
 		logger.Warn("[APP] 更新管理员参数非法")
 		return nil, common.ParamErr.WithMsg("请求参数非法")
 	}
 
-	// 邮箱校验
-	var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
-	if req.Email != nil && *req.Email != "" && !emailRegex.MatchString(*req.Email) {
-		return nil, common.ParamErr.WithMsg("邮箱格式不正确")
+	// 邮箱规则由Domain统一定义，保持原入口校验优先级。
+	if err := s.adminDomainService.ValidateEmailUpdate(req.Email); err != nil {
+		return nil, err
 	}
 
 	updateData := &do.AdminInfoUpdate{
@@ -275,7 +271,7 @@ func (s *AdminAppService) UpdateAdminInfo(ctx context.Context, id uint64, req *d
 }
 
 // FindAdminByName 按名称查询
-func (s *AdminAppService) FindAdminByName(ctx context.Context, req *dto.AdminFindInfoReq) (*dto.AdminInfoData, error) {
+func (s *AdminAppService) FindAdminByName(ctx context.Context, req *appcommand.AdminFindInfoCommand) (*appresult.AdminInfoResult, error) {
 	if req == nil || req.AdminName == "" {
 		logger.Warn("[APP] 查询管理员参数为空")
 		return nil, common.ParamErr.WithMsg("查询名称不能为空")
@@ -287,11 +283,11 @@ func (s *AdminAppService) FindAdminByName(ctx context.Context, req *dto.AdminFin
 		return nil, err
 	}
 
-	return convert.AdminDOToAdminInfoData(adminDO), nil
+	return appresult.AdminInfoFromDO(adminDO), nil
 }
 
 // ListAdmin 拒绝缺少操作者的旧列表入口。
-func (s *AdminAppService) ListAdmin(ctx context.Context, req *dto.AdminListReq) (*dto.AdminListResp, error) {
+func (s *AdminAppService) ListAdmin(ctx context.Context, req *appcommand.AdminListCommand) (*appresult.AdminListResult, error) {
 	return nil, common.PermissionDeniedErr.WithMsg("查询管理员必须提供经过核验的操作者")
 }
 
@@ -301,19 +297,19 @@ type ListManagedAdminsCommand struct {
 	PageSize   int
 }
 
-func (s *AdminAppService) ListManagedAdmins(ctx context.Context, command ListManagedAdminsCommand) (*dto.AdminListResp, error) {
+func (s *AdminAppService) ListManagedAdmins(ctx context.Context, command ListManagedAdminsCommand) (*appresult.AdminListResult, error) {
 	doList, total, err := s.adminDomainService.ListManagedAdmins(ctx, command.OperatorID, command.Page, command.PageSize)
 	if err != nil {
 		logger.Error("[APP] 获取管理员列表失败", zap.Error(err))
 		return nil, err
 	}
 
-	list := make([]dto.AdminInfoData, 0, len(doList))
+	list := make([]appresult.AdminInfoResult, 0, len(doList))
 	for _, item := range doList {
-		list = append(list, *convert.AdminDOToAdminInfoData(item))
+		list = append(list, *appresult.AdminInfoFromDO(item))
 	}
 
-	return &dto.AdminListResp{
+	return &appresult.AdminListResult{
 		List:     list,
 		Total:    total,
 		Page:     command.Page,
@@ -362,17 +358,17 @@ func (s *AdminAppService) ResetAdminPWD(ctx context.Context, operatorID uint64, 
 // 工具函数
 
 // ListAdminRoleAudits 只编排只读成功审计查询，授权和分页规则由Domain执行。
-func (s *AdminAppService) ListAdminRoleAudits(ctx context.Context, command ListManagedAdminsCommand) (*dto.AdminRoleAuditListResp, error) {
+func (s *AdminAppService) ListAdminRoleAudits(ctx context.Context, command ListManagedAdminsCommand) (*appresult.AdminRoleAuditListResult, error) {
 	audits, total, err := s.adminDomainService.ListAdminRoleAudits(ctx, command.OperatorID, command.Page, command.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	list := make([]dto.AdminRoleAuditData, 0, len(audits))
+	list := make([]appresult.AdminRoleAuditResult, 0, len(audits))
 	for _, audit := range audits {
 		if audit == nil {
 			continue
 		}
-		list = append(list, dto.AdminRoleAuditData{ID: audit.ID, OperatorID: audit.OperatorID, TargetID: audit.TargetID, Action: audit.Action, BeforeRole: audit.BeforeRole, AfterRole: audit.AfterRole, BeforeStatus: audit.BeforeStatus, AfterStatus: audit.AfterStatus, CreateAt: audit.CreateAt})
+		list = append(list, appresult.AdminRoleAuditResult{ID: audit.ID, OperatorID: audit.OperatorID, TargetID: audit.TargetID, Action: audit.Action, BeforeRole: audit.BeforeRole, AfterRole: audit.AfterRole, BeforeStatus: audit.BeforeStatus, AfterStatus: audit.AfterStatus, CreateAt: audit.CreateAt})
 	}
-	return &dto.AdminRoleAuditListResp{List: list, Total: total, Page: command.Page, PageSize: command.PageSize}, nil
+	return &appresult.AdminRoleAuditListResult{List: list, Total: total, Page: command.Page, PageSize: command.PageSize}, nil
 }

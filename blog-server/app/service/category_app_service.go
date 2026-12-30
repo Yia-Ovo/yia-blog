@@ -1,7 +1,8 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appcommand "blog-server/app/command"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
@@ -32,7 +33,7 @@ func NewCategoryAppService(
 }
 
 // CreateCategory 创建分类：调用领域服务
-func (s *CategoryAppService) CreateCategory(ctx context.Context, adminID uint64, req *dto.CreateCategoryReq) error {
+func (s *CategoryAppService) CreateCategory(ctx context.Context, adminID uint64, req *appcommand.CreateCategoryCommand) error {
 	if req == nil {
 		logger.Warn("创建分类参数为空")
 		return common.ParamErr
@@ -58,7 +59,7 @@ func (s *CategoryAppService) CreateCategory(ctx context.Context, adminID uint64,
 }
 
 // ListCategoryByPage 分页查询分类
-func (s *CategoryAppService) ListCategoryByPage(ctx context.Context, req *dto.CategoryPageQuery) (*dto.PageResult, error) {
+func (s *CategoryAppService) ListCategoryByPage(ctx context.Context, req *appcommand.CategoryPageCommand) (*appresult.PageResult, error) {
 	if req == nil {
 		logger.Warn("分类分页查询参数为空")
 		return nil, common.ParamErr
@@ -106,7 +107,7 @@ func (s *CategoryAppService) ListCategoryByPage(ctx context.Context, req *dto.Ca
 
 	// Domain 会把超限条数归一化，响应必须与实际查询采用同一组值。
 	pages := (total + int64(query.PageSize) - 1) / int64(query.PageSize)
-	return &dto.PageResult{
+	return &appresult.PageResult{
 		Total:    total,
 		Pages:    int(pages),
 		List:     respList,

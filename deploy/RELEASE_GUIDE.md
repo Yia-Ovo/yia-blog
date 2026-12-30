@@ -13,7 +13,8 @@
 | 项目约定 | DDD 分层、安全边界、必跑命令 | [CLAUDE.md](../CLAUDE.md)、[FRONTEND_GUIDE.md](../blog-web/FRONTEND_GUIDE.md) | 规范 + Review |
 | 候选构建 | 运行真实前端测试与相对 `base=./` 生产构建，冻结并校验源码/产物 SHA | [build_frontend_candidate.mjs](build_frontend_candidate.mjs) | **代码强制** |
 | 统一门禁 | 离线核验源码证明、真实 Vitest JSON、CDN 清单与公网验收回执 | [release_gate.py](release_gate.py) | **代码强制** |
-| 正式打包 | 强制调用四步 Gate、编译 `linux/amd64` 后端并归档前后双检 tar | [build-release.ps1](build-release.ps1)、[archive-release.py](archive-release.py) | **代码强制** |
+| 后端候选构建 | 冻结公开源码，在副本运行 vet/完整测试并编译三个静态 Linux 二进制，逐步核对源码/工具/日志 SHA | [build_backend_candidate.py](build_backend_candidate.py)、[backend_evidence.py](backend_evidence.py) | **代码强制** |
+| 正式打包 | 强制调用四步 Gate，消费同份后端候选二进制，归档前后复核前后端字节 | [build-release.ps1](build-release.ps1)、[archive-release.py](archive-release.py) | **代码强制** |
 | 线上验收 | 匿名真实 Chrome 验收首页 HTML、JS/CSS 哈希、原生缓存事件与 FCP/LCP | [check_release_live.mjs](check_release_live.mjs) | **代码强制** |
 | Agent Hook | 在本端工具调用前做极简本地防呆（防漏参数/防误删工作区） | [agent_release_hook.py](agent_release_hook.py) | 辅助防呆（非权威） |
 | 持续集成 | 双 OS 运行 Gate/打包合同测试、无浏览器线上检查器测试与前后端构建 | [release-guards.yml](../.github/workflows/release-guards.yml) | CI 验证（分支保护另配） |
@@ -67,7 +68,8 @@ node deploy/build_frontend_candidate.mjs `
 
 受控生产器在 `blog-web/` 内执行真实 Vitest（`--maxWorkers=2 --testTimeout=15000 --reporter=json`）与相对 `base=./` 生产构建，导出 `frontend/`、`cdn-upload/`、`cdn-manifest.json`、`frontend-tests.json` 与 `schema=2` 的 `build-proof.json`：
 - 仅导出允许的公开静态资源（JS/MJS/CSS/字体及 catalog 公开画作）；严禁包含主站 `index.html`、管理员接口、附件、密钥或 `.private/`。
-- 测试、构建、导出前后均校验全部源码与生产器自身 SHA；构建成功时仍显式标为 `cdn_uploaded=false / site_deployed=false`。
+- 测试、构建、导出前后均校验全部源码与生产器自身 SHA，并将 `release_gate.py`、`release_common.py`、`release_evidence.py`、`release_assets.py` 四个门禁文件纳入候选源码证明；构建成功时仍显式标为 `cdn_uploaded=false / site_deployed=false`。
+- 门禁只执行已经读取并校验的同一份辅助模块源码，入口回执记录四个文件的 SHA。工具源码变化或辅助文件证明缺失时必须生成新候选，不能修改旧证明的哈希来复用旧包。
 - 普通 `npm run build` 仅用于本机开发检查，**不能替代**带 `build-proof.json` 的受控候选。
 
 ### 3.2 Cloudflare Pages 上传与固定八位 Hash 域
@@ -87,6 +89,18 @@ npx.cmd -y wrangler@4.173.1 pages deploy .review-commit-prep/<run-id>/frontend-c
 - 额外探测不存在的 `.js` 与 `.mjs` 路径，验证返回**真实 HTTP 404**（内容与本地 `404.html` 一致，且 `Cache-Control` 含 `no-store`，绝不能返回 HTTP 200 的 SPA HTML）。
 - 任何源码改动后必须重新生成新候选、重新上传并取得新回执，禁止拿旧回执套用新包。
 
+验收使用统一只读入口，固定域、清单和已上传目录必须属于同一份候选；输出已存在时拒绝覆盖，无自动重试：
+
+```powershell
+python -B deploy/verify_cdn_acceptance.py `
+  --manifest .review-commit-prep/<run-id>/frontend-candidate/cdn-manifest.json `
+  --upload-dir .review-commit-prep/<run-id>/frontend-candidate/cdn-upload `
+  --origin https://<8hex>.yia-static-pilot.pages.dev `
+  --output .review-commit-prep/<run-id>/cdn-acceptance-<8hex>.json
+```
+
+该命令逐文件校验本机输入、匿名公网 MIME/字节/CORS/TAO/缓存和 JS/MJS 缺失资源的真实404，最后由独立 Gate 再核验回执，不上传文件或连接生产后端。
+
 ---
 
 ## 4. 正式打包：单一入口与四步 Gate
@@ -100,6 +114,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 `
   -CdnManifest .review-commit-prep/<run-id>/frontend-candidate/cdn-manifest.json `
   -CdnAcceptance .review-commit-prep/<run-id>/cdn-acceptance-<8hex>.json `
   -PublicCdnOrigin https://<8hex>.yia-static-pilot.pages.dev `
+  -BackendModuleCache <已准备的依赖缓存绝对路径> `
   -OutputRoot .review-commit-prep/<run-id>/releases
 ```
 
@@ -107,7 +122,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 `
 1. **`check-inputs`**：核对 `build-proof.json`（含真实源码、生产器、Vitest JSON、相对 base 配置）、`cdn-manifest.json`、`cdn-acceptance.json` 与固定八位 hash 域；不通过则在创建发布目录和编译后端前立即中止。
 2. **`prepare`**：将当前构建 HTML 的入口 JS/CSS/modulepreload 统一固定到已验收的八位 CDN 域，生成 `index.html` 与 `entry-receipt.json`。
 3. **`verify`**：重新解析固定入口 HTML 及传递模块依赖图（含 `.mjs` worker），拒绝混域、回退原站 `/assets/`、未验收别名或输入篡改。
-4. **`check-package`**：编译 `linux/amd64` 后端（`blog-server`、`bootstrap-admin`、`devcheck`）并复制运行文件后，在归档前复检发布包实际 `public/` 目录与 `SOURCE.json`。
+4. **`check-package`**：后端候选通过后，复制其同一份 `blog-server`、`bootstrap-admin`、`devcheck` 静态二进制与冻结迁移，再在归档前复检发布包实际 `public/` 目录与 `SOURCE.json`。
+
+后端候选由 [build_backend_candidate.py](build_backend_candidate.py) 在独立公开源码副本中运行 `go vet`、完整 `go test -json` 与三份静态 `linux/amd64` 构建；每项前后复核原源码、副本和生产器自身，不复制真实 YAML、日志、上传文件或记忆。`backend-build-proof.json` 绑定源码、工具、命令日志、精确 skip 与二进制 SHA；Windows 普通测试不能宣称执行了 Linux race。打包消费相同候选并写入 `BACKEND-BUILD.json`，`SOURCE.json` 绑定证明 SHA，归档再独立核验三份二进制。
+
+依赖必须预先准备；候选默认离线且禁止改模块版本，缓存缺失直接失败。`BackendGoExecutable`、`BackendCacheRoot`、`BackendTempRoot`、`BackendModuleCache`、`BackendAllowedSkips` 均为明确的本机路径参数。未识别的 skip 拒绝通过，外部 Sol/Redis opt-in 与 Windows 符号链接用例只按精确身份及原因记录。额外 skip 文件不得用来隐去未验证的行为。
 
 最后由 [archive-release.py](archive-release.py) 生成规范化权限的 PAX `.tar.gz` 归档，并在归档前后**解包核验 tar 内全部成员字节 SHA-256** 与 `SHA256SUMS`、`SOURCE.json`、`FRONTEND-GATE.json` 一致。任何一步失败立即停止，严禁绕过 Gate 或手工拼包。
 
@@ -163,15 +182,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 `
 
 ---
 
-## 7. CI 覆盖与工具链演进待办（明确标为尚未实施）
+## 7. CI 覆盖、证据与剩余工具链工作
 
-### 当前 CI 已覆盖（[release-guards.yml](../.github/workflows/release-guards.yml)）
-- `ubuntu-latest` / `windows-latest` 双 OS 运行 `deploy/test_*.py`（预检 PowerShell 运行时，发生 skipped 即失败）；
-- `node --test deploy/test_release_live.mjs`、`blog-web` 单元测试与 `npm run build`；
-- `blog-server` 的 `go test`、`go vet`、`go build`。
-- CI 只验证源码，不持有生产凭据、不自动上传 CDN 或部署，且远程分支保护与环境审批需在 GitHub 单独配置生效。
+### 7.1 源码验证矩阵
 
-### 工具链演进待办（Roadmap — 尚未实施，不可宣称已落地）
-1. **后端门禁对称化**：为 `blog-server` 补齐 `backend-build-proof.json`（绑定冻结源码 SHA、`go vet`、`go test -json` 与 `linux/amd64` 二进制 SHA）并支持从干净 Commit / 临时 `git worktree` 统一构建前后端，彻底消除 dirty 工作区打包风险。
-2. **收编核心部署与验收脚本**：将目前位于 `.review-commit-prep/` 的 `verify_cdn_acceptance.py`、参数化 `deploy_driver.py` 与独立持锁 `rollback.py` 正式移入 `deploy/` 纳入单元测试，并收敛为单一状态机 CLI（`init → build-frontend → upload-cdn → verify-cdn → package → deploy → verify-live → rollback`）。
-3. **配置预检与 CI 扩面**：为 `blog-server` 增加只读 `-check-config` 预检模式供切换前校验生产 YAML；在 CI 补齐 `tools/project-link`、`blog-server` 关键并发包 `go test -race`、`codex-sync` 跨平台单测，并在 GitHub 启用 `main` 分支必需状态检查。
+[release-guards.yml](../.github/workflows/release-guards.yml) 保留原有检查名称，并分别定义以下验证。CI 只验证源码；不持有生产凭据、不上传 CDN、不连接服务器或部署。新增定义的远程执行结果必须以对应提交的 Actions 回执为准。
+
+| 检查 | 平台 | 覆盖范围 |
+| --- | --- | --- |
+| Release contract | Ubuntu / Windows | Gate、Hook、打包合同；合成备份与 Nginx 预检；不允许 skipped |
+| Frontend build | Ubuntu | Node 线上检查器合同、前端全部单测、类型检查及构建 |
+| Backend test and build | Ubuntu | 主后端全部 `go test -race`、`go vet`、`go build`，包含 DDD 架构测试 |
+| Repository guard | Ubuntu | 结构、密钥、守卫与 CI runner 测试；Codex 五模块及额外 Bridge/Export |
+| Project-link CLI | Ubuntu | CLI 全部 `go test -race`、`go vet` 与构建 |
+| Windows native IPC and launcher | Windows | 原生 IPC/Job、完整 Bridge/Export、系统 C# 编译器构建 Launcher、Launcher 生命周期、安装合同 |
+| Quote service | Ubuntu | 独立临时 venv，生产依赖固定版本＋测试 constraints；`pip check` 与全部 pytest，Mock 来源和临时数据 |
+| Nginx rate-limit integration | Ubuntu / Docker | 明确准备固定 digest 的官方测试镜像，再在 `network none`、无宿主端口的临时容器中检查真实模板 |
+
+Ubuntu 的 `test_backup.py`、`test_nginx_preflight.py` 和 `test_nginx_rate_limit.py` 是公开测试源码。备份和预检只使用 Mock/合成文件；Docker 限流检查不隐式拉镜像、不操作真实服务。其他本机运维材料仍不进入 Git。
+
+### 7.2 统一执行与跳过边界
+
+[tools/ci/run_checks.py](../tools/ci/run_checks.py) 对每次执行保留 `tests.log` 和 `results.json`，原生任务另保留编译/安装日志，pytest 保留 JUnit XML。输出目录已存在时拒绝覆盖，失败不自动重试；Actions 在成功或失败时均上传日志。
+
+- Windows 原生任务使用短临时根（不超过 64 UTF-16 units），避免测试目录消耗 Windows 附件路径预算；测试失败后不改变业务代码来伪造成功。
+- Skip 必须匹配具体平台、测试完整 ID 和原因。Linux 仅放行明确的 Windows 专用用例；Windows 仅允许既有的 symlink 权限限制用例。新增或原因变化的 skip 直接失败；Windows 原生 IPC、Launcher、junction 用例必须被收集并执行，缺失原生用例也会失败。安装合同还须返回完整的 5 项检查结果。
+- Quote 在 runner 临时 venv 中安装 `requirements.prod.txt`、`requirements.test.txt`，由 `constraints.test.txt` 固定解析版本；不改开发者环境。pytest 必须实际收集并执行，零测试、errors/failures/skips 均失败。来源与持久化数据仅用 Mock/临时目录。
+- Docker 集成任务独立于普通单测，镜像在 workflow 中明确准备；镜像缺失、Docker 不可用、模板语法或行为错误都应返回失败，不降为静默 skip。
+- 远程分支保护、必需检查与环境审批需由有权限者在 GitHub 单独确认。定义 workflow 不等于启用了保护；匿名 API 的 401 不能作为保护已生效的证据。
+
+### 7.3 受控工具入口与远程治理边界
+
+- **后端构建证明**：独立使用 `python -B deploy/build_backend_candidate.py build --repo-root <公开源码根> --output-dir <新候选目录> --module-cache <已有缓存>`；`verify` 重新核对来源、完整测试日志、候选二进制及可选发布包。可消费干净 Commit、临时 worktree 或当前公开源码，冻结机制不替代用户的提交授权。
+- **部署与独立回滚**：[deployment_cli.py](deployment_cli.py) 使用参数化计划和运行目录，默认只离线校验/生成可审閱脚本；显式 `--execute` 才向已连接的受控会话提交。部署和回滚分别绑定新鲜来源、目标、受保护配置和二进制 SHA，不能把离线生成说成已上线。计划中不包含密码或Key。
+- 部署 CLI 的 `RELEASE_ACTIVATED` 仅表示 Go 进程、存活和核心只读接口验收；当前不负责语录服务切换。涉及 `quote-service/` 运行源码或依赖变化时，仍须按变更矩阵与 `deploy/ubuntu/README-quote.md` 独立准备依赖、重启、健康检查和回退，不能假定更改 `current` 软链就更新了已运行的语录进程。
+- **配置只读预检**：在 `blog-server/` 内运行 `go run ./cmd/devcheck -config-only -json -config <配置路径>`，只检查生产监听、pprof、连接字段、JWT、CORS、时长和扩展模型配置，不连接数据库/Redis/模型或创建日志目录，不打印配置值和密钥。正常 `devcheck` 仍保留原有只读连接冒烟，两种模式结果分别说明。
+- **远程治理**：必需检查、分支保护与环境审批由有权限的 GitHub 账号确认；本机安装工具和新增 workflow 不代表已启用远程保护。未提交的代码不能用旧 Actions 结果作为通过证明。
+- **M 系列业务修复**：记忆保存、隔离、原文检索及恢复另立任务，工程 CI 扩面和等价拆分不改变其业务规则或存储格式。

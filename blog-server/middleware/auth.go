@@ -15,10 +15,10 @@ import (
 )
 
 // TokenFun 用户Token解析函数签名
-type TokenFun func(ctx context.Context, token string) (*dto.UserBaseDTO, common.Errno)
+type TokenFun func(ctx context.Context, token string) (*jwt.TokenIdentity, common.Errno)
 
 // TokenAdminFun 管理员Token解析函数签名
-type TokenAdminFun func(ctx context.Context, token string) (*dto.AdminBaseDTO, common.Errno)
+type TokenAdminFun func(ctx context.Context, token string) (*jwt.TokenIdentity, common.Errno)
 
 // -------------------------- 用户认证中间件 --------------------------
 func AuthMiddleware(filter func(*gin.Context) bool, getTokenFun TokenFun) gin.HandlerFunc {

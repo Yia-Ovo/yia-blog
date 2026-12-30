@@ -33,7 +33,7 @@ api/handler ─▶ app/service ─▶ domain/service ─▶ domain/repo (接口)
 
 - **`api/handler`**：只处理 HTTP（绑定 DTO、从鉴权 Context 取身份、包 `context.WithTimeout`、调用 App、写响应）。**禁止**做资源归属、角色限制或状态流转判断。
 - **`api/router`**：路由分组与鉴权中间件绑定，唯一依赖 `*ioc.Container`。
-- **`app/service`**：用例编排、签发 JWT、Redis/Cache-Aside 读写与失效、并发控制与后台协程调度。**禁止**实现领域权限不变量；新增用例使用独立 `Command`（不直接耦合 `api/dto`）。
+- **`app/service`**：用例编排、签发 JWT、Redis/Cache-Aside 读写与失效、并发控制与后台协程调度。**禁止**实现领域权限不变量；用例输入使用独立 `app/command` 或服务内 `Command`，输出使用 `app/result` 或 Domain DO，不直接耦合 `api/dto`。HTTP 请求绑定和响应转换在 API 层完成。
 - **`domain/service`**：承载所有核心业务规则（资源归属、操作者/目标关系、角色限制、状态流转、密码校验、白名单权限、流量健康判定）。不碰 Redis、不碰 HTTP、不碰磁盘。
 - **`domain/repo` & `infra/repo`**：仓储接口与 MySQL/Redis/文件/HTTP/内存实现。重要权限写操作应在 SQL 条件中再次约束（如 `WHERE id = ? AND user_id = ?` 防并发窗口），但不能用 SQL 条件替代 Domain 规则。
 - **手动 IOC**：所有依赖在 `ioc/container.go` 的 `NewContainer` 手动装配；中间件通过全局 `ioc.AppContainer` 访问仓储。
@@ -42,7 +42,8 @@ api/handler ─▶ app/service ─▶ domain/service ─▶ domain/repo (接口)
 
 ## 核心工程约定
 
-- **三层数据模型**：`infra/model.*Model` ↔ `domain/do.*DO` ↔ `api/dto.*`，通过 `common/utils/convert/` 显式转换。新增字段须同步三层与转换函数；区分“未传”与“显式 0”使用指针字段。
+- **三层数据模型与用例边界**：仓储接口只传递 Domain DO，`infra/convert/` 负责 `infra/model.*Model` ↔ `domain/do.*DO`；`api/convert/` 负责请求 DTO → App Command 和 App Result/DO → 响应 DTO。Domain 不导入转换包、Model 或 ORM。原 `common/utils/convert/` 仅保留兼容测试和迁移期间的旧调用，不再新增业务引用。新增字段须同步涉及的 DO、Model、Command/Result、DTO 和转换函数；区分“未传”与“显式 0”使用指针字段。App Result 为保持既有内部缓存编码可保留 JSON 字段名，但不能承担 HTTP 绑定或直接作为 Handler 响应。
+- **依赖与规模守卫**：`blog-server/archtest/` 同时检查直接依赖和本地包的传递依赖，禁止经公共辅助包绕行到外层。历史例外必须是固定债务上限的子集，迁移后删除对应条目。`tools/repo-guard/structure_baseline.json` 的大文件上限随整理收紧，不以提高阈值、压缩换行或新增宽泛例外替代职责拆分。
 - **统一响应与错误处理**：`common.Errno` 为值类型，用 `.WithMsg()`/`.WithErr()` 链式返回副本（不改包级共享变量）；错误码按领域分段（11xxx–16xxx，`Code==200` 成功）。`response.WriteResp` 统一写 **HTTP 200** JSON 信封 `{code, msg, err_msg, data}` 并向 Context 记录业务码供监控归类；例外为图片/二进制、`/ping`、以及限流/舱壁快速失败（返回 **HTTP 429** + `Cache-Control: no-store` + `Retry-After` + `{code:429, msg, data:null}`）。Handler 必须使用**双值安全断言** `errno, ok := err.(common.Errno)`，失败回退 `common.ServerErr`。
 - **双 JWT 鉴权（Fail-Closed）**：用户（`Authorization` / `custom_secret`）与管理员（`Admin-Authorization` / `admin_secret`，超管叠加 `AdminSuperAuth`）完全隔离。逐层校验：① 签名 → ② Redis 在线令牌 → ③ Redis 黑名单 → ④ MySQL 账号存在且启用 → ⑤ `token_version` 一致。Redis 异常直接 `Abort` 拒绝；登出拉黑并清在线令牌；改密/强退原子 `token_version + 1`。JWT Claims 仅含 `id` + `token_version`。前端权限提示不能替代后端领域规则。
 - **缓存与并发红线**：

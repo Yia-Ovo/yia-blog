@@ -201,7 +201,7 @@ it('opens each history source directly and preserves explicit continuation betwe
   await act(async () => container.querySelector<HTMLButtonElement>('.ai-sidebar button[data-history-source="web"]')!.click())
   expect(container.textContent).toContain('网页旧失败记录')
   expect(container.textContent).not.toContain('原聊天已有回答')
-  expect(container.querySelector('.ai-quota')).not.toBeNull()
+  expect(container.querySelector('.ai-quota')).toBeNull()
   await changeQuestion('只在网页继续'); await submitQuestion()
   expect(webRequests).toHaveLength(1)
   expect(webRequests[0]).toMatchObject({ conversation_id: legacy.id, import_id: local.id, content: '只在网页继续' })

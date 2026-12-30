@@ -9,25 +9,24 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 type contentTestUsers struct {
 	repo.UserMysqlRepo
-	user *model.UserModel
+	user *do.UserDO
 }
 
-func (r *contentTestUsers) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *contentTestUsers) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	return r.user, nil
 }
 
 type contentTestAdmins struct {
 	repo.AdminMysqlRepo
-	admin *model.AdminModel
+	admin *do.AdminDO
 	err   error
 }
 
-func (r *contentTestAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r *contentTestAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	return r.admin, r.err
 }
 
@@ -49,17 +48,17 @@ func contentTestAdminDomainWithOwner(r repo.AdminMysqlRepo, ownerID uint64) *Adm
 
 type managedArticleTestRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 	query   *do.ArticleQuery
 	calls   int
 }
 
-func (r *managedArticleTestRepo) GetArticleById(context.Context, uint64) (*model.ArticleModel, error) {
+func (r *managedArticleTestRepo) GetArticleById(context.Context, uint64) (*do.ArticleDO, error) {
 	r.calls++
 	return r.article, nil
 }
 
-func (r *managedArticleTestRepo) ListArticleByPage(_ context.Context, q *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *managedArticleTestRepo) ListArticleByPage(_ context.Context, q *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	r.calls++
 	copy := *q
 	r.query = &copy
@@ -68,8 +67,8 @@ func (r *managedArticleTestRepo) ListArticleByPage(_ context.Context, q *do.Arti
 
 func TestManagedArticleOwnerScopeAndVisibility(t *testing.T) {
 	ctx := context.Background()
-	r := &managedArticleTestRepo{article: &model.ArticleModel{ID: 3, UserID: 7, Status: consts.ArticleStatusDraft, Content: "draft"}}
-	users := &contentTestUsers{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled}}
+	r := &managedArticleTestRepo{article: &do.ArticleDO{ID: 3, UserID: 7, Status: consts.ArticleStatusDraft, Content: "draft"}}
+	users := &contentTestUsers{user: &do.UserDO{ID: 7, Status: consts.UserStatusEnabled}}
 	s := NewArticleManagementDomainService(NewArticleDomainService(r), NewUserDomainService(users), nil)
 	other := uint64(8)
 	q := &do.ArticleQuery{UserID: &other}
@@ -82,7 +81,7 @@ func TestManagedArticleOwnerScopeAndVisibility(t *testing.T) {
 			t.Fatalf("owner cannot read state %d: %+v %v", state, article, err)
 		}
 	}
-	for _, article := range []*model.ArticleModel{{ID: 3, UserID: 8}, {ID: 3, AdminID: 7}, {ID: 3, UserID: 7, AdminID: 9}, nil} {
+	for _, article := range []*do.ArticleDO{{ID: 3, UserID: 8}, {ID: 3, AdminID: 7}, {ID: 3, UserID: 7, AdminID: 9}, nil} {
 		r.article = article
 		if result, err := s.GetMyArticle(ctx, 7, 3); result != nil || !errors.Is(err, common.ArticleNotFoundErr) {
 			t.Fatalf("foreign/missing article leaked: %+v %v", result, err)
@@ -102,21 +101,21 @@ func TestManagedArticleChecksAdminInDomain(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		id       uint64
-		admin    *model.AdminModel
+		admin    *do.AdminDO
 		queryErr error
 		want     error
 	}{
-		{"normal", 9, &model.AdminModel{ID: 9, Status: 1, Role: 1}, nil, nil},
-		{"super", 9, &model.AdminModel{ID: 9, Status: 1, Role: 0}, nil, nil},
+		{"normal", 9, &do.AdminDO{ID: 9, Status: 1, Role: 1}, nil, nil},
+		{"super", 9, &do.AdminDO{ID: 9, Status: 1, Role: 0}, nil, nil},
 		{"anonymous", 0, nil, nil, common.LoginNotLoginErr},
 		{"missing", 9, nil, nil, common.PermissionDeniedErr},
-		{"disabled", 9, &model.AdminModel{ID: 9, Status: 0, Role: 1}, nil, common.PermissionDeniedErr},
-		{"legacy editor", 9, &model.AdminModel{ID: 9, Status: 1, Role: 2}, nil, common.PermissionDeniedErr},
-		{"legacy reviewer", 9, &model.AdminModel{ID: 9, Status: 1, Role: 3}, nil, common.PermissionDeniedErr},
+		{"disabled", 9, &do.AdminDO{ID: 9, Status: 0, Role: 1}, nil, common.PermissionDeniedErr},
+		{"legacy editor", 9, &do.AdminDO{ID: 9, Status: 1, Role: 2}, nil, common.PermissionDeniedErr},
+		{"legacy reviewer", 9, &do.AdminDO{ID: 9, Status: 1, Role: 3}, nil, common.PermissionDeniedErr},
 		{"database failure", 9, nil, errors.New("offline"), common.AdminQueryErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &managedArticleTestRepo{article: &model.ArticleModel{ID: 3, Status: consts.ArticleStatusDraft}}
+			r := &managedArticleTestRepo{article: &do.ArticleDO{ID: 3, Status: consts.ArticleStatusDraft}}
 			s := NewArticleManagementDomainService(NewArticleDomainService(r), nil, contentTestAdminDomain(&contentTestAdmins{admin: tc.admin, err: tc.queryErr}))
 			_, err := s.GetAdminArticle(context.Background(), tc.id, 3)
 			if !contentErrorMatches(err, tc.want) || (tc.want != nil && r.calls != 0) {

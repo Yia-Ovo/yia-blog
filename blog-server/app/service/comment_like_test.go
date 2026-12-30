@@ -1,6 +1,7 @@
 package service
 
 import (
+	do "blog-server/domain/do"
 	"context"
 	"errors"
 	"testing"
@@ -9,7 +10,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type reactionRepo struct {
@@ -19,8 +19,8 @@ type reactionRepo struct {
 	likes  int
 }
 
-func (r *reactionRepo) GetCommentByID(context.Context, uint64) (*model.CommentModel, error) {
-	return &model.CommentModel{ID: 11, ArticleID: 21, Status: consts.CommentStatusPassed}, nil
+func (r *reactionRepo) GetCommentByID(context.Context, uint64) (*do.CommentDO, error) {
+	return &do.CommentDO{ID: 11, ArticleID: 21, Status: consts.CommentStatusPassed}, nil
 }
 func (r *reactionRepo) LikeComment(_ context.Context, userID, _ uint64) (bool, error) {
 	r.userID = userID
@@ -54,7 +54,7 @@ func (r *failedReactionCache) DelCommentLikeCount(context.Context, uint64) error
 
 func TestCommentLikesDoNotDependOnRedisAvailabilityOrExpiry(t *testing.T) {
 	r, cache := &reactionRepo{}, &failedReactionCache{}
-	domain := domainservice.NewCommentDomainService(r, &commentAppArticleRepo{article: &model.ArticleModel{ID: 21, Status: consts.ArticleStatusPublished}})
+	domain := domainservice.NewCommentDomainService(r, &commentAppArticleRepo{article: &do.ArticleDO{ID: 21, Status: consts.ArticleStatusPublished}})
 	app := NewCommentAppService(domain, cache)
 	if err := app.LikeComment(context.Background(), 7, 11); err != nil {
 		t.Fatal(err)

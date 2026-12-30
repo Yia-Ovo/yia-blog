@@ -69,18 +69,23 @@ func main() {
 	configPath := flag.String("config", "config/config.dev.yaml", "本地配置路径（不会打印密码或密钥）")
 	frontend := flag.String("frontend", "http://127.0.0.1:4173", "前端开发或预览地址")
 	jsonOutput := flag.Bool("json", false, "输出脱敏 JSON 报告")
+	configOnly := flag.Bool("config-only", false, "只检查配置；不连接服务或创建目录")
 	flag.Parse()
 	r := report{CheckedAt: time.Now().Format(time.RFC3339), Scope: "只读预检；不代表登录、写作、审核、点赞等真实流程已验收", Checks: []check{}}
-	conf, err := readConfig(*configPath)
-	if err != nil {
-		r.add("config", "fail", err.Error())
-	} else if origin, err := parseOrigin(*frontend); err != nil {
-		r.add("frontend.config", "fail", err.Error())
+	if *configOnly {
+		r = inspectConfiguration(*configPath)
 	} else {
-		r.add("config", "pass", fmt.Sprintf("MySQL %s/%s；Redis %s DB %d；HTTP :%d", net.JoinHostPort(conf.Mysql.Host, strconv.Itoa(conf.Mysql.Port)), conf.Mysql.Database, conf.Redis.Addr, conf.Redis.DBIndex, conf.Server.HTTPPort))
-		checkMysql(conf, &r)
-		checkRedis(conf, &r)
-		checkHTTP(conf.Server.HTTPPort, origin, &r)
+		conf, err := readConfig(*configPath)
+		if err != nil {
+			r.add("config", "fail", err.Error())
+		} else if origin, err := parseOrigin(*frontend); err != nil {
+			r.add("frontend.config", "fail", err.Error())
+		} else {
+			r.add("config", "pass", fmt.Sprintf("MySQL %s/%s；Redis %s DB %d；HTTP :%d", net.JoinHostPort(conf.Mysql.Host, strconv.Itoa(conf.Mysql.Port)), conf.Mysql.Database, conf.Redis.Addr, conf.Redis.DBIndex, conf.Server.HTTPPort))
+			checkMysql(conf, &r)
+			checkRedis(conf, &r)
+			checkHTTP(conf.Server.HTTPPort, origin, &r)
+		}
 	}
 	failed := false
 	for _, item := range r.Checks {

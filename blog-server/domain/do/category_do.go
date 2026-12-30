@@ -3,13 +3,14 @@ package do
 import "time"
 
 type CategoryDO struct {
-	ID        uint64    `json:"id"`
-	Name      string    `json:"name"`
-	Sort      int       `json:"sort"`
-	Status    int       `json:"status"`
-	CreateAt  time.Time `json:"create_at"`
-	UpdateAt  time.Time `json:"update_at"`
-	IsDeleted bool      `json:"is_deleted"`
+	DeletedAt NullableTime `json:"-"` // 仓储内部软删除元数据，不进入响应或领域缓存投影。
+	ID        uint64       `json:"id"`
+	Name      string       `json:"name"`
+	Sort      int          `json:"sort"`
+	Status    int          `json:"status"`
+	CreateAt  time.Time    `json:"create_at"`
+	UpdateAt  time.Time    `json:"update_at"`
+	IsDeleted bool         `json:"is_deleted"`
 }
 
 // CategoryCreate 区分省略状态与显式禁用；主键和创建时间不接受客户端提交。

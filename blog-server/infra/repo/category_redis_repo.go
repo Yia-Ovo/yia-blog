@@ -40,8 +40,8 @@ func isEmptyCategory(category *model.CategoryModel) bool {
 }
 
 // ====================== 单个分类信息缓存 ======================
-// GetCategoryFromRedis 从Redis获取单个分类信息
-func (r *CategoryRedisRepo) GetCategoryFromRedis(ctx context.Context, categoryID uint64) (*model.CategoryModel, error) {
+// getCategoryFromRedisModel 从Redis获取单个分类信息
+func (r *CategoryRedisRepo) getCategoryFromRedisModel(ctx context.Context, categoryID uint64) (*model.CategoryModel, error) {
 
 	key := buildCategoryKey(categoryID)
 	data, err := r.rdb.Get(ctx, key).Result()
@@ -75,8 +75,8 @@ func (r *CategoryRedisRepo) GetCategoryFromRedis(ctx context.Context, categoryID
 	return &category, nil
 }
 
-// SetCategoryToRedis 将单个分类写入Redis
-func (r *CategoryRedisRepo) SetCategoryToRedis(ctx context.Context, categoryID uint64, category *model.CategoryModel) error {
+// setCategoryToRedisModel 将单个分类写入Redis
+func (r *CategoryRedisRepo) setCategoryToRedisModel(ctx context.Context, categoryID uint64, category *model.CategoryModel) error {
 
 	key := buildCategoryKey(categoryID)
 	var data []byte
@@ -124,8 +124,8 @@ func (r *CategoryRedisRepo) DelCategoryFromRedis(ctx context.Context, categoryID
 }
 
 // ====================== 分类列表缓存 ======================
-// GetCategoryListFromRedis 从Redis获取分类列表
-func (r *CategoryRedisRepo) GetCategoryListFromRedis(ctx context.Context) ([]model.CategoryModel, error) {
+// getCategoryListFromRedisModel 从Redis获取分类列表
+func (r *CategoryRedisRepo) getCategoryListFromRedisModel(ctx context.Context) ([]model.CategoryModel, error) {
 
 	key := categoryListKeyPrefix
 	data, err := r.rdb.Get(ctx, key).Result()
@@ -152,8 +152,8 @@ func (r *CategoryRedisRepo) GetCategoryListFromRedis(ctx context.Context) ([]mod
 	return categoryList, nil
 }
 
-// SetCategoryListToRedis 将分类列表写入Redis
-func (r *CategoryRedisRepo) SetCategoryListToRedis(ctx context.Context, categoryList []model.CategoryModel) error {
+// setCategoryListToRedisModel 将分类列表写入Redis
+func (r *CategoryRedisRepo) setCategoryListToRedisModel(ctx context.Context, categoryList []model.CategoryModel) error {
 
 	key := categoryListKeyPrefix
 	expire := r.config.UserCacheExpire

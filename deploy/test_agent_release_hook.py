@@ -83,6 +83,16 @@ class ReleaseHookTests(unittest.TestCase):
         self.assertFalse(self.evaluate(self.command() + " -CdnManifest second.json").allowed)
         self.assertFalse(self.evaluate(self.command() + " -SkipChecks true").allowed)
 
+    def test_backend_tool_paths_are_literal_parameters_without_bypassing_the_gate(self):
+        command = self.command() + (' -BackendGoExecutable "tools/go.exe" '
+            '-BackendCacheRoot "cache/build" -BackendModuleCache "cache/modules" -BackendTempRoot "cache/temp" '
+            '-BackendAllowedSkips "checks/skips.json"')
+        self.assertTrue(self.evaluate(command).allowed)
+        self.assertEqual(self.validated[-1][0]['backendmodulecache'], 'cache/modules')
+        self.assertEqual(self.validated[-1][0]['backendcacheroot'], 'cache/build')
+        self.assertFalse(self.evaluate(command + ' -BackendModuleCache duplicate').allowed)
+        self.assertFalse(self.evaluate(command + '; touch marker').allowed)
+
     def test_read_only_commands_and_unknown_tools_are_unaffected(self):
         for command in ("Get-Content -LiteralPath deploy/build-release.ps1",
                         "rg CDN deploy/build-release.ps1", "git diff -- deploy/build-release.ps1",

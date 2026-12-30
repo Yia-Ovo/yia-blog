@@ -20,7 +20,7 @@ func NewCategoryMysqlRepo(db *gorm.DB) *categoryMysqlRepo {
 }
 
 // --------------------- 1. 创建分类 ---------------------
-func (c *categoryMysqlRepo) CreateCategory(ctx context.Context, category *model.CategoryModel) error {
+func (c *categoryMysqlRepo) createCategoryModel(ctx context.Context, category *model.CategoryModel) error {
 	if category == nil {
 		return gorm.ErrInvalidData
 	}
@@ -32,7 +32,7 @@ func (c *categoryMysqlRepo) CreateCategory(ctx context.Context, category *model.
 }
 
 // --------------------- 2. 分类分页查询 ---------------------
-func (c *categoryMysqlRepo) ListCategoryByPage(ctx context.Context, query *do.CategoryQuery) ([]*model.CategoryModel, int64, error) {
+func (c *categoryMysqlRepo) listCategoryByPageModel(ctx context.Context, query *do.CategoryQuery) ([]*model.CategoryModel, int64, error) {
 
 	var (
 		list  []*model.CategoryModel
@@ -72,7 +72,7 @@ func (c *categoryMysqlRepo) ListCategoryByPage(ctx context.Context, query *do.Ca
 }
 
 // --------------------- 3. 根据ID查询分类 ---------------------
-func (c *categoryMysqlRepo) GetCategoryById(ctx context.Context, id uint64) (*model.CategoryModel, error) {
+func (c *categoryMysqlRepo) getCategoryByIdModel(ctx context.Context, id uint64) (*model.CategoryModel, error) {
 
 	var category model.CategoryModel
 	err := c.db.WithContext(ctx).First(&category, id).Error

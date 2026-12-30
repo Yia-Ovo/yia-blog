@@ -3,11 +3,9 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"regexp"
@@ -33,6 +31,9 @@ func NewUserDomainService(userMysqlRepo repo.UserMysqlRepo) *UserDomainService {
 
 // UpdatePWD 领域层：修改密码业务逻辑
 func (u *UserDomainService) UpdatePWD(ctx context.Context, userId uint64, newPassword string, oldPassword string) error {
+	if err := u.ValidatePasswordChange(oldPassword, newPassword); err != nil {
+		return err
+	}
 	userDO, err := u.userMysqlRepo.FindUserByID(ctx, userId)
 	if err != nil {
 		logger.Warn("[DOMAIN] 用户查询失败", zap.Error(err), zap.Uint64("userId", userId))
@@ -70,15 +71,15 @@ func (u *UserDomainService) UpdatePWD(ctx context.Context, userId uint64, newPas
 
 // Login 领域层：登录校验逻辑
 func (u *UserDomainService) Login(ctx context.Context, nickName string, password string) (*do.UserDO, error) {
-	userModel, err := u.userMysqlRepo.FindUserByNickname(ctx, nickName)
+	user, err := u.userMysqlRepo.FindUserByNickname(ctx, nickName)
 	if err != nil {
 		logger.Warn("[DOMAIN] 用户查询失败", zap.Error(err), zap.String("nickname", nickName))
 		return nil, common.UserQueryErr
 	}
 
-	userDO := convert.UserModelToDO(userModel)
+	userDO := user
 	// 不存在与密码错误使用同一语义，且在读取账号状态前拦住空记录。
-	if userDO == nil {
+	if userDO == nil || userDO.ID == 0 {
 		return nil, common.LoginPasswordErr
 	}
 
@@ -109,13 +110,21 @@ func (u *UserDomainService) Login(ctx context.Context, nickName string, password
 
 // Register 领域层：用户注册逻辑
 func (u *UserDomainService) Register(ctx context.Context, nickName string, password string) error {
+	if err := u.ValidatePasswordChange("", password); err != nil {
+		return err
+	}
+	// 保留旧注册入口的判断顺序：只有成功找到昵称才判占用；
+	// 查询失败沿用继续尝试创建的既有行为，错误分类由创建结果决定。
+	if _, err := u.FindUserByNickname(ctx, nickName); err == nil {
+		return common.UserExistErr.WithMsg("该昵称已被占用")
+	}
 	hashPwd, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		logger.Warn("[DOMAIN] 密码加密失败", zap.Error(err), zap.String("nickName", nickName))
 		return common.PasswordEncryptError
 	}
 
-	userModel := &model.UserModel{
+	user := &do.UserDO{
 		NickName:  nickName,
 		Password:  string(hashPwd),
 		Gender:    0,
@@ -125,7 +134,7 @@ func (u *UserDomainService) Register(ctx context.Context, nickName string, passw
 		Email:     "",
 	}
 
-	if err := u.userMysqlRepo.CreateUser(ctx, userModel); err != nil {
+	if err := u.userMysqlRepo.CreateUser(ctx, user); err != nil {
 		logger.Warn("[DOMAIN] 创建用户失败", zap.Error(err), zap.String("nickName", nickName))
 		return common.UserCreateErr
 	}
@@ -134,28 +143,28 @@ func (u *UserDomainService) Register(ctx context.Context, nickName string, passw
 
 // FindUserByNickname 领域层：按昵称查询用户
 func (u *UserDomainService) FindUserByNickname(ctx context.Context, nickName string) (*do.UserDO, error) {
-	userModel, err := u.userMysqlRepo.FindUserByNickname(ctx, nickName)
+	user, err := u.userMysqlRepo.FindUserByNickname(ctx, nickName)
 	if err != nil {
 		logger.Warn("[DOMAIN] 用户查询失败", zap.Error(err), zap.String("nickname", nickName))
 		return nil, common.UserQueryErr
 	}
-	if userModel == nil || userModel.ID == 0 {
+	if user == nil || user.ID == 0 {
 		return nil, common.UserNotFoundErr
 	}
-	return convert.UserModelToDO(userModel), nil
+	return user, nil
 }
 
 // FindUserByID 领域层：按ID查询用户
 func (u *UserDomainService) FindUserByID(ctx context.Context, userId uint64) (*do.UserDO, error) {
-	userModel, err := u.userMysqlRepo.FindUserByID(ctx, userId)
+	user, err := u.userMysqlRepo.FindUserByID(ctx, userId)
 	if err != nil {
 		logger.Warn("[DOMAIN] 用户查询失败", zap.Error(err), zap.Uint64("userId", userId))
 		return nil, common.UserQueryErr
 	}
-	if userModel == nil || userModel.ID == 0 {
+	if user == nil || user.ID == 0 {
 		return nil, common.UserNotFoundErr
 	}
-	return convert.UserModelToDO(userModel), nil
+	return user, nil
 }
 
 // FindUsersByIDs 批量取得用户领域对象，缺失用户不占位，结果不依赖仓储返回顺序。
@@ -164,16 +173,16 @@ func (u *UserDomainService) FindUsersByIDs(ctx context.Context, userIDs []uint64
 	if len(userIDs) == 0 {
 		return users, nil
 	}
-	models, err := u.userMysqlRepo.FindUsersByIDs(ctx, userIDs)
+	records, err := u.userMysqlRepo.FindUsersByIDs(ctx, userIDs)
 	if err != nil {
 		logger.Warn("[DOMAIN] 批量查询用户失败", zap.Error(err))
 		return nil, common.UserQueryErr
 	}
-	for _, model := range models {
-		if model == nil || model.ID == 0 {
+	for _, record := range records {
+		if record == nil || record.ID == 0 {
 			continue
 		}
-		user := convert.UserModelToDO(model)
+		user := record
 		users[user.ID] = user
 	}
 	return users, nil

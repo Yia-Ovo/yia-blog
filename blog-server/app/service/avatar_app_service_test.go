@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -20,8 +19,8 @@ type avatarUserRepo struct {
 	update *do.UserInfoUpdate
 }
 
-func (r *avatarUserRepo) FindUserByID(_ context.Context, id uint64) (*model.UserModel, error) {
-	return &model.UserModel{ID: id, Status: consts.UserStatusEnabled}, nil
+func (r *avatarUserRepo) FindUserByID(_ context.Context, id uint64) (*do.UserDO, error) {
+	return &do.UserDO{ID: id, Status: consts.UserStatusEnabled}, nil
 }
 func (r *avatarUserRepo) UpdateUserInfo(_ context.Context, id uint64, u *do.UserInfoUpdate) error {
 	r.id = id
@@ -40,7 +39,7 @@ func (r *avatarUserCache) DelUserFromRedis(_ context.Context, id uint64) error {
 }
 
 func TestAvatarUploadPersistsAndOnlyClearsOwnProfile(t *testing.T) {
-	adminRepo := &adminFlowRepo{admins: map[uint64]*model.AdminModel{1: {ID: 1, Status: consts.AdminStatusEnabled}}}
+	adminRepo := &adminFlowRepo{admins: map[uint64]*do.AdminDO{1: {ID: 1, Status: consts.AdminStatusEnabled}}}
 	adminCache := &adminFlowCache{}
 	userRepo := &avatarUserRepo{}
 	userCache := &avatarUserCache{}

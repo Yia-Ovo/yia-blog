@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -19,9 +18,9 @@ import (
 	"time"
 )
 
-func bridgePreviewFixture(t *testing.T) (*AIDomainService, *model.AdminModel, *do.AIBridgeState, *do.AIImportedThread, do.AIBridgeAttachment, []byte, time.Time) {
+func bridgePreviewFixture(t *testing.T) (*AIDomainService, *do.AdminDO, *do.AIBridgeState, *do.AIImportedThread, do.AIBridgeAttachment, []byte, time.Time) {
 	t.Helper()
-	admin := &model.AdminModel{ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled, TokenVersion: 9}
+	admin := &do.AdminDO{ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled, TokenVersion: 9}
 	s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: admin}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 	now := time.Now()
 	var buffer bytes.Buffer
@@ -46,62 +45,62 @@ func TestBridgeAttachmentPreviewDomainCurrentOwnerAndRetainedBinding(t *testing.
 	}
 	for _, sample := range []struct {
 		name   string
-		mutate func(*AIDomainService, *model.AdminModel, *do.AIBridgeState, *do.AIImportedThread)
+		mutate func(*AIDomainService, *do.AdminDO, *do.AIBridgeState, *do.AIImportedThread)
 	}{
-		{"ordinary admin", func(_ *AIDomainService, a *model.AdminModel, _ *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"ordinary admin", func(_ *AIDomainService, a *do.AdminDO, _ *do.AIBridgeState, _ *do.AIImportedThread) {
 			a.Role = consts.AdminRoleNormal
 		}},
-		{"disabled admin", func(_ *AIDomainService, a *model.AdminModel, _ *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"disabled admin", func(_ *AIDomainService, a *do.AdminDO, _ *do.AIBridgeState, _ *do.AIImportedThread) {
 			a.Status = consts.AdminStatusDisabled
 		}},
-		{"super without private ownership", func(s *AIDomainService, _ *model.AdminModel, _ *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"super without private ownership", func(s *AIDomainService, _ *do.AdminDO, _ *do.AIBridgeState, _ *do.AIImportedThread) {
 			s.policy.PrivateKnowledgeAdminIDs = nil
 		}},
-		{"other state owner", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"other state owner", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.AdminID = 2
 		}},
-		{"other imported owner", func(_ *AIDomainService, _ *model.AdminModel, _ *do.AIBridgeState, thread *do.AIImportedThread) {
+		{"other imported owner", func(_ *AIDomainService, _ *do.AdminDO, _ *do.AIBridgeState, thread *do.AIImportedThread) {
 			thread.AdminID = 2
 		}},
-		{"other imported workspace", func(_ *AIDomainService, _ *model.AdminModel, _ *do.AIBridgeState, thread *do.AIImportedThread) {
+		{"other imported workspace", func(_ *AIDomainService, _ *do.AdminDO, _ *do.AIBridgeState, thread *do.AIImportedThread) {
 			thread.Workspace = "other"
 		}},
-		{"other imported thread", func(_ *AIDomainService, _ *model.AdminModel, _ *do.AIBridgeState, thread *do.AIImportedThread) {
+		{"other imported thread", func(_ *AIDomainService, _ *do.AdminDO, _ *do.AIBridgeState, thread *do.AIImportedThread) {
 			thread.ID = "thread-other-00001"
 		}},
-		{"expired live file", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"expired live file", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Attachments[0].ExpiresAt = time.Time{}
 		}},
-		{"missing live file", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"missing live file", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Attachments = nil
 		}},
-		{"missing job", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"missing job", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Jobs = nil
 		}},
-		{"unbound file", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"unbound file", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Attachments[0].JobID = ""
 		}},
-		{"foreign live owner", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"foreign live owner", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Attachments[0].AdminID = 2
 		}},
-		{"foreign job thread", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"foreign job thread", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Jobs[0].ThreadID = "thread-other-00001"
 		}},
-		{"snapshot hash changed", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"snapshot hash changed", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Jobs[0].Attachments[0].SHA256 = strings.Repeat("f", 64)
 		}},
-		{"snapshot job changed", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"snapshot job changed", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Jobs[0].Attachments[0].JobID = "request-other-001"
 		}},
-		{"duplicate live ID", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"duplicate live ID", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Attachments = append(st.Attachments, st.Attachments[0])
 		}},
-		{"duplicate job ID", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"duplicate job ID", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			validJob := st.Jobs[0]
 			st.Jobs[0].Attachments = nil
 			st.Jobs = append(st.Jobs, validJob)
 		}},
-		{"API job", func(_ *AIDomainService, _ *model.AdminModel, st *do.AIBridgeState, _ *do.AIImportedThread) {
+		{"API job", func(_ *AIDomainService, _ *do.AdminDO, st *do.AIBridgeState, _ *do.AIImportedThread) {
 			st.Jobs[0].Executor = consts.AIBridgeExecutorAPI
 		}},
 	} {

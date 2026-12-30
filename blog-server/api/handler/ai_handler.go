@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"blog-server/api/convert"
 	"blog-server/api/dto"
 	"blog-server/app/service"
 	"blog-server/common"
@@ -39,7 +40,7 @@ func aiSizedRequest(c *gin.Context, maxBytes int64) (context.Context, context.Ca
 }
 func aiWrite(c *gin.Context, data any, err error) {
 	if err == nil {
-		response.WriteResp(c, data, common.OK)
+		response.WriteResp(c, convert.AIResultToDTO(data), common.OK)
 		return
 	}
 	errno, ok := err.(common.Errno)

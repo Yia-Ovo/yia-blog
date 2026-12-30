@@ -14,25 +14,27 @@ import "time"
 
 // ArticleDO 文章领域对象
 type ArticleDO struct {
-	ID            uint64
-	UserID        uint64
-	AdminID       uint64
-	Title         string
-	Cover         string
-	Summary       string
-	Content       string
-	CategoryID    uint64
-	TagIDs        string
-	Status        int
-	Sort          int
-	Views         uint64
-	Likes         int
-	Comments      int
-	IsTop         int
-	CommentStatus int
-	PublishAt     *time.Time
-	CreateAt      time.Time
-	UpdateAt      time.Time
+	CommentContext []CommentDO  `json:"-"` // 保留旧模型关联缓存，业务响应仍使用明确投影。
+	DeletedAt      NullableTime `json:"-"` // 仓储内部软删除元数据，不进入响应或领域缓存投影。
+	ID             uint64
+	UserID         uint64
+	AdminID        uint64
+	Title          string
+	Cover          string
+	Summary        string
+	Content        string
+	CategoryID     uint64
+	TagIDs         string
+	Status         int
+	Sort           int
+	Views          uint64
+	Likes          int
+	Comments       int
+	IsTop          int
+	CommentStatus  int
+	PublishAt      *time.Time
+	CreateAt       time.Time
+	UpdateAt       time.Time
 }
 
 // ArticleCreate 文章创建入参，作者身份来自鉴权，计数和主键由服务端维护。

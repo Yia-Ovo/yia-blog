@@ -55,6 +55,7 @@ const moduleOnlyMessages = [
   '回到内容工作台',
   '请先恢复或放弃已有的本机暂存。',
   '监控接入后开放。',
+  '阅读记录仅保存在当前浏览器，记录上次打开的章节。',
 ]
 
 it.each(['en', 'ja', 'vi'] as const)('translates the initial shell and AI grip in %s without loading page dictionaries', async locale => {
@@ -92,13 +93,14 @@ it.each(['en', 'ja', 'vi'] as const)('translates the initial shell and AI grip i
   await react.act(async () => root!.render(h(RouterProvider, { router: router! })))
   expect(container.querySelector('a[href="/news"]')?.textContent).toContain(core.t('技术资讯'))
   expect(container.querySelector('a[href="/admin/ai"]')?.textContent).toContain(core.t('AI 助手'))
-  await react.act(async () => { await router!.navigate('/admin/ai/') })
+  await react.act(async () => { await router!.navigate('/admin/ai/'); await import('../src/components/AIMobileMenu') })
   expect(container.querySelector('.ai-mobile-menu-trigger')?.getAttribute('aria-label')).toBe(core.t('打开控制面板'))
   expect(container.querySelector('.site-footer')).not.toBeNull()
   for (const source of moduleOnlyMessages) expect(Object.hasOwn(core.messages, source), source).toBe(false)
 })
 
 const pageEntries = [
+  { name: '小说', load: () => import('../src/views/NovelView'), source: '阅读记录仅保存在当前浏览器，记录上次打开的章节。' },
   { name: '资讯', load: () => import('../src/views/NewsView'), source: '近 30 天活跃项目按累计 Star 排序；新项目收录近 90 天创建的 AI 仓库。' },
   { name: 'AI', load: () => import('../src/views/AIView'), source: '帮我分析博客首次访问慢的原因，给出修改方案。' },
   { name: '登录', load: () => import('../src/views/AuthView'), source: '创建账号，开始阅读、交流与写作。' },

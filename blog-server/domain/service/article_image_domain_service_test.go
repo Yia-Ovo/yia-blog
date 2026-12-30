@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"bytes"
 	"context"
 	"image"
@@ -100,7 +99,7 @@ func TestArticleImageJPEGReencodedAndMetadataStripped(t *testing.T) {
 
 func TestArticleImageDomainRequiresCurrentEnabledIdentity(t *testing.T) {
 	admins := adminPair()
-	users := &avatarDomainUserRepo{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled}}
+	users := &avatarDomainUserRepo{user: &do.UserDO{ID: 7, Status: consts.UserStatusEnabled}}
 	s := NewArticleImageDomainService(contentTestAdminDomainWithOwner(admins, 1), NewUserDomainService(users))
 	data := avatarTestPNG(t, 20, 10)
 	for _, prepare := range []func(context.Context, uint64, []byte) (*do.ArticleImage, error){s.PrepareAdmin, s.PrepareUser} {
@@ -127,6 +126,8 @@ func TestArticleImageDomainRequiresCurrentEnabledIdentity(t *testing.T) {
 	}
 	users.user.Status = consts.UserStatusEnabled
 	users.user.DeletedAt.Valid = true
+	// 仓储接口现返回 DO，模拟 Infra 对软删除列的领域标记映射。
+	users.user.IsDeleted = true
 	if _, err := s.PrepareUser(context.Background(), 7, data); err == nil {
 		t.Fatal("deleted user accepted")
 	}

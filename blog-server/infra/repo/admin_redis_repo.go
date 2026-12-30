@@ -47,8 +47,8 @@ func isEmptyAdmin(admin *model.AdminModel) bool {
 }
 
 // ====================== 管理员信息缓存 ======================
-// GetAdminFromRedis 从Redis获取管理员信息
-func (r *adminRedisRepo) GetAdminFromRedis(ctx context.Context, adminID uint64) (*model.AdminModel, error) {
+// getAdminFromRedisModel 从Redis获取管理员信息
+func (r *adminRedisRepo) getAdminFromRedisModel(ctx context.Context, adminID uint64) (*model.AdminModel, error) {
 	key := buildAdminKey(adminID)
 	data, err := r.rdb.Get(ctx, key).Result()
 
@@ -76,8 +76,8 @@ func (r *adminRedisRepo) GetAdminFromRedis(ctx context.Context, adminID uint64) 
 	return &admin, nil
 }
 
-// SetAdminToRedis 将管理员信息写入Redis缓存
-func (r *adminRedisRepo) SetAdminToRedis(ctx context.Context, adminID uint64, admin *model.AdminModel) error {
+// setAdminToRedisModel 将管理员信息写入Redis缓存
+func (r *adminRedisRepo) setAdminToRedisModel(ctx context.Context, adminID uint64, admin *model.AdminModel) error {
 	key := buildAdminKey(adminID)
 	var data []byte
 	var err error

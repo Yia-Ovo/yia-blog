@@ -4,7 +4,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -109,12 +108,12 @@ func TestAvatarNormalizationCropsAndStripsTrailingMetadata(t *testing.T) {
 
 type avatarDomainUserRepo struct {
 	repo.UserMysqlRepo
-	user   *model.UserModel
+	user   *do.UserDO
 	id     uint64
 	update *do.UserInfoUpdate
 }
 
-func (r *avatarDomainUserRepo) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *avatarDomainUserRepo) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	return r.user, nil
 }
 func (r *avatarDomainUserRepo) UpdateUserInfo(_ context.Context, id uint64, u *do.UserInfoUpdate) error {
@@ -126,7 +125,7 @@ func (r *avatarDomainUserRepo) UpdateUserInfo(_ context.Context, id uint64, u *d
 func TestAvatarDomainUpdatesOnlyCurrentEnabledAccount(t *testing.T) {
 	name := strings.Repeat("a", 64) + ".png"
 	adminRepo := adminPair()
-	userRepo := &avatarDomainUserRepo{user: &model.UserModel{ID: 7, Status: consts.UserStatusEnabled}}
+	userRepo := &avatarDomainUserRepo{user: &do.UserDO{ID: 7, Status: consts.UserStatusEnabled}}
 	s := NewAvatarDomainService(aiTestAdminDomain(adminRepo), NewUserDomainService(userRepo))
 	if err := s.SetAdminAvatar(context.Background(), 1, name); err != nil {
 		t.Fatal(err)

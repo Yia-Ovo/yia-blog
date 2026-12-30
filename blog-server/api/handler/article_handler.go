@@ -1,11 +1,11 @@
 package handler
 
 import (
+	apiConvert "blog-server/api/convert"
 	"blog-server/api/dto"
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"strconv"
 	"time"
@@ -30,52 +30,52 @@ func (h *ArticleHandler) CreateArticle(c *gin.Context) {
 	// 取用户ID
 	userIDVal, exists := c.Get(consts.UserIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
 		return
 	}
 
 	userID, ok := userIDVal.(uint64)
 	if !ok || userID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("用户身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("用户身份异常"))
 		return
 	}
 
 	var req dto.CreateArticleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
+		writeNonAIResult(c, nil, common.ParamErr.WithErr(err))
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.articleAppSrv.CreateArticle(ctx, userID, &req)
+	err := h.articleAppSrv.CreateArticle(ctx, userID, apiConvert.CreateArticleCommandFromDTO(&req))
 	if err != nil {
 		writeArticleError(c, err)
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // ListArticle 分页查询文章 GET /api/blog/v1/article/listArticle
 func (h *ArticleHandler) ListArticle(c *gin.Context) {
 	var req dto.ArticlePageQuery
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
+		writeNonAIResult(c, nil, common.ParamErr.WithErr(err))
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	result, err := h.articleAppSrv.ListArticleByPage(ctx, &req)
+	result, err := h.articleAppSrv.ListArticleByPage(ctx, apiConvert.ArticlePageCommandFromDTO(&req))
 	if err != nil {
 		writeArticleError(c, err)
 		return
 	}
 
-	response.WriteResp(c, result, common.OK)
+	writeNonAIResult(c, result, common.OK)
 }
 
 // GetArticleById 根据ID查询文章详情 GET /api/blog/v1/article/getArticleById
@@ -83,7 +83,7 @@ func (h *ArticleHandler) GetArticleById(c *gin.Context) {
 	idStr := c.Query("id")
 	id, err := strconv.ParseUint(idStr, 10, 64)
 	if err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("文章ID格式非法"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("文章ID格式非法"))
 		return
 	}
 
@@ -96,7 +96,7 @@ func (h *ArticleHandler) GetArticleById(c *gin.Context) {
 		return
 	}
 
-	response.WriteResp(c, data, common.OK)
+	writeNonAIResult(c, data, common.OK)
 }
 
 // UpdateArticle 更新文章（普通用户，仅本人） POST /api/blog/v1/article/updateArticle
@@ -104,31 +104,31 @@ func (h *ArticleHandler) UpdateArticle(c *gin.Context) {
 	// 取用户ID
 	userIDVal, exists := c.Get(consts.UserIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
 		return
 	}
 	userID, ok := userIDVal.(uint64)
 	if !ok || userID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("用户身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("用户身份异常"))
 		return
 	}
 
 	var req dto.UpdateArticleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
+		writeNonAIResult(c, nil, common.ParamErr.WithErr(err))
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.articleAppSrv.UpdateArticle(ctx, userID, &req)
+	err := h.articleAppSrv.UpdateArticle(ctx, userID, apiConvert.UpdateArticleCommandFromDTO(&req))
 	if err != nil {
 		writeArticleError(c, err)
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // DeleteArticle 删除文章（普通用户，仅本人） POST /api/blog/v1/article/deleteArticle
@@ -136,12 +136,12 @@ func (h *ArticleHandler) DeleteArticle(c *gin.Context) {
 	// 取用户ID
 	userIDVal, exists := c.Get(consts.UserIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("请先登录"))
 		return
 	}
 	userID, ok := userIDVal.(uint64)
 	if !ok || userID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("用户身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("用户身份异常"))
 		return
 	}
 
@@ -150,7 +150,7 @@ func (h *ArticleHandler) DeleteArticle(c *gin.Context) {
 	}
 	var req Req
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("文章ID不能为空"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("文章ID不能为空"))
 		return
 	}
 
@@ -163,7 +163,7 @@ func (h *ArticleHandler) DeleteArticle(c *gin.Context) {
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // AdminCreateArticle 创建文章（管理员） POST /api/blog/v1/article/adminCreateArticle
@@ -171,31 +171,31 @@ func (h *ArticleHandler) AdminCreateArticle(c *gin.Context) {
 	// 取管理员ID
 	adminIDVal, exists := c.Get(consts.AdminIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
 		return
 	}
 	adminID, ok := adminIDVal.(uint64)
 	if !ok || adminID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
 		return
 	}
 
 	var req dto.CreateArticleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
+		writeNonAIResult(c, nil, common.ParamErr.WithErr(err))
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.articleAppSrv.AdminCreateArticle(ctx, adminID, &req)
+	err := h.articleAppSrv.AdminCreateArticle(ctx, adminID, apiConvert.CreateArticleCommandFromDTO(&req))
 	if err != nil {
 		writeArticleError(c, err)
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // AdminUpdateArticle 更新角色范围内的文章 POST /api/blog/v1/article/adminUpdateArticle
@@ -203,31 +203,31 @@ func (h *ArticleHandler) AdminUpdateArticle(c *gin.Context) {
 	// 取管理员ID
 	adminIDVal, exists := c.Get(consts.AdminIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
 		return
 	}
 	adminID, ok := adminIDVal.(uint64)
 	if !ok || adminID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
 		return
 	}
 
 	var req dto.UpdateArticleReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithErr(err))
+		writeNonAIResult(c, nil, common.ParamErr.WithErr(err))
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
 
-	err := h.articleAppSrv.AdminUpdateArticle(ctx, adminID, &req)
+	err := h.articleAppSrv.AdminUpdateArticle(ctx, adminID, apiConvert.UpdateArticleCommandFromDTO(&req))
 	if err != nil {
 		writeArticleError(c, err)
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 // AdminDeleteArticle 删除角色范围内的文章 POST /api/blog/v1/article/adminDeleteArticle
@@ -235,12 +235,12 @@ func (h *ArticleHandler) AdminDeleteArticle(c *gin.Context) {
 	// 取管理员ID
 	adminIDVal, exists := c.Get(consts.AdminIDKey)
 	if !exists {
-		response.WriteResp(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
+		writeNonAIResult(c, nil, common.LoginNotLoginErr.WithMsg("管理员请先登录"))
 		return
 	}
 	adminID, ok := adminIDVal.(uint64)
 	if !ok || adminID == 0 {
-		response.WriteResp(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
+		writeNonAIResult(c, nil, common.AuthErr.WithMsg("管理员身份异常"))
 		return
 	}
 
@@ -249,7 +249,7 @@ func (h *ArticleHandler) AdminDeleteArticle(c *gin.Context) {
 	}
 	var req Req
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteResp(c, nil, common.ParamErr.WithMsg("文章ID不能为空"))
+		writeNonAIResult(c, nil, common.ParamErr.WithMsg("文章ID不能为空"))
 		return
 	}
 
@@ -262,7 +262,7 @@ func (h *ArticleHandler) AdminDeleteArticle(c *gin.Context) {
 		return
 	}
 
-	response.WriteResp(c, nil, common.OK)
+	writeNonAIResult(c, nil, common.OK)
 }
 
 func writeArticleError(c *gin.Context, err error) {
@@ -270,5 +270,5 @@ func writeArticleError(c *gin.Context, err error) {
 	if !ok {
 		errno = common.ServerErr
 	}
-	response.WriteResp(c, nil, errno)
+	writeNonAIResult(c, nil, errno)
 }

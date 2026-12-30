@@ -55,7 +55,9 @@ async function sources() {
   for (const directory of ['src', 'tests', 'public']) names.push(...await filesUnder(path.join(frontend, directory)))
   for (const name of ['index.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts',
     'vitest.config.ts', 'scripts/export-static-cdn.mjs']) names.push(path.join(frontend, name))
-  names.push(producer)
+  names.push(producer,
+    ...['release_gate.py', 'release_common.py', 'release_evidence.py', 'release_assets.py']
+      .map(name => path.join(repository, 'deploy', name)))
   const appearance = path.join(repository, 'blog-server/assets/appearance')
   const catalogPath = path.join(appearance, 'catalog.json')
   const catalog = JSON.parse((await regular(catalogPath, 1 << 20)).toString('utf8'))
@@ -96,7 +98,8 @@ async function command(label, arguments_) {
   console.log(JSON.stringify({ status: 'FRONTEND_CANDIDATE_CHECK_STARTED', check: label }))
   try {
     const stdout = execFileSync(process.execPath, [npm, ...arguments_], {
-      cwd: frontend, env, encoding: 'utf8', timeout: 180000, maxBuffer: 16 << 20,
+      // 全套单测实测已超过3分钟；单项15秒及失败门禁仍独立约束。
+      cwd: frontend, env, encoding: 'utf8', timeout: label === 'frontend-tests' ? 300000 : 180000, maxBuffer: 16 << 20,
     })
     await writeFile(path.join(output, label + '.log'), stdout, { flag: 'wx' })
   } catch (error) {

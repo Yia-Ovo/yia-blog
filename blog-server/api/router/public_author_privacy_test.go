@@ -1,6 +1,7 @@
 package router_test
 
 import (
+	"blog-server/domain/do"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -14,26 +15,25 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 )
 
 type publicAuthorAdminRepo struct {
 	repo.AdminMysqlRepo
-	admin                   *model.AdminModel
+	admin                   *do.AdminDO
 	batchReads, singleReads int
 }
 
-func (r *publicAuthorAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r *publicAuthorAdminRepo) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	r.singleReads++
 	return r.admin, nil
 }
 
-func (r *publicAuthorAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*model.AdminModel, error) {
+func (r *publicAuthorAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*do.AdminDO, error) {
 	r.batchReads++
 	for _, id := range ids {
 		if r.admin != nil && r.admin.ID == id {
-			return []*model.AdminModel{r.admin}, nil
+			return []*do.AdminDO{r.admin}, nil
 		}
 	}
 	return nil, nil
@@ -41,20 +41,20 @@ func (r *publicAuthorAdminRepo) FindAdminsByIDs(_ context.Context, ids []uint64)
 
 type publicAuthorUserRepo struct {
 	repo.UserMysqlRepo
-	user                    *model.UserModel
+	user                    *do.UserDO
 	batchReads, singleReads int
 }
 
-func (r *publicAuthorUserRepo) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (r *publicAuthorUserRepo) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	r.singleReads++
 	return r.user, nil
 }
 
-func (r *publicAuthorUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model.UserModel, error) {
+func (r *publicAuthorUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) ([]*do.UserDO, error) {
 	r.batchReads++
 	for _, id := range ids {
 		if r.user != nil && r.user.ID == id {
-			return []*model.UserModel{r.user}, nil
+			return []*do.UserDO{r.user}, nil
 		}
 	}
 	return nil, nil
@@ -63,15 +63,15 @@ func (r *publicAuthorUserRepo) FindUsersByIDs(_ context.Context, ids []uint64) (
 // TestPublicAuthorPrivacy 通过匿名 HTTP 同时验证公开详情与列表的输出边界。
 func TestPublicAuthorPrivacy(t *testing.T) {
 	const internalRemark = "internal-admin-note-must-not-be-public"
-	adminRepo := &publicAuthorAdminRepo{admin: &model.AdminModel{
+	adminRepo := &publicAuthorAdminRepo{admin: &do.AdminDO{
 		ID: 3, AdminName: "站长", Avatar: "/uploads/admin.png", Remark: internalRemark,
 	}}
-	userRepo := &publicAuthorUserRepo{user: &model.UserModel{
+	userRepo := &publicAuthorUserRepo{user: &do.UserDO{
 		ID: 5, NickName: "作者", Avatar: "/uploads/user.png", Signature: "公开签名",
 	}}
 	wantAdmin := dto.AuthorInfo{Type: consts.AuthorTypeAdmin, Name: "站长", Avatar: "/uploads/admin.png"}
 	wantUser := dto.AuthorInfo{Type: consts.AuthorTypeUser, Name: "作者", Avatar: "/uploads/user.png", Signature: "公开签名"}
-	r := &publicArticleRepo{articles: []*model.ArticleModel{
+	r := &publicArticleRepo{articles: []*do.ArticleDO{
 		{ID: 31, AdminID: 3, Status: consts.ArticleStatusPublished, Title: "管理员文章"},
 		{ID: 32, UserID: 5, Status: consts.ArticleStatusPublished, Title: "用户文章"},
 	}}

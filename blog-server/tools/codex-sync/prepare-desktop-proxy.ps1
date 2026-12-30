@@ -11,7 +11,7 @@ $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..')).TrimEn
 if ($PSScriptRoot.TrimEnd('\') -ine (Join-Path $workspace 'blog-server\tools\codex-sync') -or -not (Test-Path -LiteralPath (Join-Path $workspace 'CLAUDE.md') -PathType Leaf)) { throw 'Run preparation from the repository source script, not its archived build copy.' }
 $artifactRoot = Join-Path $workspace '.review-commit-prep\codex-desktop-proxy'
 $utf8 = New-Object Text.UTF8Encoding($false)
-$payloadNames = @('DesktopProxyLauncher.cs', 'stdio_proxy.py', 'prepare-desktop-proxy.ps1', 'install-desktop-proxy.ps1')
+$payloadNames = @('DesktopProxyLauncher.cs', 'stdio_proxy.py', 'stdio_protocol.py', 'stdio_router.py', 'stdio_native.py', 'stdio_io.py', 'stdio_output.py', 'prepare-desktop-proxy.ps1', 'install-desktop-proxy.ps1')
 
 function Assert-SafePath([string]$Path, [string]$Root) {
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')

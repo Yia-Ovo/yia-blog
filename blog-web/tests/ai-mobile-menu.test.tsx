@@ -56,7 +56,7 @@ afterEach(async () => {
   delete (HTMLButtonElement.prototype as Partial<HTMLButtonElement>).hasPointerCapture
   delete (HTMLButtonElement.prototype as Partial<HTMLButtonElement>).releasePointerCapture
 })
-const open = async () => { await act(async () => root.render(<RouterProvider router={router} />)) }
+const open = async () => { await act(async () => { root.render(<RouterProvider router={router} />); await import('../src/components/AIMobileMenu') }) }
 const menu = () => container.querySelector<HTMLDialogElement>('.ai-mobile-menu-dialog')!
 const trigger = () => container.querySelector<HTMLButtonElement>('.ai-mobile-menu-trigger')!
 const handle = () => container.querySelector<HTMLButtonElement>('.ai-control-drag-handle')!

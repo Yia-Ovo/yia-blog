@@ -302,6 +302,12 @@
 .ai-answer strong.ai-lead-heading-inline { display: block; margin: 2px 0 4px; font-size: 15px; line-height: 1.65; color: var(--cli-heading); font-weight: 600; text-shadow: var(--cli-heading-glow); background: transparent; padding: 0; }
 .ai-answer ul > li::marker, .ai-answer ol > li::marker { color: var(--cli-marker); font-weight: 600; }
 .ai-answer .ai-option-label { color: var(--cli-marker); font-weight: 600; font-family: var(--mono); }
+.ai-answer .ai-verdict-correct { color: var(--success); font-weight: 600; }
+.ai-answer .ai-verdict-wrong { color: var(--danger); font-weight: 600; }
+.ai-answer [data-verdict="correct"] .ai-option-label { color: var(--success); }
+.ai-answer [data-verdict="incorrect"] .ai-option-label { color: var(--danger); }
+.ai-answer li[data-verdict="correct"]::marker { color: var(--success); }
+.ai-answer li[data-verdict="incorrect"]::marker { color: var(--danger); }
 .ai-answer a { color: var(--cli-code); text-decoration: underline; text-underline-offset: 2px; }
 .ai-answer blockquote { margin: 12px 0; padding: 2px 0 2px 14px; border-inline-start: 2px solid var(--border-strong); color: var(--muted-strong); }
 .ai-answer :not(pre) > code { font-family: var(--mono); font-size: .88em; padding: 1px 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--cli-code) 20%, transparent); background: color-mix(in srgb, var(--cli-code) 8%, transparent); color: var(--cli-code); text-shadow: var(--cli-code-glow); box-shadow: var(--cli-code-box-glow); transition: color 320ms ease, border-color 320ms ease, background-color 320ms ease, text-shadow 320ms ease; }

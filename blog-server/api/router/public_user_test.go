@@ -1,6 +1,7 @@
 package router_test
 
 import (
+	"blog-server/domain/do"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,31 +14,30 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 )
 
 type publicUserRepo struct {
 	repo.UserMysqlRepo
-	user *model.UserModel
+	user *do.UserDO
 }
 
-func (r *publicUserRepo) FindUserByNickname(context.Context, string) (*model.UserModel, error) {
+func (r *publicUserRepo) FindUserByNickname(context.Context, string) (*do.UserDO, error) {
 	return r.user, nil
 }
 
 type privateUserCache struct {
 	repo.UserRedisRepo
-	user *model.UserModel
+	user *do.UserDO
 }
 
-func (r *privateUserCache) GetUserFromRedis(context.Context, uint64) (*model.UserModel, error) {
+func (r *privateUserCache) GetUserFromRedis(context.Context, uint64) (*do.UserDO, error) {
 	return r.user, nil
 }
 
 func TestPublicUserProfileHasExactAllowlist(t *testing.T) {
 	lastLogin := time.Now().Add(-time.Hour)
-	user := &model.UserModel{
+	user := &do.UserDO{
 		ID: 7, NickName: "author", Avatar: "avatar.png", Signature: "hello",
 		Password: "private-hash", Email: "private@example.com", LastLoginAt: &lastLogin,
 		Status: consts.UserStatusEnabled, TokenVersion: 9, Gender: 2,

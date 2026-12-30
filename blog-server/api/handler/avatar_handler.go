@@ -4,7 +4,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 	"errors"
 	"io"
@@ -24,7 +23,7 @@ func avatarHTTPError(c *gin.Context, err error) {
 	if errors.As(err, &supplied) {
 		errno = supplied
 	}
-	response.WriteResp(c, nil, errno)
+	writeNonAIResult(c, nil, errno)
 }
 
 func readAvatar(c *gin.Context) ([]byte, error) {
@@ -76,7 +75,7 @@ func (h *AvatarHandler) upload(c *gin.Context, identityKey string, admin bool) {
 			avatarHTTPError(c, err)
 			return
 		}
-		response.WriteResp(c, result, common.OK)
+		writeNonAIResult(c, result, common.OK)
 		return
 	}
 	result, err := h.app.UploadUser(ctx, id, data)
@@ -84,7 +83,7 @@ func (h *AvatarHandler) upload(c *gin.Context, identityKey string, admin bool) {
 		avatarHTTPError(c, err)
 		return
 	}
-	response.WriteResp(c, result, common.OK)
+	writeNonAIResult(c, result, common.OK)
 }
 
 func (h *AvatarHandler) Image(c *gin.Context) {

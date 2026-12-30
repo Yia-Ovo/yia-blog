@@ -1,13 +1,82 @@
-.toast.notice-toast { bottom: max(18px, env(safe-area-inset-bottom)); gap: 9px; min-height: 46px; padding: 8px 9px 8px 12px; border-radius: 11px; border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-raised) 96%, transparent); color: var(--text); box-shadow: 0 8px 28px color-mix(in srgb, var(--bg) 28%, transparent); font: 400 12px/1.55 var(--sans); backdrop-filter: blur(10px); animation: yia-notice-in 160ms ease-out both; }
+/* 短提示采用无框排印脚注：文字随当前深浅外观取青/深青，上下晕影保持收窄。 */
+.toast.notice-toast {
+  bottom: max(22px, env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: calc(100% - 208px);
+  padding: 6px 16px 8px;
+  gap: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--notice-ink, #67d8c6);
+  --notice-glow: #67d8c6;
+  font: 500 15px/1.45 var(--serif);
+  letter-spacing: .045em;
+  isolation: isolate;
+  animation: yia-notice-in 160ms ease-out both;
+}
+:root[data-theme="light"] .toast.notice-toast { --notice-ink: #0f766e; }
+.toast.notice-toast::before {
+  content: '';
+  position: absolute;
+  inset: -1px -96px -3px -96px;
+  z-index: -1;
+  border-radius: 48px;
+  background: radial-gradient(ellipse at center, var(--bg) 0%, color-mix(in srgb, var(--bg) 90%, transparent) 42%, transparent 78%);
+  filter: blur(4px);
+  backdrop-filter: blur(5px);
+  pointer-events: none;
+}
+.toast.notice-toast::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 42px;
+  height: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--success) 75%, transparent), transparent);
+}
+.toast.notice-toast.logout::after { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 78%, transparent), transparent); }
+.toast.notice-toast.error { color: var(--danger); --notice-glow: var(--danger); }
+.toast.notice-toast.error::after { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--danger) 75%, transparent), transparent); }
 .toast.notice-toast[data-state="leaving"] { pointer-events: none; animation: yia-notice-out 180ms ease-in both; }
-.notice-toast-mark { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border)); background: color-mix(in srgb, var(--success) 9%, var(--surface-soft)); color: var(--success); }
-.toast.notice-toast.error { border-color: color-mix(in srgb, var(--danger) 25%, var(--border)); color: var(--text); }
-.notice-toast.error .notice-toast-mark { border-color: color-mix(in srgb, var(--danger) 25%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, var(--surface-soft)); color: var(--danger); }
-.notice-toast-text { min-width: 0; overflow-wrap: anywhere; }
-.notice-toast .notice-toast-close { flex: 0 0 28px; width: 28px; height: 28px; min-height: 28px; border-radius: 7px; color: var(--muted-strong); }
-.notice-toast .notice-toast-close:hover { color: var(--text); background: var(--surface-soft); }
+.toast.notice-toast[data-state="leaving"] .notice-toast-text { animation: none; }
+.notice-toast-mark { display: grid; place-items: center; flex: 0 0 17px; width: 17px; height: 17px; color: var(--success); }
+.notice-toast-mark svg { width: 17px; height: 17px; }
+.toast.notice-toast.logout .notice-toast-mark { color: var(--accent-strong); }
+.toast.notice-toast.error .notice-toast-mark { color: var(--danger); }
+.notice-toast-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 14px color-mix(in srgb, var(--bg) 80%, transparent);
+  animation: yia-notice-text-breathe var(--notice-breathe, 3000ms) ease-in-out infinite;
+}
 @keyframes yia-notice-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes yia-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, 4px); } }
-@media (max-width: 760px) { .toast.notice-toast { bottom: max(12px, env(safe-area-inset-bottom)); padding-block: 5px; max-width: calc(100% - 24px); } .notice-toast .notice-toast-close { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .toast.notice-toast, .toast.notice-toast[data-state="leaving"] { animation: none; } .toast.notice-toast[data-state="leaving"] { opacity: 0; } }
-@media (forced-colors: active) { .toast.notice-toast { color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; } .notice-toast-mark { color: CanvasText; border-color: CanvasText; } }
+@keyframes yia-notice-text-breathe {
+  0%, 100% {
+    opacity: .78;
+    text-shadow: 0 1px 14px color-mix(in srgb, var(--bg) 80%, transparent), 0 0 2px color-mix(in srgb, var(--notice-glow) 20%, transparent);
+  }
+  50% {
+    opacity: 1;
+    text-shadow: 0 1px 14px color-mix(in srgb, var(--bg) 80%, transparent), 0 0 10px color-mix(in srgb, var(--notice-glow) 55%, transparent);
+  }
+}
+@media (max-width: 760px) {
+  .toast.notice-toast { bottom: max(16px, env(safe-area-inset-bottom)); max-width: calc(100% - 88px); padding: 4px 12px 7px; gap: 8px; font-size: 14px; }
+  .toast.notice-toast::before { inset: -1px -36px -3px -36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast.notice-toast, .toast.notice-toast[data-state="leaving"] { animation: none; }
+  .toast.notice-toast[data-state="leaving"] { opacity: 0; }
+  .notice-toast-text { animation: none; opacity: 1; }
+}
+@media (forced-colors: active) {
+  .toast.notice-toast { color: CanvasText; text-shadow: none; }
+  .toast.notice-toast::before, .toast.notice-toast::after { display: none; }
+  .notice-toast-mark { color: CanvasText; }
+  .notice-toast-text { animation: none; opacity: 1; text-shadow: none; }
+}

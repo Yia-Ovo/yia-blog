@@ -1,6 +1,8 @@
 package service
 
 import (
+	appresult "blog-server/app/result"
+	appcommand "blog-server/app/command"
 	"context"
 	"errors"
 	"fmt"
@@ -12,20 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 // articleListCacheDB 在锁内取得快照、锁外等待，用于重现更新先完成而旧列表后返回的竞态。
 type articleListCacheDB struct {
 	repo.ArticleMysqlRepo
 	mu                    sync.Mutex
-	items                 map[uint64]model.ArticleModel
+	items                 map[uint64]do.ArticleDO
 	wideReads, stateReads int
 	wideErr, stateErr     error
 	queries               []do.ArticleQuery
@@ -33,8 +33,8 @@ type articleListCacheDB struct {
 	gate                  <-chan struct{}
 }
 
-func (r *articleListCacheDB) pageLocked(query *do.ArticleQuery) ([]*model.ArticleModel, int64) {
-	items := make([]*model.ArticleModel, 0)
+func (r *articleListCacheDB) pageLocked(query *do.ArticleQuery) ([]*do.ArticleDO, int64) {
+	items := make([]*do.ArticleDO, 0)
 	for _, item := range r.items {
 		if slices.Contains(query.ExcludeIDs, item.ID) || item.DeletedAt.Valid || !strings.Contains(item.Title, query.Title) ||
 			(query.CategoryID != nil && item.CategoryID != *query.CategoryID) ||
@@ -65,7 +65,7 @@ func (r *articleListCacheDB) pageLocked(query *do.ArticleQuery) ([]*model.Articl
 	total := int64(len(items))
 	start := (query.PageNum - 1) * query.PageSize
 	if start >= len(items) {
-		return []*model.ArticleModel{}, total
+		return []*do.ArticleDO{}, total
 	}
 	end := start + query.PageSize
 	if end > len(items) {
@@ -74,7 +74,7 @@ func (r *articleListCacheDB) pageLocked(query *do.ArticleQuery) ([]*model.Articl
 	return items[start:end], total
 }
 
-func (r *articleListCacheDB) ListArticleByPage(ctx context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *articleListCacheDB) ListArticleByPage(ctx context.Context, query *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	r.mu.Lock()
 	r.wideReads++
 	// 保存归一化后的状态值，避免历史记录依赖查询对象中状态指针的后续变化。
@@ -125,7 +125,7 @@ func (r *articleListCacheDB) counts() (int, int) {
 }
 
 func newArticleListCacheFixture() (*ArticleAppService, *articleListCacheDB, *categoryMemoryReadCache) {
-	db := &articleListCacheDB{items: map[uint64]model.ArticleModel{
+	db := &articleListCacheDB{items: map[uint64]do.ArticleDO{
 		1: {ID: 1, Title: "Go cache", Summary: "first", Content: "private-body-one", Status: consts.ArticleStatusPublished, CategoryID: 0, Sort: 1},
 		2: {ID: 2, Title: "Go API", Content: "private-body-two", Status: consts.ArticleStatusPublished, CategoryID: 1, IsTop: 1, Sort: 2},
 		3: {ID: 3, Title: "React", Status: consts.ArticleStatusPublished, CategoryID: 2, Sort: 3},
@@ -137,7 +137,7 @@ func newArticleListCacheFixture() (*ArticleAppService, *articleListCacheDB, *cat
 	return NewArticleAppService(domainservice.NewArticleDomainService(db), cache, nil, nil), db, cache
 }
 
-func articleListRows(t *testing.T, result *dto.PageResult) []map[string]interface{} {
+func articleListRows(t *testing.T, result *appresult.PageResult) []map[string]interface{} {
 	t.Helper()
 	if result == nil {
 		t.Fatal("nil page result")
@@ -149,7 +149,7 @@ func articleListRows(t *testing.T, result *dto.PageResult) []map[string]interfac
 	return rows
 }
 
-func assertArticleListPage(t *testing.T, result *dto.PageResult, ids []uint64, total int64) {
+func assertArticleListPage(t *testing.T, result *appresult.PageResult, ids []uint64, total int64) {
 	t.Helper()
 	rows := articleListRows(t, result)
 	actual := make([]uint64, 0, len(rows))
@@ -170,7 +170,7 @@ func assertArticleListPage(t *testing.T, result *dto.PageResult, ids []uint64, t
 
 func TestArticleListCacheWarmHitChecksPageAndDoesNotCacheBody(t *testing.T) {
 	s, db, cache := newArticleListCacheFixture()
-	query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 2}
+	query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}
 	for i := 0; i < 2; i++ {
 		result, err := s.ListArticleByPage(context.Background(), query)
 		if err != nil {
@@ -203,19 +203,19 @@ func TestArticleListCacheKeysIncludeEveryNormalizedFilter(t *testing.T) {
 	zeroCategory, oneCategory := uint64(0), uint64(1)
 	zeroTop, oneTop := 0, 1
 	cases := []struct {
-		query dto.ArticlePageQuery
+		query appcommand.ArticlePageCommand
 		ids   []uint64
 		total int64
 	}{
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2}, []uint64{1, 2}, 5},
-		{dto.ArticlePageQuery{PageNum: 2, PageSize: 2}, []uint64{3, 4}, 5},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 3}, []uint64{1, 2, 3}, 5},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, Title: "Go"}, []uint64{1, 2}, 2},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, CategoryID: &zeroCategory}, []uint64{1}, 1},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, CategoryID: &oneCategory}, []uint64{2, 4}, 2},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, IsTop: &zeroTop}, []uint64{1, 3}, 3},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, IsTop: &oneTop}, []uint64{2, 4}, 2},
-		{dto.ArticlePageQuery{PageNum: 1, PageSize: 2, Title: "Go", CategoryID: &oneCategory, IsTop: &oneTop}, []uint64{2}, 1},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}, []uint64{1, 2}, 5},
+		{appcommand.ArticlePageCommand{PageNum: 2, PageSize: 2}, []uint64{3, 4}, 5},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 3}, []uint64{1, 2, 3}, 5},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, Title: "Go"}, []uint64{1, 2}, 2},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, CategoryID: &zeroCategory}, []uint64{1}, 1},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, CategoryID: &oneCategory}, []uint64{2, 4}, 2},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, IsTop: &zeroTop}, []uint64{1, 3}, 3},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, IsTop: &oneTop}, []uint64{2, 4}, 2},
+		{appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2, Title: "Go", CategoryID: &oneCategory, IsTop: &oneTop}, []uint64{2}, 1},
 	}
 	// 第二遍交错访问仍必须全部命中，不能靠键冲突后的校验回源掩盖串页。
 	for sweep := 0; sweep < 2; sweep++ {
@@ -235,7 +235,7 @@ func TestArticleListCacheKeysIncludeEveryNormalizedFilter(t *testing.T) {
 func TestArticleListCacheCanonicalPaginationAndPublishedStatusShareKey(t *testing.T) {
 	s, db, _ := newArticleListCacheFixture()
 	draft, offline, published := consts.ArticleStatusDraft, consts.ArticleStatusOffline, consts.ArticleStatusPublished
-	queries := []dto.ArticlePageQuery{
+	queries := []appcommand.ArticlePageCommand{
 		{},
 		{PageNum: -5, PageSize: -1, Status: &draft},
 		{PageNum: 0, PageSize: 101, Status: &offline},
@@ -266,30 +266,30 @@ func TestArticleListCacheCanonicalPaginationAndPublishedStatusShareKey(t *testin
 func TestArticleListCacheRebuildsWholePageOnStateChange(t *testing.T) {
 	cases := []struct {
 		name   string
-		query  dto.ArticlePageQuery
+		query  appcommand.ArticlePageCommand
 		change func(*articleListCacheDB)
 		ids    []uint64
 		total  int64
 	}{
-		{"offline fills vacancy", dto.ArticlePageQuery{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
+		{"offline fills vacancy", appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
 			item := db.items[1]
 			item.Status = consts.ArticleStatusOffline
 			db.items[1] = item
 		}, []uint64{2, 3}, 4},
-		{"previous page deletion shifts offset", dto.ArticlePageQuery{PageNum: 2, PageSize: 2}, func(db *articleListCacheDB) {
+		{"previous page deletion shifts offset", appcommand.ArticlePageCommand{PageNum: 2, PageSize: 2}, func(db *articleListCacheDB) {
 			delete(db.items, 1)
 		}, []uint64{4, 5}, 4},
-		{"unchanged ids with changed total", dto.ArticlePageQuery{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
+		{"unchanged ids with changed total", appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
 			delete(db.items, 5)
 		}, []uint64{1, 2}, 4},
-		{"same ids reordered", dto.ArticlePageQuery{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
+		{"same ids reordered", appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}, func(db *articleListCacheDB) {
 			item := db.items[2]
 			item.Sort = 0
 			db.items[2] = item
 		}, []uint64{2, 1}, 5},
-		{"empty page becomes populated", dto.ArticlePageQuery{PageNum: 4, PageSize: 2}, func(db *articleListCacheDB) {
-			db.items[7] = model.ArticleModel{ID: 7, Title: "new seven", Status: consts.ArticleStatusPublished, Sort: 7}
-			db.items[8] = model.ArticleModel{ID: 8, Title: "new eight", Status: consts.ArticleStatusPublished, Sort: 8}
+		{"empty page becomes populated", appcommand.ArticlePageCommand{PageNum: 4, PageSize: 2}, func(db *articleListCacheDB) {
+			db.items[7] = do.ArticleDO{ID: 7, Title: "new seven", Status: consts.ArticleStatusPublished, Sort: 7}
+			db.items[8] = do.ArticleDO{ID: 8, Title: "new eight", Status: consts.ArticleStatusPublished, Sort: 8}
 		}, []uint64{8}, 7},
 	}
 	for _, tc := range cases {
@@ -321,7 +321,7 @@ func TestArticleListCacheRebuildsWholePageOnStateChange(t *testing.T) {
 
 func TestArticleListCacheDatabaseValidationFailureDoesNotReturnCachedPage(t *testing.T) {
 	s, db, _ := newArticleListCacheFixture()
-	query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 2}
+	query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}
 	if _, err := s.ListArticleByPage(context.Background(), query); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestArticleListCacheRedisFailureStillReturnsCurrentDatabasePage(t *testing.
 	for _, failure := range []string{"read", "write", "invalidate"} {
 		t.Run(failure, func(t *testing.T) {
 			s, db, cache := newArticleListCacheFixture()
-			query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 2}
+			query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}
 			if failure == "invalidate" {
 				if _, err := s.ListArticleByPage(context.Background(), query); err != nil {
 					t.Fatal(err)
@@ -380,7 +380,7 @@ func TestArticleListCacheLateOldLoadCannotPoisonNextGeneration(t *testing.T) {
 	gate := make(chan struct{})
 	started := make(chan struct{}, 1)
 	db.started, db.gate = started, gate
-	query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 2}
+	query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}
 	oldDone := make(chan error, 1)
 	go func() {
 		_, err := s.ListArticleByPage(context.Background(), query)
@@ -432,7 +432,7 @@ func TestArticleListCacheConcurrentColdRequestsShareWideRead(t *testing.T) {
 	done := make(chan error, callers)
 	for i := 0; i < callers; i++ {
 		go func() {
-			result, err := s.ListArticleByPage(context.Background(), &dto.ArticlePageQuery{PageNum: 1, PageSize: 2})
+			result, err := s.ListArticleByPage(context.Background(), &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2})
 			if err == nil && (result == nil || result.Total != 5) {
 				err = fmt.Errorf("unexpected result: %+v", result)
 			}
@@ -467,9 +467,9 @@ func TestArticleListCacheAuthorRemainsDynamicAndDeduplicatedPerPage(t *testing.T
 		item.UserID = 9
 		db.items[id] = item
 	}
-	users := &fakeUserRepo{user: &model.UserModel{ID: 9, NickName: "before-profile-change", Avatar: "/before.png"}}
+	users := &fakeUserRepo{user: &do.UserDO{ID: 9, NickName: "before-profile-change", Avatar: "/before.png"}}
 	s.userDomainService = domainservice.NewUserDomainService(users)
-	query := &dto.ArticlePageQuery{PageNum: 1, PageSize: 2}
+	query := &appcommand.ArticlePageCommand{PageNum: 1, PageSize: 2}
 	if _, err := s.ListArticleByPage(context.Background(), query); err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestArticleListCacheAuthorRemainsDynamicAndDeduplicatedPerPage(t *testing.T
 		t.Fatal(err)
 	}
 	for _, row := range articleListRows(t, result) {
-		author, ok := row["author"].(*dto.AuthorInfo)
+		author, ok := row["author"].(*appresult.AuthorInfoResult)
 		if !ok || author == nil || author.Name != "after-profile-change" || author.Avatar != "/after.png" {
 			t.Fatalf("stale author profile: %+v", row["author"])
 		}
@@ -498,9 +498,9 @@ func TestArticleListCacheAuthorRemainsDynamicAndDeduplicatedPerPage(t *testing.T
 
 func TestArticleListExclusionsHaveCanonicalSeparateCache(t *testing.T) {
 	s, db, _ := newArticleListCacheFixture()
-	read := func(ids []uint64) *dto.PageResult {
+	read := func(ids []uint64) *appresult.PageResult {
 		t.Helper()
-		page, err := s.ListArticleByPage(context.Background(), &dto.ArticlePageQuery{PageSize: 2, ExcludeIDs: ids})
+		page, err := s.ListArticleByPage(context.Background(), &appcommand.ArticlePageCommand{PageSize: 2, ExcludeIDs: ids})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,42 +11,41 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 type batchDomainUsers struct {
 	repo.UserMysqlRepo
-	users []*model.UserModel
+	users []*do.UserDO
 	err   error
 	ids   []uint64
 	calls int
 }
 
-func (r *batchDomainUsers) FindUsersByIDs(_ context.Context, ids []uint64) ([]*model.UserModel, error) {
+func (r *batchDomainUsers) FindUsersByIDs(_ context.Context, ids []uint64) ([]*do.UserDO, error) {
 	r.calls++
 	r.ids = append([]uint64(nil), ids...)
 	return r.users, r.err
 }
 
-func (*batchDomainUsers) FindUserByID(context.Context, uint64) (*model.UserModel, error) {
+func (*batchDomainUsers) FindUserByID(context.Context, uint64) (*do.UserDO, error) {
 	panic("批量用户查询不能回退为单条查询")
 }
 
 type batchDomainAdmins struct {
 	repo.AdminMysqlRepo
-	admins []*model.AdminModel
+	admins []*do.AdminDO
 	err    error
 	ids    []uint64
 	calls  int
 }
 
-func (r *batchDomainAdmins) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*model.AdminModel, error) {
+func (r *batchDomainAdmins) FindAdminsByIDs(_ context.Context, ids []uint64) ([]*do.AdminDO, error) {
 	r.calls++
 	r.ids = append([]uint64(nil), ids...)
 	return r.admins, r.err
 }
 
-func (*batchDomainAdmins) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (*batchDomainAdmins) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	panic("批量管理员查询不能回退为单条查询")
 }
 
@@ -63,7 +62,7 @@ func TestAuthorBatchDomainEmptyIDsSkipRepository(t *testing.T) {
 
 func TestAuthorBatchDomainUsersMapByIDAndPreserveFields(t *testing.T) {
 	at := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
-	r := &batchDomainUsers{users: []*model.UserModel{
+	r := &batchDomainUsers{users: []*do.UserDO{
 		{ID: 7, NickName: "后返回作者", Status: 2},
 		nil,
 		{},
@@ -82,7 +81,7 @@ func TestAuthorBatchDomainUsersMapByIDAndPreserveFields(t *testing.T) {
 
 func TestAuthorBatchDomainAdminsMapByIDAndPreserveFields(t *testing.T) {
 	at := time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)
-	r := &batchDomainAdmins{admins: []*model.AdminModel{
+	r := &batchDomainAdmins{admins: []*do.AdminDO{
 		{ID: 7, AdminName: "后返回管理员", Status: 0},
 		nil,
 		{},
@@ -101,8 +100,8 @@ func TestAuthorBatchDomainAdminsMapByIDAndPreserveFields(t *testing.T) {
 
 func TestAuthorBatchDomainErrorsRemainQueryErrors(t *testing.T) {
 	dbErr := errors.New("batch database unavailable")
-	users := &batchDomainUsers{users: []*model.UserModel{{ID: 5}}, err: dbErr}
-	admins := &batchDomainAdmins{admins: []*model.AdminModel{{ID: 5}}, err: dbErr}
+	users := &batchDomainUsers{users: []*do.UserDO{{ID: 5}}, err: dbErr}
+	admins := &batchDomainAdmins{admins: []*do.AdminDO{{ID: 5}}, err: dbErr}
 	gotUsers, userErr := NewUserDomainService(users).FindUsersByIDs(context.Background(), []uint64{5, 9})
 	gotAdmins, adminErr := NewAdminDomainService(admins).FindAdminsByIDs(context.Background(), []uint64{5, 9})
 	userCode, userOK := userErr.(common.Errno)

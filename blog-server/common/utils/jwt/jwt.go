@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/config"
 	"context"
@@ -27,6 +26,12 @@ type AdminClaims struct {
 	jwt.RegisteredClaims
 }
 
+// TokenIdentity 只承载签发和核验令牌所需身份，不依赖 HTTP 展示结构。
+type TokenIdentity struct {
+	ID           uint64
+	TokenVersion uint64
+}
+
 // --------------------------- 全局配置 ---------------------------
 var (
 	userSecret  []byte
@@ -45,8 +50,8 @@ func Init(cfg *config.GlobalConfig) {
 }
 
 // --------------------------- 生成Token（用户/管理员） ---------------------------
-// GenerateUserToken 生成用户Token（传入 dto.UserBaseDTO）
-func GenerateUserToken(user *dto.UserBaseDTO) (string, error) {
+// GenerateUserToken 按可信用户身份签发令牌。
+func GenerateUserToken(user *TokenIdentity) (string, error) {
 	tokenID, err := generateTokenID()
 	if err != nil {
 		return "", err
@@ -67,8 +72,8 @@ func GenerateUserToken(user *dto.UserBaseDTO) (string, error) {
 	return token.SignedString(userSecret)
 }
 
-// GenerateAdminToken 生成管理员Token 传入 AdminBaseDTO
-func GenerateAdminToken(admin *dto.AdminBaseDTO) (string, error) {
+// GenerateAdminToken 按可信管理员身份签发令牌。
+func GenerateAdminToken(admin *TokenIdentity) (string, error) {
 	tokenID, err := generateTokenID()
 	if err != nil {
 		return "", err
@@ -131,7 +136,7 @@ func ParseAdminToken(tokenStr string) (*AdminClaims, common.Errno) {
 
 // --------------------------- 中间件专用 ---------------------------
 // ParseTokenToUserWithCtx 适配 auth.go
-func ParseTokenToUserWithCtx(ctx context.Context, tokenStr string) (*dto.UserBaseDTO, common.Errno) {
+func ParseTokenToUserWithCtx(ctx context.Context, tokenStr string) (*TokenIdentity, common.Errno) {
 	_ = ctx
 
 	if tokenStr == "" {
@@ -144,14 +149,14 @@ func ParseTokenToUserWithCtx(ctx context.Context, tokenStr string) (*dto.UserBas
 	if claims.TokenVersion == nil {
 		return nil, common.LoginNotLoginErr.WithMsg("登录已失效，请重新登录")
 	}
-	return &dto.UserBaseDTO{
+	return &TokenIdentity{
 		ID:           claims.UserID,
 		TokenVersion: *claims.TokenVersion,
 	}, common.OK
 }
 
 // ParseTokenToAdminWithCtx 适配 auth.go
-func ParseTokenToAdminWithCtx(ctx context.Context, tokenStr string) (*dto.AdminBaseDTO, common.Errno) {
+func ParseTokenToAdminWithCtx(ctx context.Context, tokenStr string) (*TokenIdentity, common.Errno) {
 	_ = ctx
 
 	if tokenStr == "" {
@@ -164,7 +169,7 @@ func ParseTokenToAdminWithCtx(ctx context.Context, tokenStr string) (*dto.AdminB
 	if claims.TokenVersion == nil {
 		return nil, common.LoginNotLoginErr.WithMsg("登录已失效，请重新登录")
 	}
-	return &dto.AdminBaseDTO{
+	return &TokenIdentity{
 		ID:           claims.AdminID,
 		TokenVersion: *claims.TokenVersion,
 	}, common.OK

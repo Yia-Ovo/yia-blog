@@ -3,61 +3,18 @@ package convert
 
 import (
 	"blog-server/domain/do"
+	infraConvert "blog-server/infra/convert"
 	"blog-server/infra/model"
 )
 
 // ArticleModelToDO Model转DO
 func ArticleModelToDO(m *model.ArticleModel) *do.ArticleDO {
-	if m == nil {
-		return nil
-	}
-	return &do.ArticleDO{
-		ID:            m.ID,
-		UserID:        m.UserID,
-		AdminID:       m.AdminID,
-		Title:         m.Title,
-		Cover:         m.Cover,
-		Summary:       m.Summary,
-		Content:       m.Content,
-		CategoryID:    m.CategoryID,
-		TagIDs:        m.TagIDs,
-		Status:        m.Status,
-		Sort:          m.Sort,
-		Views:         m.Views,
-		Likes:         m.Likes,
-		Comments:      m.Comments,
-		IsTop:         m.IsTop,
-		CommentStatus: m.CommentStatus,
-		PublishAt:     m.PublishAt,
-		CreateAt:      m.CreateAt,
-		UpdateAt:      m.UpdateAt,
-	}
+	return infraConvert.ArticleModelToDO(m)
 }
 
 // ArticleDOToModel DO转Model
 func ArticleDOToModel(d *do.ArticleDO) *model.ArticleModel {
-	if d == nil {
-		return nil
-	}
-	return &model.ArticleModel{
-		ID:            d.ID,
-		UserID:        d.UserID,
-		AdminID:       d.AdminID,
-		Title:         d.Title,
-		Cover:         d.Cover,
-		Summary:       d.Summary,
-		Content:       d.Content,
-		CategoryID:    d.CategoryID,
-		TagIDs:        d.TagIDs,
-		Status:        d.Status,
-		Sort:          d.Sort,
-		Views:         d.Views,
-		Likes:         d.Likes,
-		Comments:      d.Comments,
-		IsTop:         d.IsTop,
-		CommentStatus: d.CommentStatus,
-		PublishAt:     d.PublishAt,
-	}
+	return infraConvert.ArticleDOToModel(d)
 }
 
 // ArticleModelListToDOList 模型列表转DO列表。

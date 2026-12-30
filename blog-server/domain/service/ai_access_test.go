@@ -2,7 +2,6 @@ package service
 
 import (
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"context"
 	"testing"
 )
@@ -23,7 +22,7 @@ func TestAIAccessSeparatesChatFromPrivateKnowledge(t *testing.T) {
 		{"anonymous", 0, 1, 1, false, false},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Role: sample.role, Status: sample.status}}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
+			s := NewAIDomainService(aiTestAdminDomain(aiAdminRepo{admin: &do.AdminDO{ID: sample.id, Role: sample.role, Status: sample.status}}), do.AIAccessPolicy{AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1}}, 50)
 			access, err := s.Access(context.Background(), sample.id)
 			if (err == nil) != sample.allowed || access.PrivateKnowledge != sample.private {
 				t.Fatalf("access=%+v err=%v", access, err)

@@ -1,8 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
-	"blog-server/common/utils/convert"
+	appresult "blog-server/app/result"
 	"blog-server/domain/do"
 	"context"
 	"time"
@@ -15,18 +14,18 @@ type AIBridgeReviewCommand struct {
 }
 
 // ReviewBridge 以当前超管身份编排确认元数据，不领取、重排或执行原任务。
-func (s *AIAppService) ReviewBridge(ctx context.Context, command AIBridgeReviewCommand) (*dto.AIBridgeJob, error) {
+func (s *AIAppService) ReviewBridge(ctx context.Context, command AIBridgeReviewCommand) (*appresult.AIBridgeJob, error) {
 	access, _, err := s.bridgeOwner(ctx, command.AdminID)
 	if err != nil {
 		return nil, err
 	}
-	var result dto.AIBridgeJob
+	var result appresult.AIBridgeJob
 	err = s.bridge.Update(ctx, access.AdminID, func(state *do.AIBridgeState) error {
 		job, err := s.domain.ReviewBridgeJob(state, access, command.JobID, time.Now())
 		if err != nil {
 			return err
 		}
-		result = convert.AIBridgeJobToDTO(*job)
+		result = appresult.AIBridgeJobFromDO(*job)
 		return nil
 	})
 	if err != nil {

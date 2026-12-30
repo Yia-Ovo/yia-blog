@@ -3,9 +3,7 @@ package service
 import (
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/utils/convert"
 	"blog-server/common/utils/logger"
-	"blog-server/common/utils/password"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	"context"
@@ -69,16 +67,16 @@ func (a *AdminDomainService) Login(ctx context.Context, adminName string, passwo
 		return nil, common.LoginParamEmptyErr
 	}
 
-	adminModel, err := a.adminMysqlRepo.FindAdminByName(ctx, adminName)
+	admin, err := a.adminMysqlRepo.FindAdminByName(ctx, adminName)
 	if err != nil {
 		logger.Warn("[DOMAIN] 管理员查询失败", zap.Error(err), zap.String("admin_name", adminName))
 		return nil, common.AdminQueryErr.WithErr(err)
 	}
-	if adminModel == nil || adminModel.DeletedAt.Valid {
+	if admin == nil || admin.DeletedAt.Valid {
 		return nil, common.LoginPasswordErr
 	}
 
-	adminDO := convert.AdminModelToDO(adminModel)
+	adminDO := admin
 
 	// 状态校验
 	if adminDO.Status != consts.AdminStatusEnabled {
@@ -105,14 +103,13 @@ func (a *AdminDomainService) Login(ctx context.Context, adminName string, passwo
 
 // UpdatePWD 修改密码
 func (a *AdminDomainService) UpdatePWD(ctx context.Context, adminId uint64, newPassword, oldPassword string) error {
+	if err := a.ValidatePasswordChange(oldPassword, newPassword); err != nil {
+		return err
+	}
 	adminDO, err := a.GetAdminProfile(ctx, adminId)
 	if err != nil {
 		return err
 	}
-	if msg := password.CheckPasswordFormat(oldPassword, newPassword); msg != "" {
-		return common.UserNewPasswordInvalidErr.WithMsg(msg)
-	}
-
 	if err := bcrypt.CompareHashAndPassword([]byte(adminDO.Password), []byte(oldPassword)); err != nil {
 		return common.UserOldPasswordErr
 	}
@@ -140,6 +137,9 @@ func (a *AdminDomainService) UpdateAdminInfo(ctx context.Context, adminId uint64
 	if data == nil || adminId == 0 {
 		logger.Warn("[DOMAIN] 更新管理员信息失败：更新数据为空", zap.Uint64("admin_id", adminId))
 		return common.ParamErr
+	}
+	if err := a.ValidateEmailUpdate(data.Email); err != nil {
+		return err
 	}
 	if data.AdminName != nil && *data.AdminName == "" {
 		return common.ParamErr.WithMsg("管理员账号不能为空")
@@ -238,7 +238,7 @@ func (a *AdminDomainService) createAdminIdentity(ctx context.Context, name, pwd 
 
 	var createErr error
 	if operatorID == 0 {
-		identity := convert.AdminDOToModel(adminDO)
+		identity := adminDO
 		createErr = a.adminMysqlRepo.CreateAdmin(ctx, identity)
 		if createErr == nil {
 			adminDO.ID = identity.ID
@@ -255,15 +255,15 @@ func (a *AdminDomainService) createAdminIdentity(ctx context.Context, name, pwd 
 
 // FindAdminByID ID 查询
 func (a *AdminDomainService) FindAdminByID(ctx context.Context, id uint64) (*do.AdminDO, error) {
-	model, err := a.adminMysqlRepo.FindAdminByID(ctx, id)
+	record, err := a.adminMysqlRepo.FindAdminByID(ctx, id)
 	if err != nil {
 		logger.Warn("[DOMAIN] 管理员查询失败", zap.Error(err), zap.Uint64("admin_id", id))
 		return nil, common.AdminQueryErr.WithErr(err)
 	}
-	if model == nil {
+	if record == nil {
 		return nil, common.AdminNotFoundErr
 	}
-	return convert.AdminModelToDO(model), nil
+	return record, nil
 }
 
 // FindAdminsByIDs 批量取得管理员领域对象，缺失管理员不占位，结果不依赖仓储返回顺序。
@@ -272,16 +272,16 @@ func (a *AdminDomainService) FindAdminsByIDs(ctx context.Context, adminIDs []uin
 	if len(adminIDs) == 0 {
 		return admins, nil
 	}
-	models, err := a.adminMysqlRepo.FindAdminsByIDs(ctx, adminIDs)
+	records, err := a.adminMysqlRepo.FindAdminsByIDs(ctx, adminIDs)
 	if err != nil {
 		logger.Warn("[DOMAIN] 批量查询管理员失败", zap.Error(err))
 		return nil, common.AdminQueryErr.WithErr(err)
 	}
-	for _, model := range models {
-		if model == nil || model.ID == 0 {
+	for _, record := range records {
+		if record == nil || record.ID == 0 {
 			continue
 		}
-		admin := convert.AdminModelToDO(model)
+		admin := record
 		admins[admin.ID] = admin
 	}
 	return admins, nil
@@ -289,15 +289,15 @@ func (a *AdminDomainService) FindAdminsByIDs(ctx context.Context, adminIDs []uin
 
 // FindAdminByName 用户名查询
 func (a *AdminDomainService) FindAdminByName(ctx context.Context, name string) (*do.AdminDO, error) {
-	model, err := a.adminMysqlRepo.FindAdminByName(ctx, name)
+	record, err := a.adminMysqlRepo.FindAdminByName(ctx, name)
 	if err != nil {
 		logger.Warn("[DOMAIN] 管理员查询失败", zap.Error(err), zap.String("admin_name", name))
 		return nil, common.AdminQueryErr.WithErr(err)
 	}
-	if model == nil {
+	if record == nil {
 		return nil, common.AdminNotFoundErr
 	}
-	return convert.AdminModelToDO(model), nil
+	return record, nil
 }
 
 // ListAdmin 拒绝缺少操作者的旧列表入口。
@@ -322,7 +322,7 @@ func (a *AdminDomainService) ListManagedAdmins(ctx context.Context, operatorID u
 	var res []*do.AdminDO
 	for _, v := range list {
 		if v != nil && !v.DeletedAt.Valid {
-			res = append(res, convert.AdminModelToDO(v))
+			res = append(res, v)
 		}
 	}
 	return res, total, nil

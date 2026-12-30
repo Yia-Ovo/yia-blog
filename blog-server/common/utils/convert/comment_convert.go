@@ -3,55 +3,19 @@ package convert
 import (
 	"blog-server/api/dto"
 	"blog-server/domain/do"
+	infraConvert "blog-server/infra/convert"
 	"blog-server/infra/model"
 )
 
 // CommentDOToModel 领域对象转 GORM 模型。
 // 入参 nil 返回 nil，由调用方在第一次解引用前判空（convert 层统一 nil 契约）。
 func CommentDOToModel(do *do.CommentDO) *model.CommentModel {
-	if do == nil {
-		return nil
-	}
-	return &model.CommentModel{
-		ID:        do.ID,
-		UserID:    do.UserID,
-		ArticleID: do.ArticleID,
-		ParentID:  do.ParentID,
-		AdminID:   do.AdminID,
-		Nickname:  do.Nickname,
-		Email:     do.Email,
-		Avatar:    do.Avatar,
-		Content:   do.Content,
-		IP:        do.IP,
-		UserAgent: do.UserAgent,
-		Status:    do.Status,
-		Likes:     do.Likes,
-		CreateAt:  do.CreateAt,
-		UpdateAt:  do.UpdateAt,
-		DeletedAt: do.DeletedAt,
-	}
+	return infraConvert.CommentDOToModel(do)
 }
 
 // CommentModelToDO Model转DO
 func CommentModelToDO(model *model.CommentModel) *do.CommentDO {
-	return &do.CommentDO{
-		ID:        model.ID,
-		UserID:    model.UserID,
-		ArticleID: model.ArticleID,
-		ParentID:  model.ParentID,
-		AdminID:   model.AdminID,
-		Nickname:  model.Nickname,
-		Email:     model.Email,
-		Avatar:    model.Avatar,
-		Content:   model.Content,
-		IP:        model.IP,
-		UserAgent: model.UserAgent,
-		Status:    model.Status,
-		Likes:     model.Likes,
-		CreateAt:  model.CreateAt,
-		UpdateAt:  model.UpdateAt,
-		DeletedAt: model.DeletedAt,
-	}
+	return infraConvert.CommentModelToDO(model)
 }
 
 // CommentModelListToDOList 模型列表转DO列表

@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/repo"
@@ -35,7 +35,7 @@ func avatarCacheError() common.Errno {
 }
 
 // UploadAdmin 的 id 必须由调用入口从已验证身份取得，文件数据不携带目标账号。
-func (s *AvatarAppService) UploadAdmin(ctx context.Context, id uint64, data []byte) (*dto.AvatarUploadResp, error) {
+func (s *AvatarAppService) UploadAdmin(ctx context.Context, id uint64, data []byte) (*appresult.AvatarUploadResult, error) {
 	image, err := s.domain.PrepareAdmin(ctx, id, data)
 	if err != nil {
 		return nil, err
@@ -50,10 +50,10 @@ func (s *AvatarAppService) UploadAdmin(ctx context.Context, id uint64, data []by
 	if err := s.adminCache.DelAdminFromRedis(ctx, id); err != nil {
 		return nil, avatarCacheError()
 	}
-	return &dto.AvatarUploadResp{Avatar: consts.AvatarImageRoute + name}, nil
+	return &appresult.AvatarUploadResult{Avatar: consts.AvatarImageRoute + name}, nil
 }
 
-func (s *AvatarAppService) UploadUser(ctx context.Context, id uint64, data []byte) (*dto.AvatarUploadResp, error) {
+func (s *AvatarAppService) UploadUser(ctx context.Context, id uint64, data []byte) (*appresult.AvatarUploadResult, error) {
 	image, err := s.domain.PrepareUser(ctx, id, data)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func (s *AvatarAppService) UploadUser(ctx context.Context, id uint64, data []byt
 	if err := s.userCache.DelUserFromRedis(ctx, id); err != nil {
 		return nil, avatarCacheError()
 	}
-	return &dto.AvatarUploadResp{Avatar: consts.AvatarImageRoute + name}, nil
+	return &appresult.AvatarUploadResult{Avatar: consts.AvatarImageRoute + name}, nil
 }
 
 func (s *AvatarAppService) Image(ctx context.Context, name string) ([]byte, error) {

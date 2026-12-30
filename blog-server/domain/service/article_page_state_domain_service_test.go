@@ -5,7 +5,6 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"testing"
@@ -109,19 +108,19 @@ func TestValidatePublicArticlePageDoesNotTrustUnavailableDatabase(t *testing.T) 
 
 type pageStateLegacyTestRepo struct {
 	repo.ArticleMysqlRepo
-	items []*model.ArticleModel
+	items []*do.ArticleDO
 	total int64
 	err   error
 	query do.ArticleQuery
 }
 
-func (r *pageStateLegacyTestRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *pageStateLegacyTestRepo) ListArticleByPage(_ context.Context, query *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	r.query = *query
 	return r.items, r.total, r.err
 }
 
 func TestValidatePublicArticlePageFallsBackForLegacyRepository(t *testing.T) {
-	r := &pageStateLegacyTestRepo{items: []*model.ArticleModel{{ID: 10}, {ID: 9}}, total: 3}
+	r := &pageStateLegacyTestRepo{items: []*do.ArticleDO{{ID: 10}, {ID: 9}}, total: 3}
 	domain := NewArticleDomainService(r)
 	draft := consts.ArticleStatusDraft
 	query := &do.ArticleQuery{Status: &draft}

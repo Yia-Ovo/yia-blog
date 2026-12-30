@@ -1,3 +1,4 @@
+import '../i18n/novel'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'

@@ -30,7 +30,7 @@ func (r *adminMysqlRepo) adminBaseQuery(ctx context.Context) *gorm.DB {
 // ====================== 管理员基础操作 ======================
 
 // --------------------- 1. 创建管理员 ---------------------
-func (r *adminMysqlRepo) CreateAdmin(ctx context.Context, adminModel *model.AdminModel) error {
+func (r *adminMysqlRepo) createAdminModel(ctx context.Context, adminModel *model.AdminModel) error {
 	if adminModel == nil {
 		logger.Error("[MYSQL] 创建管理员失败，管理员模型为空")
 		return gorm.ErrInvalidData
@@ -45,7 +45,7 @@ func (r *adminMysqlRepo) CreateAdmin(ctx context.Context, adminModel *model.Admi
 }
 
 // --------------------- 2. 根据管理员名称查询 ---------------------
-func (r *adminMysqlRepo) FindAdminByName(ctx context.Context, adminName string) (*model.AdminModel, error) {
+func (r *adminMysqlRepo) findAdminByNameModel(ctx context.Context, adminName string) (*model.AdminModel, error) {
 	var adminModel model.AdminModel
 
 	err := r.adminBaseQuery(ctx).
@@ -64,7 +64,7 @@ func (r *adminMysqlRepo) FindAdminByName(ctx context.Context, adminName string) 
 }
 
 // --------------------- 3. 根据管理员ID查询 ---------------------
-func (r *adminMysqlRepo) FindAdminByID(ctx context.Context, adminID uint64) (*model.AdminModel, error) {
+func (r *adminMysqlRepo) findAdminByIDModel(ctx context.Context, adminID uint64) (*model.AdminModel, error) {
 	var adminModel model.AdminModel
 
 	err := r.adminBaseQuery(ctx).
@@ -82,8 +82,8 @@ func (r *adminMysqlRepo) FindAdminByID(ctx context.Context, adminID uint64) (*mo
 	return &adminModel, nil
 }
 
-// FindAdminsByIDs 在一次查询中取得管理员资料，保持基础查询的软删除条件。
-func (r *adminMysqlRepo) FindAdminsByIDs(ctx context.Context, adminIDs []uint64) ([]*model.AdminModel, error) {
+// findAdminsByIDsModel 在一次查询中取得管理员资料，保持基础查询的软删除条件。
+func (r *adminMysqlRepo) findAdminsByIDsModel(ctx context.Context, adminIDs []uint64) ([]*model.AdminModel, error) {
 	admins := make([]*model.AdminModel, 0)
 	if len(adminIDs) == 0 {
 		return admins, nil
@@ -96,7 +96,7 @@ func (r *adminMysqlRepo) FindAdminsByIDs(ctx context.Context, adminIDs []uint64)
 }
 
 // --------------------- 4. 分页查询管理员列表 ---------------------
-func (r *adminMysqlRepo) ListAdmin(ctx context.Context, page, pageSize int) ([]*model.AdminModel, int64, error) {
+func (r *adminMysqlRepo) listAdminModel(ctx context.Context, page, pageSize int) ([]*model.AdminModel, int64, error) {
 	var list []*model.AdminModel
 	var total int64
 

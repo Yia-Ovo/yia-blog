@@ -18,7 +18,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	"blog-server/ioc"
 
 	"github.com/gin-gonic/gin"
@@ -26,11 +25,11 @@ import (
 
 type managementHTTPUsers struct{ repo.UserMysqlRepo }
 
-func (*managementHTTPUsers) FindUserByID(_ context.Context, id uint64) (*model.UserModel, error) {
+func (*managementHTTPUsers) FindUserByID(_ context.Context, id uint64) (*do.UserDO, error) {
 	if id != 7 && id != 8 {
 		return nil, nil
 	}
-	return &model.UserModel{ID: id, Status: consts.UserStatusEnabled}, nil
+	return &do.UserDO{ID: id, Status: consts.UserStatusEnabled}, nil
 }
 
 type managementHTTPAdmins struct {
@@ -39,7 +38,7 @@ type managementHTTPAdmins struct {
 	roles    map[uint64]int
 }
 
-func (r *managementHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *managementHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	status := consts.AdminStatusEnabled
 	if r.disabled {
 		status = consts.AdminStatusDisabled
@@ -48,7 +47,7 @@ func (r *managementHTTPAdmins) FindAdminByID(_ context.Context, id uint64) (*mod
 	if value, ok := r.roles[id]; ok {
 		role = value
 	}
-	return &model.AdminModel{ID: id, Status: status, Role: role}, nil
+	return &do.AdminDO{ID: id, Status: status, Role: role}, nil
 }
 
 type managementHTTPUserRedis struct{ repo.UserRedisRepo }
@@ -71,13 +70,13 @@ func (*managementHTTPAdminRedis) IsAdminTokenBlacklisted(context.Context, string
 
 type managementHTTPArticles struct {
 	repo.ArticleMysqlRepo
-	articles    []*model.ArticleModel
+	articles    []*do.ArticleDO
 	query       *do.ArticleQuery
 	writes      int
 	scopedAdmin uint64
 }
 
-func (r *managementHTTPArticles) GetArticleById(_ context.Context, id uint64) (*model.ArticleModel, error) {
+func (r *managementHTTPArticles) GetArticleById(_ context.Context, id uint64) (*do.ArticleDO, error) {
 	for _, a := range r.articles {
 		if a.ID == id {
 			return a, nil
@@ -85,10 +84,10 @@ func (r *managementHTTPArticles) GetArticleById(_ context.Context, id uint64) (*
 	}
 	return nil, nil
 }
-func (r *managementHTTPArticles) ListArticleByPage(_ context.Context, q *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (r *managementHTTPArticles) ListArticleByPage(_ context.Context, q *do.ArticleQuery) ([]*do.ArticleDO, int64, error) {
 	copy := *q
 	r.query = &copy
-	list := []*model.ArticleModel{}
+	list := []*do.ArticleDO{}
 	for _, a := range r.articles {
 		if q.UserID != nil && (a.UserID != *q.UserID || a.AdminID != 0) {
 			continue
@@ -104,7 +103,7 @@ func (r *managementHTTPArticles) ListArticleByPage(_ context.Context, q *do.Arti
 	return list, int64(len(list)), nil
 }
 
-func (r *managementHTTPArticles) UpdateArticle(ctx context.Context, article *model.ArticleModel) error {
+func (r *managementHTTPArticles) UpdateArticle(ctx context.Context, article *do.ArticleDO) error {
 	target, err := r.GetArticleById(ctx, article.ID)
 	if err != nil {
 		return err
@@ -155,7 +154,7 @@ func (r *managementHTTPArticles) DeleteAdminArticle(_ context.Context, adminID, 
 func managementHTTPContainer(t *testing.T) (*ioc.Container, *managementHTTPArticles) {
 	t.Helper()
 	jwt.Init(&config.GlobalConfig{JWT: config.JWTConfig{CustomSecret: "test-user-only", AdminSecret: "test-admin-only", ExpireHour: time.Hour}})
-	r := &managementHTTPArticles{articles: []*model.ArticleModel{
+	r := &managementHTTPArticles{articles: []*do.ArticleDO{
 		{ID: 1, UserID: 7, Status: consts.ArticleStatusDraft, Title: "own draft", Content: "private draft"},
 		{ID: 2, UserID: 8, Status: consts.ArticleStatusOffline, Content: "foreign private"},
 		{ID: 3, AdminID: 9, Status: consts.ArticleStatusDraft, Content: "admin private"},
@@ -198,11 +197,11 @@ func managementRequest(t *testing.T, engine *gin.Engine, method, path, header, t
 func TestManagedArticleHTTPAuthAndOwnerBoundary(t *testing.T) {
 	c, r := managementHTTPContainer(t)
 	engine := publicTestEngine(c)
-	userToken, err := jwt.GenerateUserToken(&dto.UserBaseDTO{ID: 7})
+	userToken, err := jwt.GenerateUserToken(&jwt.TokenIdentity{ID: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 9})
+	adminToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}

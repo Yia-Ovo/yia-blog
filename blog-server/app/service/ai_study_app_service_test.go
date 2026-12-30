@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-func assertStudyReplyPrefix(t *testing.T, c *dto.AIConversation, requestID, prefix string) {
+func assertStudyReplyPrefix(t *testing.T, c *appresult.AIConversation, requestID, prefix string) {
 	t.Helper()
 	for _, m := range c.Messages {
 		if m.ID == requestID+"-a" {

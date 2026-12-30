@@ -2,7 +2,6 @@ package repo
 
 import (
 	"blog-server/domain/do"
-	"blog-server/infra/model"
 	"context"
 	"time"
 )
@@ -16,13 +15,13 @@ type AdminMysqlRepo interface {
 	// 不可用于「改自己密码」——那会误伤超管，请走 UpdatePWD。
 	ResetAdminPWDByID(ctx context.Context, adminID uint64, password string) error
 	// CreateAdmin 创建管理员
-	CreateAdmin(ctx context.Context, adminModel *model.AdminModel) error
+	CreateAdmin(ctx context.Context, adminModel *do.AdminDO) error
 	// FindAdminByName 根据用户名查询管理员；不存在返回 (nil, nil)，故障返回 error。
-	FindAdminByName(ctx context.Context, adminName string) (*model.AdminModel, error)
+	FindAdminByName(ctx context.Context, adminName string) (*do.AdminDO, error)
 	// FindAdminByID 根据ID查询管理员；不存在返回 (nil, nil)，故障返回 error。
-	FindAdminByID(ctx context.Context, adminID uint64) (*model.AdminModel, error)
+	FindAdminByID(ctx context.Context, adminID uint64) (*do.AdminDO, error)
 	// FindAdminsByIDs 批量查询未删除管理员；未命中的 ID 不出现在结果中，空列表不查询。
-	FindAdminsByIDs(ctx context.Context, adminIDs []uint64) ([]*model.AdminModel, error)
+	FindAdminsByIDs(ctx context.Context, adminIDs []uint64) ([]*do.AdminDO, error)
 	// UpdateAdminInfo 更新管理员个人资料（昵称/头像/邮箱/备注）。
 	// 仅写非 nil 字段与 update_at，空字符串允许清空；不触碰权限列或 token_version。
 	UpdateAdminInfo(ctx context.Context, adminID uint64, update *do.AdminInfoUpdate) error
@@ -34,7 +33,7 @@ type AdminMysqlRepo interface {
 	ChangeAdminRole(ctx context.Context, targetID uint64, role int) error
 
 	// 管理员列表分页查询
-	ListAdmin(ctx context.Context, page, pageSize int) ([]*model.AdminModel, int64, error)
+	ListAdmin(ctx context.Context, page, pageSize int) ([]*do.AdminDO, int64, error)
 	// UpdateAdminStatus 更新账号状态（启用/禁用）。SQL 侧固定约束目标为普通管理员，
 	// 目标被并发提升为超管或已不存在时返回 ErrNoRowsAffected；同时递增 token_version 使其旧 token 立即失效。
 	UpdateAdminStatus(ctx context.Context, adminID uint64, status int) error
@@ -43,9 +42,9 @@ type AdminMysqlRepo interface {
 // AdminRedisRepo 管理员 Redis 仓储接口
 type AdminRedisRepo interface {
 	// GetAdminFromRedis 根据ID获取管理员缓存
-	GetAdminFromRedis(ctx context.Context, adminID uint64) (*model.AdminModel, error)
+	GetAdminFromRedis(ctx context.Context, adminID uint64) (*do.AdminDO, error)
 	// SetAdminToRedis 设置管理员缓存
-	SetAdminToRedis(ctx context.Context, adminID uint64, admin *model.AdminModel) error
+	SetAdminToRedis(ctx context.Context, adminID uint64, admin *do.AdminDO) error
 	// DelAdminFromRedis 删除管理员缓存
 	DelAdminFromRedis(ctx context.Context, adminID uint64) error
 

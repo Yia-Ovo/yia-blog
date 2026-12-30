@@ -4,7 +4,6 @@ import (
 	"blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
-	"blog-server/common/gin/response"
 	"context"
 
 	"github.com/gin-gonic/gin"
@@ -28,10 +27,10 @@ func (h *TrafficHandler) PublicSummary(c *gin.Context) {
 		if !ok {
 			errno = common.ServerErr
 		}
-		response.WriteResp(c, nil, errno)
+		writeNonAIResult(c, nil, errno)
 		return
 	}
-	response.WriteResp(c, data, common.OK)
+	writeNonAIResult(c, data, common.OK)
 }
 
 func (h *TrafficHandler) AdminMetrics(c *gin.Context) {
@@ -46,8 +45,8 @@ func (h *TrafficHandler) AdminMetrics(c *gin.Context) {
 		if !ok {
 			errno = common.ServerErr
 		}
-		response.WriteResp(c, nil, errno)
+		writeNonAIResult(c, nil, errno)
 		return
 	}
-	response.WriteResp(c, data, common.OK)
+	writeNonAIResult(c, data, common.OK)
 }

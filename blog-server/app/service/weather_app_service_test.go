@@ -1,7 +1,7 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appresult "blog-server/app/result"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	domainservice "blog-server/domain/service"
@@ -296,7 +296,7 @@ func TestWeatherBudgetsDoNotResetRecentLoads(t *testing.T) {
 			base := time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
 			now := base
 			s.now = func() time.Time { return now }
-			request := func(index int) *dto.WeatherCurrentResp {
+			request := func(index int) *appresult.WeatherCurrentResult {
 				t.Helper()
 				value, err := s.Current(context.Background(), WeatherCurrentCommand{ClientIP: fmt.Sprintf("8.8.%d.%d", index/256, index%256)})
 				if err != nil {

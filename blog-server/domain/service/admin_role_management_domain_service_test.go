@@ -4,7 +4,6 @@ import (
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"errors"
 	"golang.org/x/crypto/bcrypt"
@@ -182,13 +181,13 @@ type changingRoleAdminRepo struct {
 	reads int
 }
 
-func (r *changingRoleAdminRepo) FindAdminByID(context.Context, uint64) (*model.AdminModel, error) {
+func (r *changingRoleAdminRepo) FindAdminByID(context.Context, uint64) (*do.AdminDO, error) {
 	r.reads++
 	role := do.AdminRoleNormal
 	if r.reads > 1 {
 		role = do.AdminRoleEditor
 	}
-	return &model.AdminModel{ID: 5, Role: role, Status: 1}, nil
+	return &do.AdminDO{ID: 5, Role: role, Status: 1}, nil
 }
 func TestAuthorizedRoleReadsOneSnapshot(t *testing.T) {
 	r := &changingRoleAdminRepo{}

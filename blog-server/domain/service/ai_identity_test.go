@@ -3,7 +3,6 @@ package service
 import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 	"context"
 	"testing"
 )
@@ -27,7 +26,7 @@ func TestAIRejectsNonOwnerEvenWhenPrivateAllowlisted(t *testing.T) {
 		{"second legacy super", 2, 0}, {"unknown role", 1, 9}, {"legacy editor", 1, 2}, {"legacy moderator", 1, 3},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			admins := aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Role: sample.role, Status: 1}}
+			admins := aiAdminRepo{admin: &do.AdminDO{ID: sample.id, Role: sample.role, Status: 1}}
 			domain := NewAIDomainService(aiTestAdminDomain(admins), do.AIAccessPolicy{
 				AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{1, 2},
 			}, 50)
@@ -43,7 +42,7 @@ func TestAIRejectsNonOwnerEvenWhenPrivateAllowlisted(t *testing.T) {
 
 func TestAIAllowlistedOrdinaryAdministratorHasOnlyGeneralAccess(t *testing.T) {
 	for _, role := range []int{do.AdminRoleNormal} {
-		admins := aiAdminRepo{admin: &model.AdminModel{ID: 1, Role: role, Status: 1}}
+		admins := aiAdminRepo{admin: &do.AdminDO{ID: 1, Role: role, Status: 1}}
 		domain := NewAIDomainService(aiTestAdminDomain(admins), do.AIAccessPolicy{
 			AllowedAdminIDs: []uint64{1}, PrivateKnowledgeAdminIDs: []uint64{1},
 		}, 50)
@@ -70,7 +69,7 @@ func TestAvatarRejectsUnknownAndNonOwnerLegacySuper(t *testing.T) {
 		{"second legacy super", 2, 0}, {"unknown role", 1, 9}, {"legacy editor", 1, 2}, {"legacy moderator", 1, 3},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			admins := aiAdminRepo{admin: &model.AdminModel{ID: sample.id, Role: sample.role, Status: 1}}
+			admins := aiAdminRepo{admin: &do.AdminDO{ID: sample.id, Role: sample.role, Status: 1}}
 			domain := NewAvatarDomainService(aiTestAdminDomain(admins), nil)
 			if _, err := domain.PrepareAdmin(context.Background(), sample.id, avatarTestPNG(t, 10, 10)); err == nil {
 				t.Fatal("invalid identity prepared avatar")

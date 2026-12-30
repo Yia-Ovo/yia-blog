@@ -1,6 +1,7 @@
 package service
 
 import (
+	appcommand "blog-server/app/command"
 	"context"
 	"errors"
 	"fmt"
@@ -8,29 +9,27 @@ import (
 	"testing"
 	"time"
 
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type articleCacheDB struct {
 	repo.ArticleMysqlRepo
 	mu                    sync.Mutex
-	article               *model.ArticleModel
+	article               *do.ArticleDO
 	bodyReads, stateReads int
 	fail                  error
 	started               chan struct{}
 	gate                  <-chan struct{}
 }
 
-func (r *articleCacheDB) GetArticleById(ctx context.Context, id uint64) (*model.ArticleModel, error) {
+func (r *articleCacheDB) GetArticleById(ctx context.Context, id uint64) (*do.ArticleDO, error) {
 	r.mu.Lock()
 	r.bodyReads++
-	var value *model.ArticleModel
+	var value *do.ArticleDO
 	if r.article != nil && r.article.ID == id && !r.article.DeletedAt.Valid {
 		copy := *r.article
 		value = &copy
@@ -64,7 +63,7 @@ func (r *articleCacheDB) GetArticlePublicState(_ context.Context, id uint64) (*d
 	}
 	return &do.ArticlePublicState{ID: id, Status: r.article.Status}, nil
 }
-func (r *articleCacheDB) CreateArticle(_ context.Context, article *model.ArticleModel) error {
+func (r *articleCacheDB) CreateArticle(_ context.Context, article *do.ArticleDO) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail != nil {
@@ -75,7 +74,7 @@ func (r *articleCacheDB) CreateArticle(_ context.Context, article *model.Article
 	r.article = &copy
 	return nil
 }
-func (r *articleCacheDB) UpdateArticle(_ context.Context, article *model.ArticleModel) error {
+func (r *articleCacheDB) UpdateArticle(_ context.Context, article *do.ArticleDO) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail != nil {
@@ -97,7 +96,7 @@ func (r *articleCacheDB) DeleteArticle(_ context.Context, id uint64) error {
 	return nil
 }
 func newArticleCacheTestApp() (*ArticleAppService, *articleCacheDB, *categoryMemoryReadCache) {
-	db := &articleCacheDB{article: &model.ArticleModel{ID: 31, Status: consts.ArticleStatusPublished, Title: "published", Content: "original"}}
+	db := &articleCacheDB{article: &do.ArticleDO{ID: 31, Status: consts.ArticleStatusPublished, Title: "published", Content: "original"}}
 	cache := &categoryMemoryReadCache{}
 	return NewArticleAppService(domainservice.NewArticleDomainService(db), cache, nil, appContentAdminDomain(1)), db, cache
 }
@@ -152,14 +151,14 @@ func TestArticleReadCacheNegativeAndWriteInvalidation(t *testing.T) {
 	if db.bodyReads != 1 || cache.negatives != 1 {
 		t.Fatalf("negative not cached: %d %d", db.bodyReads, cache.negatives)
 	}
-	if err := s.AdminCreateArticle(context.Background(), 9, &dto.CreateArticleReq{Title: "new", Content: "new body", Status: 1}); err != nil {
+	if err := s.AdminCreateArticle(context.Background(), 9, &appcommand.CreateArticleCommand{Title: "new", Content: "new body", Status: 1}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := s.GetArticleById(context.Background(), 31)
 	if err != nil || result["content"] != "new body" {
 		t.Fatalf("created body missing: %v %v", result, err)
 	}
-	if err := s.AdminUpdateArticle(context.Background(), 9, &dto.UpdateArticleReq{ID: 31, Title: "changed", Content: "changed body", Status: 1}); err != nil {
+	if err := s.AdminUpdateArticle(context.Background(), 9, &appcommand.UpdateArticleCommand{ID: 31, Title: "changed", Content: "changed body", Status: 1}); err != nil {
 		t.Fatal(err)
 	}
 	result, err = s.GetArticleById(context.Background(), 31)
@@ -178,10 +177,10 @@ func TestArticleReadCacheNegativeAndWriteInvalidation(t *testing.T) {
 }
 func TestArticleReadCacheUserWritesAlsoInvalidateAndFailedWritesDoNot(t *testing.T) {
 	s, db, cache := newArticleCacheTestApp()
-	if err := s.CreateArticle(context.Background(), 7, &dto.CreateArticleReq{Title: "user", Content: "body", Status: 0}); err != nil {
+	if err := s.CreateArticle(context.Background(), 7, &appcommand.CreateArticleCommand{Title: "user", Content: "body", Status: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateArticle(context.Background(), 7, &dto.UpdateArticleReq{ID: 31, Title: "edit", Content: "new", Status: 1}); err != nil {
+	if err := s.UpdateArticle(context.Background(), 7, &appcommand.UpdateArticleCommand{ID: 31, Title: "edit", Content: "new", Status: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteArticle(context.Background(), 7, 31); err != nil {
@@ -191,7 +190,7 @@ func TestArticleReadCacheUserWritesAlsoInvalidateAndFailedWritesDoNot(t *testing
 		t.Fatalf("invalidations=%d", cache.invalidations)
 	}
 	db.fail = errors.New("db error")
-	if err := s.AdminCreateArticle(context.Background(), 9, &dto.CreateArticleReq{Title: "failed", Content: "body"}); err == nil {
+	if err := s.AdminCreateArticle(context.Background(), 9, &appcommand.CreateArticleCommand{Title: "failed", Content: "body"}); err == nil {
 		t.Fatal("write unexpectedly succeeded")
 	}
 	if cache.invalidations != 3 {
@@ -234,7 +233,7 @@ func TestArticleReadCacheOldFillCannotReplaceNewGeneration(t *testing.T) {
 	db.gate = nil
 	db.started = nil
 	db.mu.Unlock()
-	if err := s.AdminUpdateArticle(context.Background(), 9, &dto.UpdateArticleReq{ID: 31, Title: "new", Content: "new generation", Status: 1}); err != nil {
+	if err := s.AdminUpdateArticle(context.Background(), 9, &appcommand.UpdateArticleCommand{ID: 31, Title: "new", Content: "new generation", Status: 1}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := s.GetArticleById(context.Background(), 31)

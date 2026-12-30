@@ -1,0 +1,2 @@
+# Install together with requirements.prod.txt and constraints.test.txt.
+pytest==9.2.0

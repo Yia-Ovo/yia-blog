@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"context"
 	"errors"
@@ -23,7 +22,7 @@ type aiGeneralAdmins struct {
 	denyBackground bool
 }
 
-func (r *aiGeneralAdmins) FindAdminByID(ctx context.Context, id uint64) (*model.AdminModel, error) {
+func (r *aiGeneralAdmins) FindAdminByID(ctx context.Context, id uint64) (*do.AdminDO, error) {
 	status := 1
 	_, background := ctx.Deadline()
 	if background && r.denyBackground {
@@ -33,7 +32,7 @@ func (r *aiGeneralAdmins) FindAdminByID(ctx context.Context, id uint64) (*model.
 	if id == 1 {
 		role = 0
 	}
-	return &model.AdminModel{ID: id, Role: role, Status: status}, nil
+	return &do.AdminDO{ID: id, Role: role, Status: status}, nil
 }
 
 type aiNoKnowledge struct{ calls atomic.Int32 }

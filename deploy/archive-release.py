@@ -37,6 +37,30 @@ def digest(path):
     return value.hexdigest()
 
 
+def verified_backend(release, actual, source):
+    """新发布包独立绑定后端证明；历史仅前端回执的归档保持可复核。"""
+    proof_hash = source.get('backend_build_proof_sha256')
+    if proof_hash is None and 'BACKEND-BUILD.json' not in actual:
+        return
+    need(isinstance(proof_hash, str) and re.fullmatch(r'[a-f0-9]{64}', proof_hash)
+         and actual.get('BACKEND-BUILD.json') == proof_hash, '后端构建证明与发布来源不一致')
+    proof = json.loads(regular(release / 'BACKEND-BUILD.json').read_bytes())
+    need(type(proof.get('schema')) is int and proof['schema'] == 1
+         and proof.get('status') == 'BACKEND_CANDIDATE_BUILT' and proof.get('passed') is True,
+         '发布包缺少有效后端构建证明')
+    configuration = proof.get('configuration')
+    need(isinstance(configuration, dict) and configuration.get('target') == 'linux/amd64'
+         and configuration.get('CGO_ENABLED') == '0', '后端构建目标不一致')
+    binaries = proof.get('binaries')
+    need(isinstance(binaries, dict) and set(binaries) == {'blog-server', 'bootstrap-admin', 'devcheck'},
+         '后端构建证明缺少完整二进制集合')
+    for name, item in binaries.items():
+        need(isinstance(item, dict) and item.get('target') == 'linux/amd64'
+             and item.get('static') is True and type(item.get('bytes')) is int
+             and 0 < item['bytes'] <= 128 << 20 and actual.get(name) == item.get('sha256')
+             and regular(release / name).stat().st_size == item['bytes'], '归档前后端二进制发生变化')
+
+
 def verified_files(release):
     sums = regular(release / 'SHA256SUMS').read_text(encoding='utf-8')
     expected = {}
@@ -60,6 +84,7 @@ def verified_files(release):
          '发布内容与 SHA256SUMS 不一致')
     receipt = json.loads(regular(release / 'FRONTEND-GATE.json').read_bytes())
     source = json.loads(regular(release / 'SOURCE.json').read_bytes())
+    verified_backend(release, actual, source)
     need(receipt.get('status') == 'RELEASE_GATE_ENTRY_VERIFIED' and receipt.get('passed') is True,
          '发布包缺少有效前端检查回执')
     need(actual.get('public/index.html') == receipt.get('output_html_sha256')

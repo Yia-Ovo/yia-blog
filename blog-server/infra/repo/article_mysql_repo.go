@@ -24,7 +24,7 @@ func NewArticleMysqlRepo(db *gorm.DB) *articleMysqlRepo {
 }
 
 // --------------------- 1. 创建文章 ---------------------
-func (a *articleMysqlRepo) CreateArticle(ctx context.Context, article *model.ArticleModel) error {
+func (a *articleMysqlRepo) createArticleModel(ctx context.Context, article *model.ArticleModel) error {
 	if err := a.db.WithContext(ctx).Create(article).Error; err != nil {
 		logger.Error("[MYSQL] 创建文章失败", zap.String("title", article.Title), zap.Error(err))
 		return err
@@ -33,7 +33,7 @@ func (a *articleMysqlRepo) CreateArticle(ctx context.Context, article *model.Art
 }
 
 // --------------------- 2. 文章分页查询 ---------------------
-func (a *articleMysqlRepo) ListArticleByPage(ctx context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
+func (a *articleMysqlRepo) listArticleByPageModel(ctx context.Context, query *do.ArticleQuery) ([]*model.ArticleModel, int64, error) {
 	var (
 		list  []*model.ArticleModel
 		total int64
@@ -131,7 +131,7 @@ func (a *articleMysqlRepo) DeleteAdminArticle(ctx context.Context, adminID, arti
 }
 
 // --------------------- 3. 根据ID查询文章 ---------------------
-func (a *articleMysqlRepo) GetArticleById(ctx context.Context, id uint64) (*model.ArticleModel, error) {
+func (a *articleMysqlRepo) getArticleByIdModel(ctx context.Context, id uint64) (*model.ArticleModel, error) {
 	var article model.ArticleModel
 	err := a.db.WithContext(ctx).First(&article, id).Error
 
@@ -162,9 +162,9 @@ func (a *articleMysqlRepo) DeleteArticle(ctx context.Context, id uint64) error {
 }
 
 // --------------------- 5. 更新文章 ---------------------
-// UpdateArticle 只写可编辑列，作者、计数、创建时间与软删除标记由各自流程维护。
+// updateArticleModel 只写可编辑列，作者、计数、创建时间与软删除标记由各自流程维护。
 // Updates 不会像 Save 那样在目标已删除时回退为 INSERT，也不回写读取时的旧计数。
-func (a *articleMysqlRepo) UpdateArticle(ctx context.Context, article *model.ArticleModel) error {
+func (a *articleMysqlRepo) updateArticleModel(ctx context.Context, article *model.ArticleModel) error {
 	if article == nil || article.ID == 0 {
 		return gorm.ErrInvalidData
 	}

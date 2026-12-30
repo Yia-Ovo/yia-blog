@@ -1,28 +1,27 @@
 package service
 
 import (
+	appcommand "blog-server/app/command"
 	"context"
 	"errors"
 	"testing"
 
-	"blog-server/api/dto"
 	"blog-server/common"
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainsvc "blog-server/domain/service"
-	"blog-server/infra/model"
 )
 
 type adminFlowRepo struct {
 	repo.AdminMysqlRepo
-	admins   map[uint64]*model.AdminModel
+	admins   map[uint64]*do.AdminDO
 	writeErr error
 	writes   int
 	info     *do.AdminInfoUpdate
 }
 
-func (r *adminFlowRepo) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *adminFlowRepo) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	return r.admins[id], nil
 }
 
@@ -42,7 +41,7 @@ type adminFlowCache struct {
 	deleted []uint64
 	cleared []uint64
 	setIDs  []uint64
-	cached  *model.AdminModel
+	cached  *do.AdminDO
 }
 
 type adminFlowRoles struct {
@@ -62,7 +61,7 @@ func configuredAdminFlow(r *adminFlowRepo) *domainsvc.AdminDomainService {
 	return domain
 }
 
-func (r *adminFlowCache) GetAdminFromRedis(_ context.Context, _ uint64) (*model.AdminModel, error) {
+func (r *adminFlowCache) GetAdminFromRedis(_ context.Context, _ uint64) (*do.AdminDO, error) {
 	return nil, repo.ErrCacheMiss
 }
 
@@ -76,7 +75,7 @@ func (r *adminFlowCache) ClearAdminAllOnlineToken(_ context.Context, id uint64) 
 	return nil
 }
 
-func (r *adminFlowCache) SetAdminToRedis(_ context.Context, id uint64, admin *model.AdminModel) error {
+func (r *adminFlowCache) SetAdminToRedis(_ context.Context, id uint64, admin *do.AdminDO) error {
 	r.setIDs = append(r.setIDs, id)
 	r.cached = admin
 	return nil
@@ -95,13 +94,13 @@ func TestAdminRoleRejectsLegacyOrUnchangedWithoutRevoking(t *testing.T) {
 		{"unknown", 99, common.AdminRoleInvalidErr.Code},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &adminFlowRepo{admins: map[uint64]*model.AdminModel{
+			r := &adminFlowRepo{admins: map[uint64]*do.AdminDO{
 				1: {ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled},
 				2: {ID: 2, Role: consts.AdminRoleNormal, Status: consts.AdminStatusEnabled},
 			}}
 			cache := &adminFlowCache{}
 			s := NewAdminAppService(configuredAdminFlow(r), cache)
-			err := s.UpdateAdminRole(context.Background(), 1, &dto.AdminUpdateRoleReq{ID: 2, Role: &tc.role})
+			err := s.UpdateAdminRole(context.Background(), 1, &appcommand.AdminUpdateRoleCommand{ID: 2, Role: &tc.role})
 			var errno common.Errno
 			if tc.code == 0 && err != nil || tc.code != 0 && (!errors.As(err, &errno) || errno.Code != tc.code) {
 				t.Fatalf("unexpected error: %v", err)
@@ -115,7 +114,7 @@ func TestAdminRoleRejectsLegacyOrUnchangedWithoutRevoking(t *testing.T) {
 
 func TestAdminRoleOmittedIsNotPromotion(t *testing.T) {
 	s := NewAdminAppService(nil, nil)
-	err := s.UpdateAdminRole(context.Background(), 1, &dto.AdminUpdateRoleReq{ID: 2})
+	err := s.UpdateAdminRole(context.Background(), 1, &appcommand.AdminUpdateRoleCommand{ID: 2})
 	var errno common.Errno
 	if !errors.As(err, &errno) || errno.Code != common.ParamErr.Code {
 		t.Fatalf("omitted role must fail before domain: %v", err)
@@ -124,12 +123,12 @@ func TestAdminRoleOmittedIsNotPromotion(t *testing.T) {
 
 func TestAdminInfoDoesNotFlattenPointersOrClearSessions(t *testing.T) {
 	empty := ""
-	r := &adminFlowRepo{admins: map[uint64]*model.AdminModel{
+	r := &adminFlowRepo{admins: map[uint64]*do.AdminDO{
 		1: {ID: 1, Role: consts.AdminRoleSuper, Status: consts.AdminStatusEnabled},
 	}}
 	cache := &adminFlowCache{}
 	s := NewAdminAppService(configuredAdminFlow(r), cache)
-	_, err := s.UpdateAdminInfo(context.Background(), 1, &dto.AdminUpdateInfoReq{Email: &empty, Avatar: &empty, Remark: &empty})
+	_, err := s.UpdateAdminInfo(context.Background(), 1, &appcommand.AdminUpdateInfoCommand{Email: &empty, Avatar: &empty, Remark: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}

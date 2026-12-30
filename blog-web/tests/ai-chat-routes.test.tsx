@@ -38,10 +38,10 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done })
   return { promise, resolve }
 }
-function fixture(includeStudy = false) {
+function fixture(includeStudy = false, used = 0) {
   const chats = new Map([A, B, ...(includeStudy ? [study] : [])].map(item => [item.id, structuredClone(item)]))
   vi.spyOn(aiApi, 'overview').mockImplementation(async () => ({
-    model: 'Default', models, memory: '', daily_limit: 50, used: 0, knowledge_documents: 0, private_knowledge_enabled: true,
+    model: 'Default', models, memory: '', daily_limit: 50, used, knowledge_documents: 0, private_knowledge_enabled: true,
     conversations: [...chats.values()].map(item => ({ ...item, messages: undefined })),
   }))
   const read = vi.spyOn(aiApi, 'conversation').mockImplementation(async id => structuredClone(chats.get(id)!))
@@ -287,4 +287,17 @@ it('requires a model acknowledgement to match the requested model', async () => 
   expect(view.container.textContent).toContain('服务响应格式不正确，请稍后重试。')
   expect(view.container.querySelector('.ai-model-picker-trigger')?.getAttribute('data-model-key')).toBe('default')
   expect(state.send).not.toHaveBeenCalled()
+})
+
+it('shows the daily quota only to trial administrators', async () => {
+  fixture(false, 12)
+  saveSession('admin', { token: 'trial-route-test-token', expire: '', data: { id: 2, role: 1, status: 1, avatar: '' } })
+  const trial = await openWorkspace()
+  const quota = trial.container.querySelector<HTMLElement>('.ai-quota')!
+  expect(quota.textContent).toBe('今日已用 12 / 50')
+  expect(quota.dataset.tooltip).toBe('今日已用 12 次，剩余 38 次')
+  trial.unmount()
+  saveSession('admin', { token: 'cloud-route-test-token', expire: '', data: { id: 1, role: 0, status: 1, avatar: '' } })
+  const owner = await openWorkspace()
+  expect(owner.container.querySelector('.ai-quota')).toBeNull()
 })

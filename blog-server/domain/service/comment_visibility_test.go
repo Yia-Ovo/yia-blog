@@ -9,22 +9,21 @@ import (
 	"blog-server/common/consts"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
-	"blog-server/infra/model"
 )
 
 type commentVisibilityArticleRepo struct {
 	repo.ArticleMysqlRepo
-	article *model.ArticleModel
+	article *do.ArticleDO
 }
 
-func (r *commentVisibilityArticleRepo) GetArticleById(context.Context, uint64) (*model.ArticleModel, error) {
+func (r *commentVisibilityArticleRepo) GetArticleById(context.Context, uint64) (*do.ArticleDO, error) {
 	return r.article, nil
 }
 
 func TestPublicCommentsHideUnpublishedArticles(t *testing.T) {
 	for _, status := range []int{consts.ArticleStatusDraft, consts.ArticleStatusOffline} {
-		r := &fakeCommentMysqlRepo{comment: &model.CommentModel{ID: 1, ArticleID: 11, Status: consts.CommentStatusPassed, Content: "private"}}
-		s := NewCommentDomainService(r, &commentVisibilityArticleRepo{article: &model.ArticleModel{ID: 11, Status: status}})
+		r := &fakeCommentMysqlRepo{comment: &do.CommentDO{ID: 1, ArticleID: 11, Status: consts.CommentStatusPassed, Content: "private"}}
+		s := NewCommentDomainService(r, &commentVisibilityArticleRepo{article: &do.ArticleDO{ID: 11, Status: status}})
 		if comment, err := s.GetPublicComment(context.Background(), 1); comment != nil || !errors.Is(err, common.CommentNotFoundErr) {
 			t.Fatalf("private comment exposed: %+v err=%v", comment, err)
 		}

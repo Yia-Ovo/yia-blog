@@ -1,7 +1,6 @@
 package router_test
 
 import (
-	"blog-server/api/dto"
 	appservice "blog-server/app/service"
 	"blog-server/common"
 	"blog-server/common/consts"
@@ -21,7 +20,7 @@ func TestAIPrivateRoutesRejectNonOwnerAndUnknownRole(t *testing.T) {
 				AllowAllAdmins: true, PrivateKnowledgeAdminIDs: []uint64{9, 10},
 			}, 50)
 			c.AIApp = appservice.NewAIAppService(domain, nil, nil, nil, true, "", 50)
-			token, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 10})
+			token, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 10})
 			if err != nil {
 				t.Fatal(err)
 			}

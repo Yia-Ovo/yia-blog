@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -23,7 +22,7 @@ func (articleImageFailingFiles) Save(context.Context, []byte) (string, error) {
 }
 
 func TestArticleImageUploadIndependentIdentitiesAndNoProfileMutation(t *testing.T) {
-	admins := &adminFlowRepo{admins: map[uint64]*model.AdminModel{1: {ID: 1, Status: consts.AdminStatusEnabled}}}
+	admins := &adminFlowRepo{admins: map[uint64]*do.AdminDO{1: {ID: 1, Status: consts.AdminStatusEnabled}}}
 	users := &avatarUserRepo{}
 	domain := domainservice.NewArticleImageDomainService(configuredAdminFlow(admins), domainservice.NewUserDomainService(users))
 	files := infrarepo.NewArticleImageFileRepo(t.TempDir())
@@ -69,7 +68,7 @@ func (articleImageNeverFiles) Read(context.Context, string) (*do.ArticleImage, e
 }
 
 func TestArticleImageRejectedIdentityNeverWrites(t *testing.T) {
-	admins := &adminFlowRepo{admins: map[uint64]*model.AdminModel{1: {ID: 1, Status: consts.AdminStatusDisabled}}}
+	admins := &adminFlowRepo{admins: map[uint64]*do.AdminDO{1: {ID: 1, Status: consts.AdminStatusDisabled}}}
 	domain := domainservice.NewArticleImageDomainService(domainservice.NewAdminDomainService(admins), domainservice.NewUserDomainService(&avatarUserRepo{}))
 	s := NewArticleImageAppService(domain, articleImageNeverFiles{})
 	if _, err := s.UploadAdmin(context.Background(), 1, []byte("bad")); err == nil {

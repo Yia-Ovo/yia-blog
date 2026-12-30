@@ -93,6 +93,7 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
   const [controlsOpen, setControlsOpen] = useState(false)
   const layout = useAIWorkspaceLayout()
   const isMobile = useMediaQuery('(max-width: 760px)')
+  const isCompactMobile = useMediaQuery('(max-width: 360px)')
   const navigationSlot = useRef<HTMLDivElement>(null)
   const { content, setContent, pending } = useAIProjectInputDraft(adminToken, linkId)
   const [error, setErrorState] = useState('')
@@ -258,25 +259,32 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
 
   const statusText = projectInputStatusText
 
+  function toggleFocus() {
+    if (onToggleFocus) onToggleFocus()
+    else layout.setFocusMode(!layout.focusMode)
+  }
+
   return <div className="ai-chat ai-project-link-chat" aria-label={t('项目互通详情')}>
-    <div className="ai-chat-toolbar">
+    <div className={`ai-chat-toolbar ai-chat-toolbar-web${isCompactMobile ? ' ai-chat-toolbar-compact' : ''}`}>
       {onToggleHistory && <button type="button" className="icon-button ai-mobile-history-trigger" aria-label={t('历史对话')} data-tooltip={t('历史对话')} aria-haspopup="dialog" onClick={onToggleHistory}><UiIcon name="clock" size={18} /></button>}
       <h2 className="sr-only">{activeLink ? activeLink.workspace_label : t('项目双端互通')}</h2><AIWorkspaceNavigation title={activeLink ? activeLink.workspace_label : t('项目双端互通')} />
       {activeLink && <span className={`ai-quota${activeLink.enabled && activeLink.online ? ' ai-history-link-online' : ''}`}>
         {engineLabel} · {t(projectLinkStateLabel(activeLink))}
       </span>}
       <div ref={navigationSlot} className="ai-chat-navigation-slot" />
-      <AIAnswerStyleToggle />
-      <button type="button" className="icon-button ai-focus-toggle" aria-label={t(layout.focusMode ? '退出专注' : '进入专注')} data-tooltip={t(layout.focusMode ? '退出专注' : '进入专注')} onClick={onToggleFocus || (() => layout.setFocusMode(!layout.focusMode))}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4" /></svg></button>
-      <button type="button" className="ai-tool-button ai-project-controls-toggle" data-tooltip={t('会话控制')} aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={() => setControlsOpen(current => !current)}>
-        <UiIcon name="code" size={15} /><span>{t('会话控制')}</span>
-      </button>
-      {detail && !detail.link.enabled && <button type="button" className="icon-button" aria-label={t('删除此记录')} data-tooltip={t('删除此记录')} disabled={busy || unresolved.length > 0} onClick={removeClosedLink}>
-        <UiIcon name="trash" size={16} />
-      </button>}
+      {!isCompactMobile && <AIAnswerStyleToggle />}
       {onToggleReading && <button type="button" className="ai-tool-button ai-reading-toggle" aria-label={t(readingMode ? '继续提问' : '专注阅读')} data-tooltip={t(readingMode ? '继续提问' : '专注阅读')} aria-pressed={readingMode} aria-controls="project-link-composer" onClick={onToggleReading}>
         <UiIcon name="book" size={16} />
       </button>}
+      <button type="button" className="icon-button ai-focus-toggle" aria-label={t(layout.focusMode ? '退出专注' : '进入专注')} data-tooltip={t(layout.focusMode ? '退出专注' : '进入专注')} onClick={toggleFocus}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4" /></svg></button>
+      <details className="ai-workspace-tools"><summary aria-label={t('会话控制')} data-tooltip={t('会话控制')}>⋯</summary><div className="ai-workspace-tools-menu">
+        {isMobile && <button type="button" className="ai-tool-button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); toggleFocus() }}>{t(layout.focusMode ? '退出专注' : '进入专注')}</button>}
+        {isCompactMobile && <AIAnswerStyleToggle inMenu />}
+        <button type="button" className="ai-tool-button ai-project-controls-toggle" aria-expanded={controlsOpen} aria-controls="project-link-controls" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setControlsOpen(current => !current) }}>
+          <UiIcon name="code" size={15} /><span>{t(controlsOpen ? '收起会话控制' : '打开会话控制')}</span>
+        </button>
+        {detail && !detail.link.enabled && <button type="button" className="ai-tool-button" disabled={busy || unresolved.length > 0} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); removeClosedLink() }}><UiIcon name="trash" size={16} />{t('删除此记录')}</button>}
+      </div></details>
     </div>
 
     {controlsOpen && <section id="project-link-controls" className="ai-project-link-drawer" aria-label={t('会话控制')}>

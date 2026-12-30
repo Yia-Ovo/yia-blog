@@ -97,15 +97,15 @@ func TestAIProjectLinkRouterAuthIsolationAndFull14Routes(t *testing.T) {
 	}
 
 	engine := publicTestEngine(c)
-	ownerToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 1})
+	ownerToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	operatorToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 2})
+	operatorToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknownRoleToken, err := jwt.GenerateAdminToken(&dto.AdminBaseDTO{ID: 3})
+	unknownRoleToken, err := jwt.GenerateAdminToken(&jwt.TokenIdentity{ID: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

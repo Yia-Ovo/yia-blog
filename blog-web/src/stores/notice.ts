@@ -1,4 +1,5 @@
-export type Notice = { id: number; text: string; kind: 'success' | 'error'; phase: 'visible' | 'leaving' } | null
+export type NoticeKind = 'success' | 'error' | 'logout'
+export type Notice = { id: number; text: string; kind: NoticeKind; phase: 'visible' | 'leaving' } | null
 let notice: Notice = null
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -8,7 +9,7 @@ let remaining = 0
 let expiresAt = 0
 const paused = new Set<'hover' | 'focus' | 'hidden'>()
 export const noticeExitDuration = 180
-export const noticeDuration = { success: 2200, error: 4000 } as const
+export const noticeDuration = { success: 3000, error: 4000, logout: 3000 } as const
 
 export const getNotice = () => notice
 export function subscribeNotice(listener: () => void) {
@@ -53,7 +54,7 @@ export function resumeNotice(id: number, reason: 'hover' | 'focus' | 'hidden') {
   schedule(id)
 }
 
-export function notify(text: string, kind: 'success' | 'error' = 'success') {
+export function notify(text: string, kind: NoticeKind = 'success') {
   clearTimeout(timer)
   clearTimeout(exitTimer)
   paused.clear()

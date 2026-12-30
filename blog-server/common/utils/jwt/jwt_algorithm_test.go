@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"blog-server/api/dto"
 	"blog-server/common"
 	"testing"
 	"time"
@@ -79,11 +78,11 @@ func TestParseTokensOnlyAcceptHS256(t *testing.T) {
 
 func TestGeneratedTokensKeepIdentityIsolation(t *testing.T) {
 	initTestJWT(time.Hour)
-	userToken, err := GenerateUserToken(&dto.UserBaseDTO{ID: 17, TokenVersion: 4})
+	userToken, err := GenerateUserToken(&TokenIdentity{ID: 17, TokenVersion: 4})
 	if err != nil {
 		t.Fatal("failed to generate user test token")
 	}
-	adminToken, err := GenerateAdminToken(&dto.AdminBaseDTO{ID: 17, TokenVersion: 4})
+	adminToken, err := GenerateAdminToken(&TokenIdentity{ID: 17, TokenVersion: 4})
 	if err != nil {
 		t.Fatal("failed to generate admin test token")
 	}

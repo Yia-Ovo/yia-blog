@@ -1,7 +1,6 @@
 import { weatherMessages } from './weather'
 import { dailyQuoteMessages } from './dailyQuote'
 import { useSyncExternalStore } from 'react'
-import { novelMessages } from './novel'
 import { commonMessages } from './common'
 import { publicMessages } from './public'
 
@@ -11,11 +10,11 @@ export const localeNames: Record<Locale, string> = { 'zh-CN': '中文', en: 'Eng
 export const localeStorageKey = 'yia.locale'
 export type MessageTranslations = { en: string; ja: string; vi: string }
 export type MessageDictionary = Record<string, MessageTranslations>
-export type MessageModule = 'news' | 'ai' | 'ai-workspace' | 'ai-study' | 'homeUpdates' | 'account' | 'accountManagement' | 'editor'
-const moduleOrder: readonly MessageModule[] = ['news', 'ai', 'ai-workspace', 'ai-study', 'homeUpdates', 'account', 'accountManagement', 'editor']
+export type MessageModule = 'novel' | 'news' | 'ai' | 'ai-workspace' | 'ai-study' | 'homeUpdates' | 'account' | 'accountManagement' | 'editor'
+const moduleOrder: readonly MessageModule[] = ['novel', 'news', 'ai', 'ai-workspace', 'ai-study', 'homeUpdates', 'account', 'accountManagement', 'editor']
 const registeredMessages = new Map<MessageModule, MessageDictionary>()
 const coreMessages: MessageDictionary = {
-  ...dailyQuoteMessages, ...weatherMessages, ...novelMessages, ...publicMessages, ...commonMessages,
+  ...dailyQuoteMessages, ...weatherMessages, ...publicMessages, ...commonMessages,
 }
 export const messages: MessageDictionary = Object.assign(Object.create(null), coreMessages)
 export function isLocale(value: unknown): value is Locale {

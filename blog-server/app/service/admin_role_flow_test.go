@@ -1,12 +1,11 @@
 package service
 
 import (
-	"blog-server/api/dto"
+	appcommand "blog-server/app/command"
 	"blog-server/common"
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainsvc "blog-server/domain/service"
-	"blog-server/infra/model"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,13 +47,13 @@ type staleRoleProfileCache struct {
 	reads int
 }
 
-func (r *staleRoleProfileCache) GetAdminFromRedis(context.Context, uint64) (*model.AdminModel, error) {
+func (r *staleRoleProfileCache) GetAdminFromRedis(context.Context, uint64) (*do.AdminDO, error) {
 	r.reads++
-	return &model.AdminModel{ID: 2, Role: 0, Status: 1}, nil
+	return &do.AdminDO{ID: 2, Role: 0, Status: 1}, nil
 }
 
 func TestAdminProfileUsesLivePermissionsAndExcludesCredentials(t *testing.T) {
-	accounts := &adminFlowRepo{admins: map[uint64]*model.AdminModel{2: {ID: 2, Role: 1, Status: 1, TokenVersion: 9, Password: "private-hash"}}}
+	accounts := &adminFlowRepo{admins: map[uint64]*do.AdminDO{2: {ID: 2, Role: 1, Status: 1, TokenVersion: 9, Password: "private-hash"}}}
 	cache := &staleRoleProfileCache{}
 	app := NewAdminAppService(roleFlowDomain(accounts, &roleFlowAuditRepo{accounts: accounts, owner: 1}), cache)
 	profile, err := app.GetAdminInfo(context.Background(), 2)
@@ -74,7 +73,7 @@ func TestAdminStatusAppRevokesOnlyChangedCommittedTarget(t *testing.T) {
 		changed  bool
 	}{{"change", 1, nil, true}, {"unchanged", 0, nil, false}, {"audit failure", 1, errors.New("audit failed"), false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			accounts := &adminFlowRepo{admins: map[uint64]*model.AdminModel{1: {ID: 1, Role: 0, Status: 1}, 2: {ID: 2, Role: 1, Status: tc.current, TokenVersion: 9}}}
+			accounts := &adminFlowRepo{admins: map[uint64]*do.AdminDO{1: {ID: 1, Role: 0, Status: 1}, 2: {ID: 2, Role: 1, Status: tc.current, TokenVersion: 9}}}
 			cache := &adminFlowCache{}
 			app := NewAdminAppService(roleFlowDomain(accounts, &roleFlowAuditRepo{accounts: accounts, owner: 1, err: tc.auditErr}), cache)
 			err := app.UpdateAdminStatus(context.Background(), 1, 2, 0)
@@ -94,11 +93,11 @@ func TestAdminStatusAppRevokesOnlyChangedCommittedTarget(t *testing.T) {
 func TestLegacyAdminAppEntryCannotBypassOwner(t *testing.T) {
 	app := NewAdminAppService(nil, nil)
 	role := 1
-	_, err := app.CreateAdmin(context.Background(), &dto.AdminCreateReq{AdminName: "newadmin", Password: "Password123", Role: &role})
+	_, err := app.CreateAdmin(context.Background(), &appcommand.AdminCreateCommand{AdminName: "newadmin", Password: "Password123", Role: &role})
 	if errno, ok := err.(common.Errno); !ok || errno.Code != common.PermissionDeniedErr.Code {
 		t.Fatalf("legacy create: %v", err)
 	}
-	_, err = app.ListAdmin(context.Background(), &dto.AdminListReq{Page: 1, PageSize: 10})
+	_, err = app.ListAdmin(context.Background(), &appcommand.AdminListCommand{Page: 1, PageSize: 10})
 	if errno, ok := err.(common.Errno); !ok || errno.Code != common.PermissionDeniedErr.Code {
 		t.Fatalf("legacy list: %v", err)
 	}
@@ -106,7 +105,7 @@ func TestLegacyAdminAppEntryCannotBypassOwner(t *testing.T) {
 
 func TestAdminProfileRejectsLegacyRolesBeforeUsingStaleCache(t *testing.T) {
 	for _, role := range []int{2, 3} {
-		accounts := &adminFlowRepo{admins: map[uint64]*model.AdminModel{2: {ID: 2, Role: role, Status: 1}}}
+		accounts := &adminFlowRepo{admins: map[uint64]*do.AdminDO{2: {ID: 2, Role: role, Status: 1}}}
 		cache := &staleRoleProfileCache{}
 		app := NewAdminAppService(roleFlowDomain(accounts, &roleFlowAuditRepo{accounts: accounts, owner: 1}), cache)
 		profile, err := app.GetAdminInfo(context.Background(), 2)

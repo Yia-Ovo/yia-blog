@@ -13,7 +13,7 @@ $bridgeDirectory = Join-Path $localDirectory 'Yia\CodexBridge'
 $proxyRoot = Join-Path $bridgeDirectory 'desktop-proxy'
 $registryDirectory = Join-Path $proxyRoot 'registry'
 $devicePath = Join-Path $bridgeDirectory 'device.json'
-$payloadNames = @('DesktopProxyLauncher.cs', 'stdio_proxy.py', 'prepare-desktop-proxy.ps1', 'install-desktop-proxy.ps1', 'DesktopProxyLauncher.exe', 'launcher.json')
+$payloadNames = @('DesktopProxyLauncher.cs', 'stdio_proxy.py', 'stdio_protocol.py', 'stdio_router.py', 'stdio_native.py', 'stdio_io.py', 'stdio_output.py', 'prepare-desktop-proxy.ps1', 'install-desktop-proxy.ps1', 'DesktopProxyLauncher.exe', 'launcher.json')
 
 function Assert-SafeTarget([string]$Path, [string]$Root) {
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')

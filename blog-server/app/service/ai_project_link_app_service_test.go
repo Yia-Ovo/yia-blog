@@ -5,7 +5,6 @@ import (
 	"blog-server/domain/do"
 	"blog-server/domain/repo"
 	domainservice "blog-server/domain/service"
-	"blog-server/infra/model"
 	infrarepo "blog-server/infra/repo"
 	"bytes"
 	"context"
@@ -17,10 +16,10 @@ import (
 
 type projectLinkTestAdmins struct {
 	repo.AdminMysqlRepo
-	items map[uint64]*model.AdminModel
+	items map[uint64]*do.AdminDO
 }
 
-func (r *projectLinkTestAdmins) FindAdminByID(_ context.Context, id uint64) (*model.AdminModel, error) {
+func (r *projectLinkTestAdmins) FindAdminByID(_ context.Context, id uint64) (*do.AdminDO, error) {
 	if item, ok := r.items[id]; ok {
 		copied := *item
 		return &copied, nil
@@ -31,7 +30,7 @@ func (r *projectLinkTestAdmins) FindAdminByID(_ context.Context, id uint64) (*mo
 func setupProjectLinkAppTest(t *testing.T) (*AIProjectLinkAppService, *projectLinkTestAdmins, string, string, *time.Time) {
 	t.Helper()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	admins := &projectLinkTestAdmins{items: map[uint64]*model.AdminModel{
+	admins := &projectLinkTestAdmins{items: map[uint64]*do.AdminDO{
 		1: {ID: 1, Status: consts.AdminStatusEnabled, Role: consts.AdminRoleSuper, TokenVersion: 3},
 		2: {ID: 2, Status: consts.AdminStatusEnabled, Role: consts.AdminRoleNormal, TokenVersion: 1},
 	}}

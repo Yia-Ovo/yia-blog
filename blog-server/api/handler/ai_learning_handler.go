@@ -1,9 +1,9 @@
 package handler
 
 import (
+	"blog-server/api/convert"
 	"blog-server/api/dto"
 	"blog-server/common"
-	"blog-server/common/utils/convert"
 	"blog-server/domain/do"
 	"github.com/gin-gonic/gin"
 )
