@@ -142,6 +142,8 @@
 .ai-messages { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 12px 36px 6px; overscroll-behavior: contain; overflow-anchor: none; }
 .ai-message-content { min-width: 0; min-height: 100%; display: flex; flex-direction: column; transition: opacity 140ms ease; }
 .ai-message-content[data-switching="true"] { opacity: .52; pointer-events: none; }
+.ai-message-content[data-ready="true"] { animation: ai-message-content-ready 180ms ease-out; }
+@keyframes ai-message-content-ready { from { opacity: .45; } to { opacity: 1; } }
 .ai-switch-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 92%, var(--bg)); color: var(--muted-strong); font: 500 11px/1.4 var(--mono); box-shadow: var(--shadow); pointer-events: none; }
 .ai-chat-progress { position: absolute; inset: 0 0 auto; z-index: 1; height: 2px; background: var(--accent-strong); transform: scaleX(0); transform-origin: left; pointer-events: none; }
 .ai-messages:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -4px; }
@@ -335,7 +337,7 @@
 .ai-input-prompt { flex-shrink: 0; padding: 12px 0 0 11px; font: 700 13px/1.8 var(--mono); color: var(--cli-prompt); user-select: none; }
 .ai-composer textarea { display: block; flex: 1; min-width: 0; width: 100%; min-height: 54px; max-height: 160px; resize: none; padding: 11px 12px 6px 6px; border: 0; border-radius: 10px; outline: none; background: transparent; color: var(--text); font: 13px/1.8 var(--sans); }
 .ai-input-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 6px 2px 8px; margin-top: 4px; border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
-.ai-input-actions > span { font: 400 10px/1.4 var(--mono); color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-input-actions > span:not(.ai-model-picker) { font: 400 10px/1.4 var(--mono); color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-input-toggles { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .ai-input-submit { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .ai-input-status { font: 400 11px/1.4 var(--mono); color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

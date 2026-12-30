@@ -6,7 +6,7 @@ import UiIcon from './UiIcon'
 import AIAttachmentMenu from './AIAttachmentMenu'
 import AIBridgeAttachmentDraft from './AIBridgeAttachmentDraft'
 import AIActionHint from './AIActionHint'
-import AITransientNotice from './AITransientNotice'
+import AIComposerHintSlot from './AIComposerHintSlot'
 
 type AttachmentComposer = ReturnType<typeof useAIAttachmentComposer>
 interface Props {
@@ -83,13 +83,12 @@ export default function AIWorkspaceComposer({
                   </div>
                 </div>
               </div>
-              <p className="ai-composer-hint ai-composer-shortcut" role={modelBusy ? 'status' : undefined}>{modelBusy ? t('正在保存模型选择…') : t('回车发送，Shift + 回车换行。')}</p>
+              <AIComposerHintSlot hint={modelBusy ? t('正在保存模型选择…') : t('回车发送，Shift + 回车换行。')} shortcut hintRole={modelBusy ? 'status' : undefined} notice={error || undefined} noticeKey={errorKey} />
               {(() => {
                 const activeNames = pasteNoticeNames.filter(name => originalMode ? bridgeAttachments.some(draft => draft.file.name === name) : attachments.some(item => item.name === name))
                 return activeNames.length > 0 && !error ? <p className="ai-composer-hint" role="status">{t('粘贴内容超过 4000 字，已自动封装为附件 {name}。', { name: activeNames.join(', ') })}</p> : null
               })()}
               {!!attachments.length && <p className="ai-composer-hint">{t('附件随对话保存，并发送给模型服务。')}</p>}
               {localThreadID && <p className="ai-composer-hint">{t(originalMode ? bridgeFilesWaiting ? '原文件随消息发送到电脑；电脑离线时会排队等待。' : '电脑在线可操作项目；离线 API 只回答，不会修改电脑文件。' : '网页副本由网站模型回答，不会同步到 Codex 原聊天。')}</p>}
-              {error && <AITransientNotice key={errorKey} message={error} />}
             </form>
 }

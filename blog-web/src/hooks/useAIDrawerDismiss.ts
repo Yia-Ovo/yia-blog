@@ -11,16 +11,18 @@ export default function useAIDrawerDismiss(source: RefObject<HTMLElement | null>
     alive.current = true
     return () => { alive.current = false; for (const item of running.current) { item.animation.cancel(); item.cleanup() }; running.current.clear() }
   }, [])
-  return useCallback(() => {
+  return useCallback((onSettled?: () => void) => {
+    let settled = false
+    const settle = () => { if (settled) return; settled = true; onSettled?.() }
     const node = source.current
-    if (!node) return
+    if (!node) { settle(); return }
     const chat = node.closest('.ai-chat')
     const anchor = chat?.querySelector<HTMLElement>('.ai-workspace-tools > summary, .ai-project-controls-toggle')
-    if (!anchor) return
+    if (!anchor) { settle(); return }
     if (node.contains(document.activeElement)) anchor.focus({ preventScroll: true })
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof node.animate !== 'function') return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof node.animate !== 'function') { settle(); return }
     const box = node.getBoundingClientRect(), end = anchor.getBoundingClientRect()
-    if (!box.width || !box.height || !end.width || !end.height) return
+    if (!box.width || !box.height || !end.width || !end.height) { settle(); return }
     const ghost = node.cloneNode(true) as HTMLElement, style = getComputedStyle(node)
     ghost.classList.add('ai-drawer-ghost'); ghost.removeAttribute('id'); ghost.removeAttribute('role'); ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true
     for (const child of ghost.querySelectorAll('[id]')) child.removeAttribute('id')
@@ -40,13 +42,15 @@ export default function useAIDrawerDismiss(source: RefObject<HTMLElement | null>
       { transform: `translate(${x}px, ${y}px) scale(${iconScale})`, opacity: .95, offset: .9, easing: 'ease-out' },
       { transform: `translate(${x}px, ${y}px) scale(${iconScale * .08})`, opacity: 0 },
     ], { duration: 650, fill: 'forwards' }) }
-    catch { ghost.remove(); return }
+    catch { ghost.remove(); settle(); return }
     const item: Motion = { animation, cleanup: () => { ghost.remove(); running.current.delete(item) } }
     running.current.add(item)
-    animation.oncancel = item.cleanup
+    animation.oncancel = () => { item.cleanup(); if (alive.current) settle() }
     animation.onfinish = () => {
       item.cleanup()
-      if (!alive.current || !anchor.isConnected || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+      if (!alive.current) return
+      settle()
+      if (!anchor.isConnected || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
       let pulse: Animation
       try { pulse = anchor.animate([
         { transform: 'scale(1)', boxShadow: '0 0 0 0 transparent' },

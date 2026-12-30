@@ -271,6 +271,7 @@ export const aiMessages: Record<string, { en: string; ja: string; vi: string }> 
   '今日已用 {used} / {limit}': { en: 'Used today {used} / {limit}', ja: '本日使用 {used} / {limit}', vi: 'Hôm nay đã dùng {used} / {limit}' },
   '今日已用 {used} 次，剩余 {remaining} 次': { en: '{used} used today, {remaining} remaining', ja: '本日 {used} 回使用、残り {remaining} 回', vi: 'Hôm nay đã dùng {used} lần, còn {remaining} lần' },
   '正在读取对话…': { en: 'Loading conversations…', ja: '会話を読み込み中…', vi: 'Đang tải cuộc trò chuyện…' },
+  '对话暂未加载，正在自动重试…': { en: 'Conversation has not loaded. Retrying automatically…', ja: '会話をまだ読み込めていません。自動再試行中…', vi: 'Chưa tải được cuộc trò chuyện. Đang tự động thử lại…' },
   '历史对话': { en: 'Conversations', ja: '会話履歴', vi: 'Lịch sử trò chuyện' },
   '新建对话': { en: 'New conversation', ja: '新しい会話', vi: 'Cuộc trò chuyện mới' },
   '删除对话': { en: 'Delete conversation', ja: '会話を削除', vi: 'Xóa cuộc trò chuyện' },

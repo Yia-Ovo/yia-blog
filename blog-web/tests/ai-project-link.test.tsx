@@ -131,6 +131,37 @@ it('keeps the project reading icon and input draft while hiding and restoring it
   expect(requests).toEqual([])
 })
 
+it('puts a failed project send into the shortcut slot without adding a hint row', async () => {
+  await openChat()
+  const originalFetch = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
+    if (String(url).endsWith('/send')) throw new Error('项目发送失败')
+    return originalFetch(url, options)
+  }))
+  const form = document.querySelector<HTMLFormElement>('#project-link-composer')!
+  const slot = form.querySelector('.ai-composer-hint-slot')!
+  const shortcut = slot.querySelector('.ai-composer-shortcut')!
+  const hintCount = form.querySelectorAll('.ai-composer-hint').length
+  expect(shortcut.hasAttribute('hidden')).toBe(false)
+  fireEvent.change(form.querySelector('#project-link-input')!, { target: { value: '失败的项目输入' } })
+  fireEvent.submit(form)
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('暂时连接不上服务'))
+  expect(screen.getByRole('alert').closest('.ai-composer-hint-slot')).toBe(slot)
+  expect(shortcut.hasAttribute('hidden')).toBe(true)
+  expect(form.querySelectorAll('.ai-composer-hint')).toHaveLength(hintCount)
+})
+
+it('groups the cloud model picker with the send control like the main composer', async () => {
+  render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onContinueCloud={() => {}} modelOptions={[{ id: 'sol', name: 'Sol', model: 'gpt-5-sol' }]} />)
+  await screen.findByText('Question 1')
+  const actions = document.querySelector('#project-link-composer .ai-input-actions')!
+  const meta = actions.querySelector('.ai-project-link-composer-meta')!
+  const submit = actions.querySelector('.ai-input-submit')!
+  expect(submit.querySelector('.ai-model-picker')).not.toBeNull()
+  expect(submit.querySelector('.ai-send')).not.toBeNull()
+  expect(Array.from(actions.children)).toEqual([meta, submit])
+})
+
 it('uses the regular chat toolbar order and exposes project controls from the overflow menu', async () => {
   render(<AIProjectLinkChat linkId={link.link_id} initialLink={state.link} onToggleReading={() => {}} />)
   await screen.findByText('Question 1')
