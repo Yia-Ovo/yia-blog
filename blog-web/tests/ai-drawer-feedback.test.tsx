@@ -38,18 +38,23 @@ it('shrinks proportionally into the icon, keeps the flight visible, then gives t
   expect(ghost.getAttribute('aria-hidden')).toBe('true'); expect(ghost.inert).toBe(true)
   expect(document.activeElement?.tagName).toBe('SUMMARY')
   const [frames, options] = animate.mock.calls[0]!
-  expect(options.duration).toBe(650)
+  expect(options.duration).toBe(860)
   expect(frames.every(frame => !/scale\([^)]*,/.test(String(frame.transform)))).toBe(true)
   expect(frames[2]!.opacity).toBe(1)
   const landing = frames.at(-2)!
   expect(landing.transform).toContain('translate(272px, -358px)')
+  expect(landing.offset).toBe(.76)
   const scale = Number(String(landing.transform).match(/scale\(([^)]+)\)/)![1])
   expect(700 * scale).toBeLessThan(44); expect(60 * scale).toBeLessThan(44)
+  expect(Number(String(frames.at(-1)!.transform).match(/scale\(([^)]+)\)/)![1])).toBeGreaterThan(scale * .3)
   expect(animate).toHaveBeenCalledOnce()
   act(() => animation.onfinish!())
   expect(document.querySelector('.ai-drawer-ghost')).toBeNull()
   expect(animate).toHaveBeenCalledTimes(2)
   expect(animate.mock.contexts[1]?.tagName).toBe('SUMMARY')
+  const [pulseFrames, pulseOptions] = animate.mock.calls[1]!
+  expect(pulseOptions.duration).toBe(420)
+  expect(pulseFrames[1]!.transform).toBe('scale(1.2)')
   act(() => pulse.onfinish!())
 })
 

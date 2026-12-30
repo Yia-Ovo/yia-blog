@@ -1,10 +1,9 @@
-/* 青白切换只渐变颜色与微光，正文和圆点保持原位置；两种状态共用时长。 */
+/* 青白切换只渐变颜色与微光，正文和圆点保持原位置；圆点保留呼吸动画，两种状态共用切换时长。 */
 .ai-page .ai-chat[data-answer-style] {
   --ai-style-duration: 1500ms;
   --ai-style-easing: cubic-bezier(.4, 0, .2, 1);
 }
-.ai-page .ai-chat[data-answer-style] .ai-answer :is(h1, h2, h3, h4, strong, .ai-lead-heading, .ai-lead-heading-inline, code, .ai-math),
-.ai-page .ai-chat[data-answer-style] .ai-style-dot {
+.ai-page .ai-chat[data-answer-style] .ai-answer :is(h1, h2, h3, h4, strong, .ai-lead-heading, .ai-lead-heading-inline, code, .ai-math) {
   animation: none;
 }
 .ai-page .ai-chat[data-answer-style] .ai-answer :is(h1, h2, h3, h4, strong, .ai-lead-heading, .ai-lead-heading-inline, .ai-option-label, a, code, .ai-math, .ai-math-block) {

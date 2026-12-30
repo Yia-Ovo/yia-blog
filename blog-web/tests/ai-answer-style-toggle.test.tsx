@@ -1,4 +1,5 @@
 import '../src/i18n/ai'
+import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AIAnswerStyleToggle from '../src/components/AIAnswerStyleToggle'
@@ -69,4 +70,13 @@ it('synchronizes browser storage events and exposes the current white switch sta
   expect(container.querySelector<HTMLElement>('.ai-chat')!.dataset.answerStyle).toBe('clean')
   expect(container.querySelector('.ai-style-toggle')!.getAttribute('aria-pressed')).toBe('true')
   expect(container.querySelector('.ai-style-toggle')!.getAttribute('aria-label')).toBe('切换为冰青微光排版')
+})
+
+it('keeps the style dot breathing while switching between the two answer styles', () => {
+  const styleCss = readFileSync('src/components/ai-answer-style.css', 'utf8')
+  const baseCss = readFileSync('src/views/ai.css', 'utf8')
+  expect(styleCss).not.toMatch(/\.ai-style-dot\s*\{[^}]*\banimation:\s*none/)
+  expect(baseCss).toContain('animation: ai-dot-breathe-teal 3.6s ease-in-out infinite')
+  expect(baseCss).toContain('animation-name: ai-dot-breathe-white')
+  expect(baseCss).toContain('.ai-style-toggle[aria-pressed="true"] .ai-style-dot { animation: none; transition: none; }')
 })

@@ -451,7 +451,7 @@ function AIWorkspace() {
     overview={overview} privateKnowledge={privateKnowledge} projectLinkID={projectLinkID} originalMode={originalMode}
     localThreadID={localThreadID} selected={selected} sending={sending} importBusy={importBusy} attachmentBusy={attachmentBusy}
     importsLoaded={importsLoaded} overviewRefreshError={overviewRefreshError} overviewRefreshBusy={overviewRefreshBusy}
-    importError={importError} importDirectoryError={importDirectoryError} modelOptions={modelOptions} entries={historyEntries}
+    importError={importError} importDirectoryError={importDirectoryError} suppressErrors={Boolean(error)} modelOptions={modelOptions} entries={historyEntries}
     onNewThread={() => choose('')} onSelectLink={openProjectLink} onSelectImport={id => { void readImport(id) }}
     onSelectWeb={choose} onRefreshOverview={() => { void refreshOverview() }}
   />

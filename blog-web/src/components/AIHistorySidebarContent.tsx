@@ -32,6 +32,7 @@ interface Props {
   overviewRefreshBusy: boolean
   importError: string
   importDirectoryError: string
+  suppressErrors?: boolean
   modelOptions: AIModelOption[]
   entries: AIHistoryEntry[]
   onNewThread: () => void
@@ -56,6 +57,7 @@ export default function AIHistorySidebarContent({
   overviewRefreshBusy,
   importError,
   importDirectoryError,
+  suppressErrors = false,
   modelOptions,
   entries,
   onNewThread,
@@ -115,8 +117,8 @@ export default function AIHistorySidebarContent({
       {historyRows}
       {!entries.length && <p className="ai-rail-empty">{t(!importsLoaded && overview.conversations.some(item => item.origin_import_id) ? '本地会话目录同步中…' : '你的对话会保存在这里。')}</p>}
     </AIHistoryList>
-    {overviewRefreshError && <div className="ai-overview-error"><p className="form-error" role="alert">{t('对话列表暂时无法刷新，已发送的消息已保留。')}</p><button type="button" className="ai-tool-button" disabled={overviewRefreshBusy || sending} onClick={onRefreshOverview}>{t('重新加载')}</button></div>}
-    {overview.private_knowledge_enabled && (importError || importDirectoryError) && <p className="form-error" role="alert">{importError || importDirectoryError}</p>}
+    {!suppressErrors && overviewRefreshError && <div className="ai-overview-error"><p className="form-error" role="alert">{t('对话列表暂时无法刷新，已发送的消息已保留。')}</p><button type="button" className="ai-tool-button" disabled={overviewRefreshBusy || sending} onClick={onRefreshOverview}>{t('重新加载')}</button></div>}
+    {!suppressErrors && overview.private_knowledge_enabled && (importError || importDirectoryError) && <p className="form-error" role="alert">{importError || importDirectoryError}</p>}
     <div className="ai-rail-footer"><span><i className="ai-status-dot" />{projectLinkID ? t('项目实时互通') : originalMode ? t('Codex 原聊天') : privateKnowledge ? t('已关联 {count} 份资料', { count: overview.knowledge_documents }) : t('通用聊天 · 未关联站主私有资料')}</span><small>{t(projectLinkID ? '指令同步到本机对话，按有序队列实时回流。' : originalMode ? '电脑在线时接续原聊天，离线时由服务器回复。' : '对话自动保存，可以跨设备继续。')}</small></div>
   </>
 }
