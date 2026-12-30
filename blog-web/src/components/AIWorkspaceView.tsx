@@ -59,6 +59,27 @@ export default function AIWorkspaceView({ state, refs, actions, fork, history, p
     markUserScroll, markScrollKey, markScrollbarScroll, setImagePreview } = actions
   const latestActions = useRef(actions)
   useLayoutEffect(() => { latestActions.current = actions }, [actions])
+  const scopeKey = selected || activeHistoryID || (sharedMode ? 'shared' : 'new')
+  const contentReady = !isSwitchingChat && Boolean(visibleMessages?.length)
+  const revealState = useRef({ scopeKey, ready: false })
+  const revealAnimation = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    const previous = revealState.current
+    revealState.current = { scopeKey, ready: contentReady }
+    if (!contentReady) {
+      revealAnimation.current?.cancel()
+      revealAnimation.current = null
+      return
+    }
+    if (previous.ready && previous.scopeKey === scopeKey) return
+    const node = messageContent.current
+    if (!node || typeof node.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    revealAnimation.current?.cancel()
+    revealAnimation.current = node.animate(
+      [{ opacity: .68 }, { opacity: 1 }],
+      { duration: 280, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+    )
+  }, [scopeKey, contentReady, messageContent])
   // 消息快照、流式、语言、模型与门禁变化才重建消息；输入/窗口变化复用现有节点。
   const labelsKey = visibleMessages?.map(message => {
     const streamModel = message.role === 'assistant' && message.status === 'pending' && liveStream?.conversationId === selected ? liveStream.modelKey : undefined
@@ -124,7 +145,7 @@ export default function AIWorkspaceView({ state, refs, actions, fork, history, p
               </div></details>
             </div>
             {studyStatus}
-            <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />{isSwitchingChat && !!visibleMessages?.length && !error && !importError && !forkError && <div className="ai-switch-bar" role="status"><LoadingIndicator label={t('正在切换对话…')} /></div>}<div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markScrollKey} onPointerDown={markScrollbarScroll} onPointerMove={markScrollbarScroll} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content" data-switching={isSwitchingChat && !error && !importError && !forkError ? 'true' : undefined} data-ready={!isSwitchingChat && !!visibleMessages?.length ? 'true' : undefined}>
+            <div className="ai-message-area"><div ref={chatProgress} className="ai-chat-progress" hidden aria-hidden="true" />{isSwitchingChat && !!visibleMessages?.length && !error && !importError && !forkError && <div className="ai-switch-bar" role="status"><LoadingIndicator label={t('正在切换对话…')} /></div>}<div ref={messagesPane} className="ai-messages" tabIndex={0} aria-label={t('聊天记录')} onScroll={scrollMessages} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={markScrollKey} onPointerDown={markScrollbarScroll} onPointerMove={markScrollbarScroll} aria-live="polite" aria-relevant="additions text"><div ref={messageContent} className="ai-message-content" data-switching={isSwitchingChat && !error && !importError && !forkError ? 'true' : undefined} data-ready={contentReady ? 'true' : undefined}>
               {leadingMessages}
               {messageItems}{!importUnavailable && queueRecords}<div ref={bottom} />
             </div></div><AIChatNavigator
@@ -132,8 +153,8 @@ export default function AIWorkspaceView({ state, refs, actions, fork, history, p
               contentRef={messageContent}
               mobileToolbarRef={navigationSlot}
               programmaticTopRef={lastProgrammaticTop}
-              contentKey={`${selected || activeHistoryID || (sharedMode ? 'shared' : 'new')}:${isSwitchingChat ? 'sw' : 'ok'}:${visibleMessages?.map(m => `${m.id}:${m.status}:${m.content.length}`).join('|') || ''}:${liveStream?.content.length || 0}`}
-              scopeKey={selected || activeHistoryID || (sharedMode ? 'shared' : 'new')} contentReady={!isSwitchingChat}
+              contentKey={`${scopeKey}:${isSwitchingChat ? 'sw' : 'ok'}:${visibleMessages?.map(m => `${m.id}:${m.status}:${m.content.length}`).join('|') || ''}:${liveStream?.content.length || 0}`}
+              scopeKey={scopeKey} contentReady={!isSwitchingChat}
               streaming={Boolean(hasPendingWebReply && liveStream?.content)}
               showLatest={showLatest}
               onJumpLatest={jumpToLatest}

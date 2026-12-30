@@ -110,7 +110,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-messages { scroll-behavior: auto; }
-  .ai-message-content[data-ready="true"] { animation: none; }
   .ai-prompts button, .ai-input-box, .ai-composer-toggle { transition: none; }
 }
 

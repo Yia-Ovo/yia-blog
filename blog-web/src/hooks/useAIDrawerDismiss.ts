@@ -29,19 +29,19 @@ export default function useAIDrawerDismiss(source: RefObject<HTMLElement | null>
     Object.assign(ghost.style, { left: box.left+'px', top: box.top+'px', width: box.width+'px', height: box.height+'px', margin: '0', background: style.backgroundColor, color: style.color, border: style.border, padding: style.padding, font: style.font })
     document.body.append(ghost)
     const x = end.left + end.width / 2 - box.left - box.width / 2, y = end.top + end.height / 2 - box.top - box.height / 2
-    // 路径先上提再转向图标；全程等比缩放，最后落入图标内部才淡出。
+    // 路径先上提再转向图标；全程等比缩放，落入图标后延长淡出让到达更从容。
     const progress = .52, curveX = x * .2, curveY = Math.min(-48, y * .7)
     const middleX = 2 * (1 - progress) * progress * curveX + progress * progress * x
     const middleY = 2 * (1 - progress) * progress * curveY + progress * progress * y
-    const iconScale = Math.min(.16, end.width * .72 / box.width, end.height * .72 / box.height)
+    const iconScale = Math.min(.22, end.width * .92 / box.width, end.height * .92 / box.height)
     let animation: Animation
     try { animation = ghost.animate([
       { transform: 'translate(0, 0) scale(1)', opacity: 1, easing: 'ease-out' },
-      { transform: 'translate(0, -6px) scale(.8)', opacity: 1, offset: .18, easing: 'cubic-bezier(.45, 0, .65, .35)' },
-      { transform: `translate(${middleX}px, ${middleY}px) scale(.46)`, opacity: 1, offset: .56, easing: 'cubic-bezier(.18, .65, .3, 1)' },
-      { transform: `translate(${x}px, ${y}px) scale(${iconScale})`, opacity: .95, offset: .9, easing: 'ease-out' },
-      { transform: `translate(${x}px, ${y}px) scale(${iconScale * .08})`, opacity: 0 },
-    ], { duration: 650, fill: 'forwards' }) }
+      { transform: 'translate(0, -6px) scale(.8)', opacity: 1, offset: .16, easing: 'cubic-bezier(.45, 0, .65, .35)' },
+      { transform: `translate(${middleX}px, ${middleY}px) scale(.48)`, opacity: 1, offset: .48, easing: 'cubic-bezier(.18, .65, .3, 1)' },
+      { transform: `translate(${x}px, ${y}px) scale(${iconScale})`, opacity: 1, offset: .76, easing: 'ease-out' },
+      { transform: `translate(${x}px, ${y}px) scale(${iconScale * .38})`, opacity: 0 },
+    ], { duration: 860, fill: 'forwards' }) }
     catch { ghost.remove(); settle(); return }
     const item: Motion = { animation, cleanup: () => { ghost.remove(); running.current.delete(item) } }
     running.current.add(item)
@@ -54,9 +54,9 @@ export default function useAIDrawerDismiss(source: RefObject<HTMLElement | null>
       let pulse: Animation
       try { pulse = anchor.animate([
         { transform: 'scale(1)', boxShadow: '0 0 0 0 transparent' },
-        { transform: 'scale(1.16)', boxShadow: '0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent)', offset: .4 },
+        { transform: 'scale(1.2)', boxShadow: '0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent)', offset: .4 },
         { transform: 'scale(1)', boxShadow: '0 0 0 0 transparent' },
-      ], { duration: 360, easing: 'ease-out' }) } catch { return }
+      ], { duration: 420, easing: 'ease-out' }) } catch { return }
       const received: Motion = { animation: pulse, cleanup: () => { running.current.delete(received) } }
       running.current.add(received)
       pulse.onfinish = received.cleanup; pulse.oncancel = received.cleanup
