@@ -110,6 +110,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-messages { scroll-behavior: auto; }
+  .ai-message-content[data-ready="true"] { animation: none; }
   .ai-prompts button, .ai-input-box, .ai-composer-toggle { transition: none; }
 }
 
@@ -130,6 +131,8 @@
   .ai-input-submit[data-model-busy="true"] .ai-model-picker { display: none; }
   .ai-input-submit[data-model-busy="true"] .ai-model-saving { display: inline; }
   .ai-composer-hint { margin-top: 4px; }
+  .ai-composer .ai-composer-hint-slot { margin-top: 4px; }
+  .ai-composer .ai-composer-hint-slot .ai-transient-notice .icon-button::before { inset-block: -4px; }
   .ai-chat-toolbar { min-height: 44px; padding: 6px 18px; }
   .ai-sidebar { padding: 12px; }
   .ai-sidebar .ai-project-card, .ai-sidebar .ai-rail-footer small { display: none; }

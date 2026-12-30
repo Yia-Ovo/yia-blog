@@ -12,7 +12,7 @@ import AIAnswerContent from './AIAnswerContent'
 import AIMessageActions from './AIMessageActions'
 import UiIcon from './UiIcon'
 import LoadingIndicator from './LoadingIndicator'
-import AITransientNotice from './AITransientNotice'
+import AIComposerHintSlot from './AIComposerHintSlot'
 import { projectInputStatusText } from '../lib/aiProjectStatus'
 import './ai-project-link.css'
 import useAIProjectScrollFollow from '../hooks/useAIProjectScrollFollow'
@@ -442,17 +442,21 @@ export default function AIProjectLinkChat({ linkId, adminToken = '', initialLink
             {activeLink ? `${engineLabel} · ${t(activeLink.enabled ? (activeLink.online ? '互通在线' : '互通离线') : '互通已关闭')}` : t('项目双端互通')}
             {connected && activeLink?.enabled ? ` · ${t('实时流已连接')}` : ''}
           </span>
-          {onContinueCloud && modelOptions.length > 0 && <AIModelPicker value="" options={modelOptions} label={t('选择云端模型')} title={t('选择云端模型继续，保留原聊天和训练记录。')} unavailableLabel={t('云端模型')} disabled={busy || cloudBusy || Boolean(pending.current)} onChange={key => { void onContinueCloud(content, key) }} />}
-          <AIActionHint label={t(pending.current ? '重试原输入' : '发送项目输入')}><button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim() || cloudBusy}>
-            <UiIcon name="up" size={19} />
-          </button></AIActionHint>
+          <div className="ai-input-submit">
+            {onContinueCloud && modelOptions.length > 0 && <AIModelPicker value="" options={modelOptions} label={t('选择云端模型')} title={t('选择云端模型继续，保留原聊天和训练记录。')} unavailableLabel={t('云端模型')} disabled={busy || cloudBusy || Boolean(pending.current)} onChange={key => { void onContinueCloud(content, key) }} />}
+            <AIActionHint label={t(pending.current ? '重试原输入' : '发送项目输入')}><button type="submit" className="ai-send" aria-label={t(pending.current ? '重试原输入' : '发送项目输入')} disabled={!canSend || !content.trim() || cloudBusy}>
+              <UiIcon name="up" size={19} />
+            </button></AIActionHint>
+          </div>
         </div>
       </div>
-      {pending.current && <p className="ai-composer-hint">{t('上次发送结果尚未确认，重试将保留原请求编号与正文。')}</p>}
-      {detail && !detail.link.enabled && <p className="ai-composer-hint">{t('互通已关闭，历史保留，不能发送新输入。')}</p>}
-      {!pending.current && detail?.link.enabled && <p className="ai-composer-hint ai-composer-shortcut">{t('回车发送，Shift + 回车换行。')}</p>}
+      <AIComposerHintSlot
+        hint={pending.current ? t('上次发送结果尚未确认，重试将保留原请求编号与正文。') : detail && !detail.link.enabled ? t('互通已关闭，历史保留，不能发送新输入。') : detail?.link.enabled ? t('回车发送，Shift + 回车换行。') : null}
+        shortcut={!pending.current && Boolean(detail?.link.enabled)}
+        notice={cloudError || error || undefined}
+        noticeKey={`${linkId}:${errorVersion}:${cloudError || error}`}
+      />
       {cloudBusy && <p className="ai-composer-hint" role="status">{t('正在打开云端聊天…')}</p>}
-      {(cloudError || error) && <AITransientNotice key={`${linkId}:${errorVersion}:${cloudError || error}`} message={cloudError || error} />}
     </form>
   </div>
 }

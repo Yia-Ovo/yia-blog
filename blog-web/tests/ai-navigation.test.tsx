@@ -90,7 +90,7 @@ describe('extractChatOutline boundary rules', () => {
 })
 
 describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
-  it('A1: keeps prior web conversation dimmed while switching to uncached chat, blocks send during switch, and clears stale messages on error', async () => {
+  it('A1: keeps prior web conversation dimmed while switching to uncached chat, blocks send during switch, then replaces stale preview with a retry placeholder on error', async () => {
     let resolveA!: (value: Response) => void
     let resolveB!: (value: Response) => void
     let sendCalls = 0
@@ -132,12 +132,14 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
       await Promise.resolve()
     })
     expect(container.textContent).toContain('A 的回答')
+    expect(container.querySelector('.ai-message-content')?.getAttribute('data-ready')).toBe('true')
 
     // 切到未缓存会话 B：不白屏、不闪欢迎页，保持 A 淡化预览 + 顶部切换状态条，且禁止在切换中误发消息。
     await act(async () => { buttons[1]!.click() })
     expect(container.querySelector('.ai-empty')).toBeNull()
     expect(container.querySelector('.ai-workspace-navigation strong')?.textContent).toBe('会话 B')
     expect(container.querySelector('.ai-message-content')?.getAttribute('data-switching')).toBe('true')
+    expect(container.querySelector('.ai-message-content')?.hasAttribute('data-ready')).toBe(false)
     expect(container.querySelector('.ai-switch-bar')?.textContent).toContain('正在切换对话')
     expect(container.textContent).toContain('A 的回答')
 
@@ -151,7 +153,8 @@ describe('AI session switch anti-flicker boundaries (A1-A4)', () => {
       await Promise.resolve()
     })
     expect(container.textContent).not.toContain('A 的回答')
-    expect(container.querySelector('.ai-waiting')).toBeNull()
+    expect(container.querySelector('.ai-message-content')?.hasAttribute('data-ready')).toBe(false)
+    expect(container.querySelector('.ai-waiting')?.textContent).toContain('对话暂未加载，正在自动重试')
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('服务暂时不可用')
   })
 
