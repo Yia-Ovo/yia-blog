@@ -58,6 +58,7 @@ api/handler ─▶ app/service ─▶ domain/service ─▶ domain/repo (接口)
 - **源码先行（零幻觉铁律）**：回答架构细节、故障行为、代码行号或验证结论前，必须先读取真实源码与命令输出；严禁凭记忆猜参数或把未实现演进方案说成已落地。
 - **最小修改与工作区保护**：仅改当前任务涉及代码，不重构无关模块；任务前先看 `git status --short --branch`，默认保留所有本地改动；禁止未经允许执行 `git reset --hard`、`git checkout -- .`、`git restore .`。发现其他会话正在并发编辑同一工作区时，先停下来汇报，不混打半成品。
 - **精准提交与保密**：只 `git add -- <本次任务文件>`，提交前核对 `git diff --cached --name-status`；绝不提交 `config/config.*.yaml`、`.env`、`.private/`、`.agents/` 与临时产物；仅在用户明确要求时 `commit` / `push` / 部署生产。
+- **主分支协作**：任务改动在独立分支完成，通过 PR 合并到 `main`；必须通过 `release-guards.yml` 展开的全部 9 项检查，并基于最新主分支验证。个人仓库不要求额外审批人；防删除、防强推和无 bypass 规则继续保留。提交、推送和合并遵守用户当前授权范围。
 - **Worktree 接力**：接手中断的 worktree 前检查 `git worktree list --porcelain`、`git status`、`git log --oneline -5`、`git diff --stat`；合并时优先保留当前工作区未提交改动。
 - **证据优先**：改动后在对应模块运行真实 `go vet` / `go test` / `npm test` / `npm run build` 并如实汇报；环境阻塞时如实说明，不声称通过。
 
