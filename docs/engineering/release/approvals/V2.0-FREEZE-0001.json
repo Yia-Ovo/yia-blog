@@ -1,0 +1,108 @@
+{
+  "schema": "yia.engineering.freeze-approval/v1",
+  "approval_id": "V2.0-FREEZE-0001",
+  "subject": "Yia Engineering V2.0 正式版本冻结（当前定向修正后的冻结草案）",
+  "approver": "Yia-Ovo",
+  "approver_role": "repository owner",
+  "approved_on": "2027-01-01",
+  "approval_source": {
+    "type": "owner_instruction",
+    "channel": "正式冻结交付会话中的所有者明确授权",
+    "github_review": null,
+    "url": null,
+    "signature": null,
+    "statement": "仓库所有者已于 2027-01-01 明确批准：\n- Yia Engineering V2.0 按当前定向修正后的冻结草案正式冻结。\n- scope-guard 独立审批，暂不授权实现。",
+    "note": "本条是所有者正式授权内容的事实转录；不是 GitHub review、评论链接或密码学签名。"
+  },
+  "approval_decision": {
+    "freeze": "APPROVED",
+    "finalization_authorized": true,
+    "scope_guard_separate_approval_required": true,
+    "scope_guard_implementation_authorized": false,
+    "scope_guard_enabled": false,
+    "tag_authorized": false,
+    "workflow_or_ruleset_or_hooks_change_authorized": false,
+    "codeowners_or_required_reviewer_change_authorized": false,
+    "production_action_authorized": false
+  },
+  "release_baseline": {
+    "repository": "Yia-Ovo/yia-blog",
+    "branch": "main",
+    "commit": "e34f24f2636f71a53cc6ac4329dccfa969e17d52",
+    "tree": "d54e2f849f28bcd1936030ec776d97aed288eb9c"
+  },
+  "owner_approved_draft_sha256": {
+    "ENGINEERING_V2_SCOPE_FREEZE.md": "a82d9ed540ec8a047d3f3d3d52aca64383cec74f868a6104d4c5dc41123c2fc2",
+    "ENGINEERING_V2_CHANGE_CONTROL.md": "f714ffae88342ce68399a7a256e0cf20aaec5e4d0b787205867dd283487e7acc",
+    "ENGINEERING_V2_RELEASE_MANIFEST.json": "522ada3857800c260379dc08de7984795a378682f408f16b20bcac2649dd0e13",
+    "ENGINEERING_V2_FREEZE_ACCEPTANCE.md": "5284229bc06b3f23eb7dbe8be3145cfe77f3b4f9cb62f020e47356b3f5b037b6"
+  },
+  "finalized_documents": [
+    {
+      "path": "docs/engineering/release/ENGINEERING_V2_SCOPE_FREEZE.md",
+      "role": "批准的范围冻结最终版本",
+      "sha256": "52afd58f1d8ce8a4e921e3bc394574d7b8778aac02b14189879803b3c7269ef4",
+      "bytes": 17786
+    },
+    {
+      "path": "docs/engineering/release/ENGINEERING_V2_CHANGE_CONTROL.md",
+      "role": "批准的变更控制最终版本",
+      "sha256": "d6a4287d91b5f1150c0c044c3138ecaa49322d20bceb9345d662fb31d6d69b08",
+      "bytes": 23498
+    },
+    {
+      "path": "docs/engineering/release/ENGINEERING_V2_RELEASE_MANIFEST.json",
+      "role": "批准的发布清单最终版本",
+      "sha256": "88fdde604e957d0df1f1da8afc34e902b9da46e2f3aaf4a873535ee3ed99f0a9",
+      "bytes": 408569
+    },
+    {
+      "path": "docs/engineering/release/ENGINEERING_V2_FREEZE_ACCEPTANCE.md",
+      "role": "批准的冻结验收记录最终版本",
+      "sha256": "a04da5a9abfeb6bf6c31825db53275dabc2083d2de77797ae30323e9de1bacad",
+      "bytes": 25981
+    }
+  ],
+  "manifest_sha256": "88fdde604e957d0df1f1da8afc34e902b9da46e2f3aaf4a873535ee3ed99f0a9",
+  "effectivity": {
+    "condition": "随包含四份冻结文件的独立治理 PR 合并后生效",
+    "release_baseline_unchanged_by_governance_merge": true,
+    "external_merge_and_ci_evidence": "治理 PR 的 GitHub 合并记录、合并后 main 的 push 运行及最终交付清单记录；本批准记录不预填未发生的合并事实。"
+  },
+  "finalization": {
+    "finalized_on": "2027-01-01",
+    "recorded_at": "2027-01-01T04:23:26+08:00",
+    "recorded_by": "AI agent (DeepSeek Harness) under explicit owner instruction",
+    "changes": "仅将四份已批准草案定稿为 APPROVED/EFFECTIVE 状态，写入所有者、批准日期、批准来源与批准记录引用，更新最终 manifest SHA-256 引用与治理条款状态；未改变范围、分类、变更控制规则、批准边界、发布基线、1,471 文件清单、28 项改动或发布数据。",
+    "signature": null
+  },
+  "external_review_context": {
+    "freeze_plan": {
+      "path": "D:\\.review-commit-prep\\Yia_Engineering_V2_Freeze_Plan.md",
+      "sha256": "05e2d0065dfefae28aa13b4c4b983d549db313519346d7dccc684aa0bed897ee"
+    },
+    "correction_report": {
+      "path": "D:\\.review-commit-prep\\Yia_Engineering_V2_Freeze_Correction_Report.md",
+      "sha256": "04d478b4a73551e6526062c89afb9c7ff14f5f89a366ed6f008d079962773d14"
+    },
+    "final_independent_review_after_correction": {
+      "path": "D:\\.review-commit-prep\\Yia_Engineering_V2_Freeze_Final_Review_After_Correction.md",
+      "sha256": "7518c17cf70e73b963b2094dbc3508121d3e36af767f5b3c362564d8f97bb622"
+    }
+  },
+  "note": "本记录记录实际发生过的所有者批准事实及最终文件哈希；不声称所有者进行过 GitHub review，不包含所有者手写签名或任何密码学签名。任何对最终文件的后续修改须按变更控制另行取得所有者批准。",
+  "approval_context": {
+    "strong_validation_at_approval": {
+      "passed": 30,
+      "total": 31,
+      "only_failure": "main_repo_worktree_clean",
+      "failed_check_reason": "既有未跟踪本地目录（video-editing-skill/ 及评审时额外出现、晚于修正报告的 video-editing-runs/）使工作区不干净；二者不属于发布基线、清单或 V2.0 改动。",
+      "disclosure": "该结果按原样保留；不得表述为全部通过或工作区干净。"
+    },
+    "final_independent_review_after_correction": {
+      "path": "D:\\.review-commit-prep\\Yia_Engineering_V2_Freeze_Final_Review_After_Correction.md",
+      "sha256": "7518c17cf70e73b963b2094dbc3508121d3e36af767f5b3c362564d8f97bb622",
+      "recommendation": "approve formal freeze"
+    }
+  }
+}
