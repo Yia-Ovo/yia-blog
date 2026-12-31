@@ -23,7 +23,10 @@ META_LIMITS = {'FRONTEND-GATE.json': 4 << 20, 'BACKEND-BUILD.json': 8 << 20, 'SO
 MAX_METADATA_TOTAL = 12 << 20
 BINARIES = {'blog-server', 'bootstrap-admin', 'devcheck'}
 OPTIONAL_PROTECTED = ('/etc/yia-blog/ai-provider.env', '/etc/yia-blog/model-keys.env',
-                      '/etc/systemd/system/yia-blog.service.d/30-model-keys.conf')
+                      '/etc/systemd/system/yia-blog.service.d/30-model-keys.conf',
+                      '/etc/yia-blog/quote-service.env', '/etc/systemd/system/yia-blog.service.d/92-quote-provider.conf',
+                      '/etc/systemd/system/yia-blog-quote.service', '/etc/yia-blog/nginx-domain.conf',
+                      '/etc/yia-blog/nginx-https.conf', '/etc/yia-blog/nginx-loopback.conf')
 
 
 def require(condition, code):
@@ -102,7 +105,7 @@ def baseline(plan, operation):
         require(digest(server_path(path)) == expected, 'PROTECTED_FILE_DRIFT')
 
 
-def archive_manifest(path, release):
+def archive_manifest(path, release, *, expected_source=None):
     """完整核对成员集合与 SHA256SUMS，不让 tar 链接或额外文件进入目标目录。"""
     names, hashes, members, sizes, metadata, headers, total = set(), {}, [], {}, {}, {}, 0
     metadata_total = 0
@@ -161,11 +164,11 @@ def archive_manifest(path, release):
     require(expected and expected == {name: value for name, value in hashes.items() if name != 'SHA256SUMS'},
             'RELEASE_SUMS_MISMATCH')
     require({'blog-server', 'public/index.html'}.issubset(expected), 'RELEASE_CORE_FILES_MISSING')
-    verified_metadata(metadata, hashes, sizes, headers)
+    verified_metadata(metadata, hashes, sizes, headers, expected_source=expected_source)
     return hashes, members, total
 
 
-def verified_metadata(metadata, hashes, sizes, headers):
+def verified_metadata(metadata, hashes, sizes, headers, *, expected_source=None):
     """新部署必须绑定正式前后端证明；普通 sums 重算不能替代构建回执。"""
     require(set(metadata) == set(META_LIMITS) and BINARIES | {'public/favicon.svg'} <= set(hashes),
             'RELEASE_PROOF_REQUIRED')
@@ -178,6 +181,8 @@ def verified_metadata(metadata, hashes, sizes, headers):
     documents = {name: json.loads(raw, object_pairs_hook=pairs) for name, raw in metadata.items()}
     require(all(isinstance(value, dict) for value in documents.values()), 'RELEASE_METADATA_OBJECT')
     receipt, source, backend = (documents[name] for name in ('FRONTEND-GATE.json', 'SOURCE.json', 'BACKEND-BUILD.json'))
+    if expected_source is not None:
+        require(all(source.get(key) == value for key, value in expected_source.items()), 'RELEASE_SOURCE_IDENTITY')
     require(type(receipt.get('schema')) is int and receipt['schema'] == 1
             and receipt.get('status') == 'RELEASE_GATE_ENTRY_VERIFIED' and receipt.get('passed') is True,
             'RELEASE_FRONTEND_PROOF_INVALID')
@@ -443,7 +448,15 @@ def run_action(plan, operation, action, plan_sha, job_id, payload=None):
                 baseline(plan, operation)
             result = {'status': 'BASELINE_VERIFIED'}
         elif action == 'backup':
-            result = backup(plan, plan_sha)
+            if payload == {'resume': True}:
+                with locked():
+                    baseline(plan, 'deploy')
+                    checked_backup(plan, plan_sha)
+                result = {'status': 'BACKUP_OK'}
+            else:
+                result = backup(plan, plan_sha)
+        elif action == 'stream':
+            result = stream_archive(plan, plan_sha, job_id, payload['resume'])
         elif action in ('part', 'assemble'):
             result = upload(plan, plan_sha, payload)
         elif action == 'switch':

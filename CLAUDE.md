@@ -62,6 +62,10 @@ api/handler ─▶ app/service ─▶ domain/service ─▶ domain/repo (接口)
 - **Worktree 接力**：接手中断的 worktree 前检查 `git worktree list --porcelain`、`git status`、`git log --oneline -5`、`git diff --stat`；合并时优先保留当前工作区未提交改动。
 - **证据优先**：改动后在对应模块运行真实 `go vet` / `go test` / `npm test` / `npm run build` 并如实汇报；环境阻塞时如实说明，不声称通过。
 
+## 工程提效与接力
+
+默认单人执行，按 [任务分级与预算](tools/engineering/README.md) 选择检查范围。日志先定位再按需读原文，监控 CI 时绑定提交和运行次数。仅在用户明确要求并行时划分独立写入范围，统一复核。预算提醒、摘要和本机接力均不替代真实检查。
+
 ## Agent 发布流程与强制门禁
 
 完整操作标准见 [deploy/RELEASE_GUIDE.md](deploy/RELEASE_GUIDE.md)。核心铁律：

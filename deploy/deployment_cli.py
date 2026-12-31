@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""离线校验/生成部署与回滚操作；只有显式 --execute 才提交现有会话队列。"""
+"""默认离线生成。仅 --execute 允许提交现有会话，传输方式必须与审阅时相同。"""
 import argparse
 import base64
 import hashlib
@@ -14,7 +14,11 @@ import types
 import uuid
 
 HERE = Path(__file__).resolve().parent
-TOOL_NAMES = ('deployment_cli.py', 'deployment_remote.py', 'deployment_plan.py', 'deployment_transport.py')
+TOOL_NAMES = ('deployment_cli.py', 'deployment_remote.py', 'deployment_plan.py', 'deployment_transport.py',
+              'deployment_stream.py', 'deployment_sftp.py')
+STATUSES = {'baseline': 'BASELINE_VERIFIED', 'backup': 'BACKUP_OK', 'part': 'PART_OK',
+            'assemble': 'TARBALL_VERIFIED', 'stream': 'TARBALL_VERIFIED',
+            'switch': 'RELEASE_ACTIVATED', 'rollback': 'ROLLBACK_ACTIVATED'}
 CHUNK_BYTES, MAX_PARTS = 128 << 10, 1024
 MAX_ACTIONS = MAX_PARTS + 4
 MAX_SCRIPT_BYTES, MAX_PLAN_BYTES, MAX_MANIFEST_BYTES = 260000, 1 << 20, 1 << 20
@@ -84,7 +88,14 @@ def action_script(plan, operation, kind, plan_sha, job_id, payload):
     footer = '\nimport sys\nif __name__ == "__main__":\n    sys.exit(run_action('
     arguments = [plan, operation, kind, plan_sha, job_id, payload]
     footer += ', '.join('json.loads(' + repr(json.dumps(value, ensure_ascii=True)) + ')' for value in arguments) + '))\n'
-    script = SOURCES['deployment_remote.py'] + footer.encode('utf-8')
+    script = SOURCES['deployment_remote.py']
+    if kind == 'stream':
+        info = {'job_id': job_id, 'plan_sha256': plan_sha, 'sha256': plan['tarball_sha256'],
+                'stage': plan['stage_dir'], 'source': plan['tarball_path'], 'size': plan['tarball_bytes'],
+                'resume': payload['resume'], 'adapter': TOOL_HASHES['deploy/deployment_sftp.py']}
+        header = b'# YIA_SFTP_V1 ' + json.dumps(info, ensure_ascii=True).encode() + b'\n'
+        script = header + script + b'\n' + SOURCES['deployment_stream.py']
+    script += footer.encode('utf-8')
     PLAN.need(len(script) <= MAX_SCRIPT_BYTES, 'ACTION_SCRIPT_SIZE')
     return script
 
@@ -96,10 +107,8 @@ def rendered_action(plan, operation, kind, plan_sha, sequence, payload=None):
     job_id = str(time.time_ns()) + '-' + name + '.json'
     script = action_script(plan, operation, kind, plan_sha, job_id, payload)
     compile(script, name + '.py', 'exec', dont_inherit=True)
-    statuses = {'baseline': 'BASELINE_VERIFIED', 'backup': 'BACKUP_OK', 'part': 'PART_OK',
-                'assemble': 'TARBALL_VERIFIED', 'switch': 'RELEASE_ACTIVATED', 'rollback': 'ROLLBACK_ACTIVATED'}
     return {'name': name, 'file': name + '.py', 'sha256': PLAN.sha(script), 'job_id': job_id,
-            'kind': kind, 'read_only': kind == 'baseline', 'expected_status': statuses[kind]}, script
+            'kind': kind, 'read_only': kind == 'baseline', 'expected_status': STATUSES[kind]}, script
 
 
 def bundle_bytes(bundle, name):
@@ -107,7 +116,29 @@ def bundle_bytes(bundle, name):
     return PLAN.read(bundle / name, limit)
 
 
-def render(run, path, operation, output):
+def steps(plan, operation, mode):
+    PLAN.need(mode in ('queue', 'sftp', 'resume') and (operation == 'deploy' or mode == 'queue'),
+              'INVALID_TRANSFER_MODE')
+    yield 'baseline', None
+    if operation == 'rollback':
+        yield 'rollback', None
+        return
+    yield 'backup', {'resume': True} if mode == 'resume' else None
+    if mode == 'queue':
+        parts = 0
+        with PLAN.local(plan['tarball_path']).open('rb') as source:
+            for block in iter(lambda: source.read(CHUNK_BYTES), b''):
+                PLAN.need(parts < MAX_PARTS, 'ARCHIVE_PART_COUNT_LIMIT')
+                yield 'part', {'kind': 'part', 'index': parts, 'sha256': PLAN.sha(block),
+                               'data': base64.b64encode(block).decode('ascii')}
+                parts += 1
+        yield 'assemble', {'kind': 'assemble', 'parts': parts}
+    else:
+        yield 'stream', {'resume': mode == 'resume'}
+    yield 'switch', None
+
+
+def render(run, path, operation, output, mode='queue'):
     plan, raw = input_plan(run, path, operation)
     output = PLAN.local(output, directory=True, missing=True)
     PLAN.need(not output.exists() and output != run and output.is_relative_to(run), 'OUTPUT_EXISTS_OR_OUTSIDE_RUN')
@@ -121,26 +152,14 @@ def render(run, path, operation, output):
             stream.write(script)
         actions.append(action)
     try:
-        add('baseline')
-        if operation == 'rollback':
-            add('rollback')
-        else:
-            add('backup')
-            parts = 0
-            with PLAN.local(plan['tarball_path']).open('rb') as source:
-                for block in iter(lambda: source.read(CHUNK_BYTES), b''):
-                    PLAN.need(parts < MAX_PARTS, 'ARCHIVE_PART_COUNT_LIMIT')
-                    add('part', {'kind': 'part', 'index': parts, 'sha256': PLAN.sha(block),
-                                 'data': base64.b64encode(block).decode('ascii')})
-                    parts += 1
-            add('assemble', {'kind': 'assemble', 'parts': parts})
-            add('switch')
+        for kind, payload in steps(plan, operation, mode):
+            add(kind, payload)
         PLAN.need(PLAN.read(path, MAX_PLAN_BYTES) == raw, 'SOURCE_PLAN_CHANGED')
         PLAN.validate(plan, operation, run, REMOTE.archive_manifest)
         tools_unchanged()
         with (output / 'source-plan.json').open('xb') as stream:
             stream.write(raw)
-        manifest = {'schema': 1, 'status': 'DEPLOYMENT_RENDERED', 'operation': operation,
+        manifest = {'schema': 1, 'status': 'DEPLOYMENT_RENDERED', 'operation': operation, 'transport': mode,
                     'plan_sha256': plan_sha, 'tools': TOOL_HASHES, 'actions': actions,
                     'executed': False, 'production_state_verified': False}
         manifest_raw = PLAN.encoded(manifest).encode('utf-8')
@@ -161,12 +180,14 @@ def render(run, path, operation, output):
         raise
 
 
-def verify_bundle(run, path, operation, bundle):
+def verify_bundle(run, path, operation, bundle, mode='queue'):
     plan, raw = input_plan(run, path, operation)
     bundle = PLAN.local(bundle, directory=True)
     manifest = PLAN.document(bundle / 'manifest.json', MAX_MANIFEST_BYTES)
     PLAN.need(manifest.get('schema') == 1 and manifest.get('status') == 'DEPLOYMENT_RENDERED'
               and manifest.get('operation') == operation and manifest.get('tools') == TOOL_HASHES
+              and manifest.get('transport') == mode and manifest.get('executed') is False
+              and manifest.get('production_state_verified') is False
               and manifest.get('plan_sha256') == PLAN.sha(raw), 'BUNDLE_SOURCE_MISMATCH')
     PLAN.need(bundle_bytes(bundle, 'source-plan.json') == raw, 'BUNDLE_PLAN_CHANGED')
     actions = manifest.get('actions')
@@ -190,31 +211,13 @@ def verify_bundle(run, path, operation, bundle):
         PLAN.need(action['sha256'] == expected[action['file']], 'BUNDLE_SCRIPT_SHA')
     for name, digest in expected.items():
         PLAN.need(PLAN.sha(bundle_bytes(bundle, name)) == digest, 'BUNDLE_BYTES_CHANGED')
-    kinds = [action['kind'] for action in actions]
-    PLAN.need(kinds == ['baseline', 'rollback'] if operation == 'rollback' else
-              len(kinds) >= 5 and kinds[:2] == ['baseline', 'backup'] and kinds[-2:] == ['assemble', 'switch']
-              and set(kinds[2:-2]) == {'part'}, 'BUNDLE_ACTION_ORDER')
-    def payloads():
-        yield 'baseline', None
-        if operation == 'rollback':
-            yield 'rollback', None
-            return
-        yield 'backup', None
-        parts = 0
-        with PLAN.local(plan['tarball_path']).open('rb') as source:
-            for block in iter(lambda: source.read(CHUNK_BYTES), b''):
-                PLAN.need(parts < MAX_PARTS, 'ARCHIVE_PART_COUNT_LIMIT')
-                yield 'part', {'kind': 'part', 'index': parts, 'sha256': PLAN.sha(block),
-                               'data': base64.b64encode(block).decode('ascii')}
-                parts += 1
-        yield 'assemble', {'kind': 'assemble', 'parts': parts}
-        yield 'switch', None
     count = 0
-    for sequence, (kind, payload) in enumerate(payloads()):
+    for sequence, (kind, payload) in enumerate(steps(plan, operation, mode)):
         PLAN.need(sequence < len(actions), 'BUNDLE_ACTION_COUNT')
         action = actions[sequence]
         PLAN.need(action['kind'] == kind and action['name'].startswith('yia-' + operation + '-' + kind + '-%05d-' % sequence)
-                  and action['read_only'] is (kind == 'baseline'), 'BUNDLE_ACTION_POLICY')
+                  and action['expected_status'] == STATUSES[kind] and action['read_only'] is (kind == 'baseline'),
+                  'BUNDLE_ACTION_POLICY')
         script = action_script(plan, operation, kind, PLAN.sha(raw), action['job_id'], payload)
         PLAN.need(PLAN.read(bundle / action['file'], MAX_SCRIPT_BYTES) == script, 'BUNDLE_SCRIPT_NOT_FROM_PLAN')
         count += 1
@@ -231,23 +234,27 @@ def main(argv=None):
     parser.add_argument('--validate-only', action='store_true')
     parser.add_argument('--bundle-dir', type=Path)
     parser.add_argument('--session-dir', type=Path)
+    parser.add_argument('--transport', choices=('queue', 'sftp', 'resume'), default='queue')
     parser.add_argument('--execute', action='store_true')
     parser.add_argument('--timeout-seconds', type=int, default=420)
     args = parser.parse_args(argv)
+    PLAN.need(args.operation == 'deploy' or args.transport == 'queue', 'INVALID_TRANSFER_MODE')
     run = PLAN.local(args.run_dir, directory=True)
     PLAN.need(1 <= args.timeout_seconds <= 3600, 'EXECUTION_TIMEOUT_RANGE')
     if args.execute:
         PLAN.need(args.bundle_dir and args.session_dir and not args.validate_only and not args.output_dir,
                   'EXPLICIT_EXECUTION_NEEDS_REVIEWED_BUNDLE_AND_SESSION')
-        manifest = verify_bundle(run, args.plan, args.operation, args.bundle_dir)
+        manifest = verify_bundle(run, args.plan, args.operation, args.bundle_dir, args.transport)
         report = PLAN.local(args.bundle_dir, directory=True) / 'execution.json'
         PLAN.need(not report.exists(), 'EXECUTION_EVIDENCE_EXISTS')
+        results = []
         try:
-            results = TRANSPORT.execute(args.bundle_dir, manifest, args.session_dir, args.timeout_seconds)
+            TRANSPORT.execute(args.bundle_dir, manifest, args.session_dir, args.timeout_seconds, completed=results)
             value = {'status': 'DEPLOYMENT_EXECUTED', 'passed': True, 'results': results}
         except Exception as error:
-            value = {'status': 'DEPLOYMENT_EXECUTION_UNCONFIRMED', 'passed': False,
-                     'error_type': type(error).__name__, 'automatic_retry': False}
+            value = {'status': 'DEPLOYMENT_EXECUTION_UNCONFIRMED', 'passed': False, 'results': results,
+                     'error_type': type(error).__name__, 'automatic_retry': False,
+                     'code': str(error) if isinstance(error, TRANSPORT.ActionFailure) else 'ACTION_UNCONFIRMED'}
         with report.open('x', encoding='utf-8') as stream:
             stream.write(PLAN.encoded(value))
         print(PLAN.encoded(value), end='')
@@ -257,7 +264,8 @@ def main(argv=None):
         result = {'status': 'DEPLOYMENT_PLAN_VALIDATED', 'executed': False}
     else:
         PLAN.need(args.bundle_dir is None and args.session_dir is None, 'RENDER_DOES_NOT_USE_SESSION')
-        result = render(run, args.plan, args.operation, args.output_dir or run / (args.operation + '-bundle'))
+        result = render(run, args.plan, args.operation, args.output_dir or run / (args.operation + '-bundle'),
+                        args.transport)
     print(PLAN.encoded(result), end='')
     return 0
 

@@ -100,8 +100,21 @@ def validate(plan, operation, run, archive_check):
     need(archive.is_relative_to(run) and archive.name == plan['release_name'] + '.tar.gz', 'PLAN_ARCHIVE_OUTSIDE_RUN')
     need(type(plan['tarball_bytes']) is int and 1 <= plan['tarball_bytes'] <= 128 << 20
          and archive.stat().st_size == plan['tarball_bytes'], 'PLAN_ARCHIVE_SIZE')
-    raw = read(archive, 128 << 20)
-    need(raw and sha(raw) == plan['tarball_sha256'], 'PLAN_ARCHIVE_SHA')
+    before = archive.stat()
+    need(before.st_nlink == 1, 'LOCAL_INPUT_SIZE_OR_HARDLINK')
+    value = hashlib.sha256()
+    with archive.open('rb') as source:
+        remaining = plan['tarball_bytes']
+        while remaining:
+            block = source.read(min(1 << 20, remaining))
+            need(block, 'LOCAL_INPUT_CHANGED')
+            remaining -= len(block)
+            value.update(block)
+        need(not source.read(1), 'LOCAL_INPUT_CHANGED')
+    after = archive.stat()
+    need((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
+         (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns), 'LOCAL_INPUT_CHANGED')
+    need(value.hexdigest() == plan['tarball_sha256'], 'PLAN_ARCHIVE_SHA')
     hashes, _, _ = archive_check(archive, plan['release_name'])
     need(hashes['blog-server'] == plan['binary_sha256'] and hashes['public/index.html'] == plan['index_sha256'],
          'PLAN_ARCHIVE_IDENTITY')

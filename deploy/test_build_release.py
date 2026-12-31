@@ -1,6 +1,7 @@
 """运行真实 PowerShell 打包入口，验证缺回执和复制后篡改不能产生归档。"""
 import importlib.util
 import io
+import os
 import json
 from pathlib import Path
 import shutil
@@ -137,6 +138,7 @@ function global:git {{
         wrapper.write_text(code, encoding='utf-8-sig')
         return subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
                                'Bypass', '-File', str(wrapper)], cwd=self.repository,
+                              env={**os.environ, 'POWERSHELL_TELEMETRY_OPTOUT': '1'},
                               capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=45)
 
     def test_invalid_cdn_evidence_stops_before_backend_or_output(self):
