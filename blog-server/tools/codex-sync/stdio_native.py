@@ -8,8 +8,13 @@ import os
 from pathlib import Path
 import secrets
 import threading
+import time
 from typing import Callable
 from stdio_protocol import ProxyError
+
+_ATOMIC_REPLACE_ATTEMPTS = 8
+_ATOMIC_REPLACE_RETRY_SECONDS = 0.025
+_WINDOWS_REPLACE_SHARING_ERRORS = frozenset((5, 32))
 
 def protect(data, decrypt=False, *, platform=None):
     """protect 与桥接 DPAPI 格式相同，安装的独立代理无需加载桥接源码。"""
@@ -35,16 +40,36 @@ def protect(data, decrypt=False, *, platform=None):
     finally:
         kernel.LocalFree(target.data)
 
+def _replace_atomically(temporary, path):
+    """仅重试 Windows 文件共享冲突；次数耗尽或非共享错误时原样抛出。"""
+    for attempt in range(_ATOMIC_REPLACE_ATTEMPTS):
+        try:
+            os.replace(temporary, path)
+            return
+        except OSError as error:
+            transient = getattr(error, 'winerror', None) in _WINDOWS_REPLACE_SHARING_ERRORS
+            if not transient or attempt + 1 >= _ATOMIC_REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_ATOMIC_REPLACE_RETRY_SECONDS)
+
 def atomic_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
-    with temporary.open('w', encoding='utf-8') as stream:
-        os.chmod(temporary, 0o600)
-        json.dump(data, stream, ensure_ascii=False)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    try:
+        with temporary.open('w', encoding='utf-8') as stream:
+            os.chmod(temporary, 0o600)
+            json.dump(data, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _replace_atomically(temporary, path)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            # 清理失败不能覆盖导致发布失败的原始异常。
+            pass
+        raise
 
 class RegistryResource:
     """Registry 只拥有本 PID 的两个精确文件，清理不扫描其他 broker。"""
