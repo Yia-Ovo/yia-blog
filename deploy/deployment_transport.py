@@ -8,6 +8,10 @@ import uuid
 from .deployment_plan import document, encoded, local, need, read, sha
 
 
+class ActionFailure(ValueError):
+    """只携带已核对身份并过滤后的错误码。"""
+
+
 def session_ready(session, write=False):
     session = local(session, directory=True)
     state = document(session / 'server-session-state.json')
@@ -59,16 +63,31 @@ def collect(session, action, plan_sha, queued_at, timeout):
                 at = record.get('received_at')
                 need(type(at) in (int, float) and at >= queued_at, 'STALE_ACTION_RESULT')
                 need(record.get('exit_code') == job['exit_code'], 'ACTION_RESULT_EXIT_MISMATCH')
-                need(set(body) <= {'status', 'code', 'plan_sha256', 'job_id', 'at', 'read_only'}, 'UNEXPECTED_ACTION_OUTPUT')
+                allowed = {'status', 'code', 'plan_sha256', 'job_id', 'at', 'read_only'}
+                if action['kind'] == 'stream':
+                    allowed.update(('offset', 'sent_bytes', 'elapsed_ms'))
+                need(set(body) <= allowed, 'UNEXPECTED_ACTION_OUTPUT')
                 matching.append(body)
             if matching:
                 need(len(matching) == 1, 'AMBIGUOUS_ACTION_RESULT')
                 body = matching[0]
                 safe = {'job_id': action['job_id'], 'action': action['name'], 'exit_code': job['exit_code'],
-                        'status': body.get('status'), 'code': body.get('code'), 'script_sha256': action['sha256'],
+                        'status': body.get('status'), 'code': None, 'script_sha256': action['sha256'],
                         'plan_sha256': plan_sha}
-                need(job['exit_code'] == 0 and body.get('status') == action['expected_status'], 'ACTION_EXECUTION_FAILED')
+                if job['exit_code'] != 0:
+                    from .deployment_sftp import FAILURE_CODES
+                    reason = body.get('code')
+                    if action['kind'] == 'stream' and body.get('status') == 'ACTION_FAILED' and reason in FAILURE_CODES:
+                        raise ActionFailure(reason)
+                    raise ActionFailure('ACTION_EXECUTION_FAILED')
+                need(body.get('status') == action['expected_status'], 'ACTION_EXECUTION_FAILED')
+                if action['kind'] == 'stream':
+                    for key in ('offset', 'sent_bytes', 'elapsed_ms'):
+                        need(type(body.get(key)) is int and 0 <= body[key] <= 128 << 20, 'STREAM_METRIC')
+                        safe[key] = body[key]
                 return safe
+            if job['exit_code'] != 0:
+                raise ActionFailure('ACTION_RESULT_UNCONFIRMED')
         time.sleep(0.2)
     raise TimeoutError('ACTION_RESULT_TIMEOUT')
 
@@ -82,17 +101,22 @@ def atomic_manifest(path, raw):
     os.replace(temporary, path)
 
 
-def execute(bundle, manifest, session, timeout):
+def execute(bundle, manifest, session, timeout, *, completed=None):
     """不自动重试；队列、命令和失败回执保留，既有授权清单恢复原字节。"""
     need(manifest['actions'] and manifest['actions'][0]['kind'] == 'baseline', 'FRESH_BASELINE_ACTION_REQUIRED')
     session = session_ready(session, write=any(not action['read_only'] for action in manifest['actions']))
+    streaming = manifest.get('transport') in ('sftp', 'resume')
+    if streaming:
+        state = document(session / 'server-session-state.json')
+        need(state.get('sftp_adapter_sha256') == manifest['tools']['deploy/deployment_sftp.py'],
+             'SESSION_SFTP_UNAVAILABLE')
     approved_path = session / 'approved-actions.json'
     original = read(approved_path, 65536)
     approved = document(approved_path)
     for name, item in approved.items():
         need(isinstance(name, str) and isinstance(item, dict)
              and set(item) == {'file', 'sha256', 'read_only'}, 'SESSION_MANIFEST_FORMAT')
-    results = []
+    results = [] if completed is None else completed
     active_raw = None
     try:
         for action in manifest['actions']:
@@ -113,6 +137,10 @@ def execute(bundle, manifest, session, timeout):
             queued_at = time.time()
             queue_job(session, action)
             result = collect(session, action, manifest['plan_sha256'], queued_at, timeout)
+            if action['kind'] == 'stream':
+                plan = document(bundle / 'source-plan.json')
+                need(result['offset'] + result['sent_bytes'] == plan['tarball_bytes']
+                     and (manifest['transport'] == 'resume' or not result['offset']), 'STREAM_BYTE_COUNT')
             results.append(result)
             need(read(approved_path, 65536) == active_raw, 'SESSION_MANIFEST_CHANGED')
             atomic_manifest(approved_path, original)

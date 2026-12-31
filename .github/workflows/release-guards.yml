@@ -135,6 +135,8 @@ jobs:
         run: python -B -m unittest discover -s tools/repo-guard -p "test_*.py" -v
       - name: Test CI execution and skip policy
         run: python -B -m unittest discover -s tools/ci -p "test_*.py" -v
+      - name: Test engineering tools offline
+        run: python -B -m unittest discover -s tools/engineering -p "test_*.py" -v
       - name: Test codex-sync Python bridge
         run: python -B tools/ci/run_checks.py codex --output-dir "${{ runner.temp }}/codex-contract" --temp-root "${{ runner.temp }}/yt"
       - name: Preserve Codex evidence

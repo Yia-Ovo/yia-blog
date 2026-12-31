@@ -147,6 +147,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy/build-release.ps1 `
    - 合并保留上一版本的 `public/assets`（兼容未刷新旧页面），并确认合并后 `index.html` 字节未变；
    - 原子替换 `/srv/yia-blog/current` 软链并 `systemctl restart yia-blog.service`。
 
+<a id="sftp-v2"></a>
+#### SFTP 整包传输与显式续传
+
+默认 `queue` 兼容原有助手。使用 `sftp` 时，基线、备份、持锁传输与切换共四个队列动作。归档字节经过独立 SFTP 通道，脚本和回执仍走原受控队列。新旧工具哈希不同，旧 bundle 不可混用。离线渲染示例：
+
+```powershell
+python -B deploy/deployment_cli.py deploy --run-dir $run --plan $plan --transport sftp --output-dir $freshBundle
+python -B deploy/deployment_cli.py deploy --run-dir $run --plan $plan --transport resume --output-dir $newResumeBundle
+```
+
+第二条仅用于确认中断且仍有部分文件时，必须保留首次执行证据。使用同一份未过期计划、新输出目录并重新审阅，复核原备份回执。绝不自动续传或回退另一种传输方式。已完成归档、计划漂移或回执失效时停止，先核对服务器状态。独立回滚继续使用原队列。
+
+**登录助手接入。** [delivery_session.py](delivery_session.py) 按本机固定的文件 SHA 加载私有登录助手，保留原有主机密钥、认证、白名单和脚本 SHA 核对。原助手不写入仓库。发布会话将适配器指纹写入 ready 状态，stream 动作使用同一 SSHClient 的 SFTP 通道。未接入的旧助手继续使用 queue。
+
+两条路径共用原有结果大小、只读标记、job 身份、脚本哈希与会话回执核对。适配器只复用已认证的 Paramiko SSHClient。远端需 Python 3、Linux flock、同一文件系统的暂存目录与归档目录。控制通道持锁，重新检查基线和备份，返回暂存长度和前缀 SHA。客户端校验前缀后以 256 KiB 块流水写入，关闭通道并核实长度和本机 SHA 后通知远端。远端重新核对基线、备份及整包 SHA，刷盘后以不覆盖方式发布归档。目标存在、链接异常、字节不符、超时均停止。回执增加 `offset`、`sent_bytes` 和 `elapsed_ms`。确认归档不代表服务已切换。
+
+执行依旧需要单独授权、`--execute`、已审阅 `--bundle-dir`、已登录 `--session-dir` 和渲染时完全一致的 `--transport`。传输会占用共用锁，适配器默认时限 420 秒，远程等待确认最多 600 秒。失联后先查原始回执和实际远端状态，不凭本地超时断定失败或自动重发。会话结束仍按 5.1 关闭。
+
 ### 5.3 切换后三级本地冒烟与自动回滚
 切换重启后在**释放发布锁前**完成本地验证：
 1. **进程与指纹**：`yia-blog.service` 处于 `active (running)`，且 `/proc/<MainPID>/exe` 指向新 release 二进制且 SHA-256 一致；
@@ -219,3 +237,95 @@ Ubuntu 的 `test_backup.py`、`test_nginx_preflight.py` 和 `test_nginx_rate_lim
 - **配置只读预检**：在 `blog-server/` 内运行 `go run ./cmd/devcheck -config-only -json -config <配置路径>`，只检查生产监听、pprof、连接字段、JWT、CORS、时长和扩展模型配置，不连接数据库/Redis/模型或创建日志目录，不打印配置值和密钥。正常 `devcheck` 仍保留原有只读连接冒烟，两种模式结果分别说明。
 - **远程治理与 PR 协作**：`main` 通过 PR 合并，必须通过第 7.1 节全部 9 项检查并基于最新主分支验证；个人仓库不要求额外审批人，保留防删除、防强推和无 bypass。规则须由有权限账号配置并回读确认，必需检查绑定真实 GitHub Actions 来源和精确检查名称。本机安装工具、新增 workflow 和旧提交绿灯不能替代当前提交的远程回执；任务分支的提交、推送和合并遵守用户当前授权范围。
 - **M 系列业务修复**：记忆保存、隔离、原文检索及恢复另立任务，工程 CI 扩面和等价拆分不改变其业务规则或存储格式。
+
+## 8. 本机持续交付
+
+入口为 [delivery.py](delivery.py)。仅由本机显式发起，GitHub Actions 继续负责九项检查。合并 main 不会启动 CDN 上传或服务器切换。每次运行保存在仓库内 `.review-commit-prep/delivery/<run>/`，包含原始日志和分步回执。不要把这些目录上传到公开仓库。
+
+### 8.1 检查影响范围
+
+```powershell
+python -B deploy/delivery.py inspect
+python -B deploy/delivery.py inspect --base $lastDeployedCommit
+```
+
+省略基线仅分析当前工作区相对 HEAD 的差异。发布时传入最后一次实际部署的完整提交 SHA，必须在本地历史中且是 HEAD 的祖先。浅克隆缺少该提交时先补齐历史。工具同时统计已提交、暂存、未暂存和未跟踪的公开文件。重命名按旧路径及新路径分别判断。工程、文档、CI 改动返回 no_deployment，应用改动返回 candidate，迁移、配置、语录服务、独立客户端和未知范围进入 manual_review。人工复核项走本指南原有流程。
+
+### 8.2 生成交付包
+
+准备干净的 main、已登录的 Wrangler、可用的 gh（公开仓库也可指定 `--public` 匿名读取）、前端锁定依赖、Node、PowerShell 7、Python 3.11+、Go 和已有模块缓存。核对 GitHub 仓库和目标提交。此步骤会向公网发布静态文件，须取得单独授权。
+
+```powershell
+python -B deploy/delivery.py prepare --run $runId --base $lastDeployedCommit --repo $ownerRepo --ci-run $runNumber --attempt 1 --module-cache $moduleCache --publish-cdn
+```
+
+省略 `--ci-run` 时按当前 main 提交查找唯一的 release-guards.yml push 运行。指定时使用 Actions URL 的数字 run ID，重跑须指定正确的 `--attempt`。两种方式都在构建前和上传前复核远端 main、工作流路径、同一 run 和 attempt 及九项检查，分别保存 `ci.json` 和 `ci-before-upload.json`。构建期间 main 前进或 CI 重跑时停止，不上传。暂存区和工作区分别检查，即使两处差异相互抵消也会阻止构建。
+
+只接受 `Yia-Ovo/yia-blog`。两个 CI 回执分别记录九项任务的名称、ID、SHA、run ID、attempt、GitHub Actions 应用 ID、状态和结论。逐项交叉核对 attempt 的 jobs 与 check-runs，重跑部分任务、混入旧 attempt、来源不符或两次证据不一致时停止。
+
+前端只构建一次。对照构建证明、测试证据和清单，核对待上传目录的完整路径集合、类型、长度和 SHA-256。拒绝多余目录、链接、硬链接及内容变化。Wrangler 只读取独立快照，上传前复核原目录与快照，上传后复核快照，再逐文件验收唯一固定域。打包后及载入审批材料时，核对归档 SHA、包内提交、空的源码状态、CI 证据、固定域及本轮前端、入口、CDN 和后端证明摘要。缺少新证据的旧自动化运行不能直接沿用。输出 prepare.json 和本地 release-notes.txt。发布说明来自提交标题，分享前人工复核。此时生产服务仍未切换。
+
+### 8.3 已有独立会话的兼容流程
+
+按第 5 节由已有登录助手获取新鲜基线，按 deployment_plan.py 生成严格计划，绑定 prepare.json 指向的归档。助手登录和计划准备仍独立进行。先离线渲染，核对计划、目标与脚本。仅在用户授权该包和清单上线后才运行 execute，两个审批值须来自已审阅的 render.json。
+
+```powershell
+python -B deploy/delivery.py render --run $runId --plan $absolutePlan
+python -B deploy/delivery.py execute --run $runId --plan $absolutePlan --session $sessionDir --approve-sha $archiveSha --approve-manifest $manifestSha --playwright $playwrightModule --browser $browserExecutable
+```
+
+默认走现有队列，已接入适配器后可在两步同时指定 `--transport sftp`。独立续传和回滚遵照第 5 节。登录结束后关闭助手。工具不会自动重试或覆盖失败。出现 started 但未生成成功回执时先读分步日志和远端状态。若已有 activated.json 而没有成功的 execute.json，服务已切换，公网验收尚未确认，禁止盲目重复部署。切换阶段的健康检查失败由原受控脚本执行回退，公网性能验收失败单独记录。
+
+### 8.4 在本机监听 main
+
+[delivery_watch.py](delivery_watch.py) 在当前终端轮询，Ctrl+C 停止。不会注册计划任务、拉取远端代码、切换分支或自动更新上线基线。没有启动监听器时，推送只运行原有 CI。默认通过已登录的 gh 读取 GitHub；公开仓库可追加 `--public`，直接匿名请求 GitHub API。默认间隔 300 秒。省略 `--watch` 时只检查一次，待运行返回 2，CI 阻断返回 1。
+
+```powershell
+python -B deploy/delivery_watch.py --repo $ownerRepo --base $lastDeployedCommit --watch
+```
+
+按仓库、已上线基线、main SHA、run ID 和 attempt 去重，在 `.review-commit-prep/delivery/events/` 保存建议。只接受 main 的指定工作流 push 事件，按本次 attempt 逐项检查九个任务。比较结果为空、达到 300 个文件上限、基线不在祖先链或触及特殊模块时转人工核对。事件文件不能替代发布前的本地差异和远端 CI 复核。网络错误或身份异常会停止本次运行，默认不自动重试。
+
+如已明确批准某个完整提交的 CDN 上传，可使用一次性命令。当前远端还在已上线基线时等待，目标提交出现且 CI 通过后才启动第 8.2 节流程。远端出现其他提交、本地 main 未同步或工作区有改动都会停止。不要在开发分支运行，也不要预授权未来未知提交。
+
+```powershell
+python -B deploy/delivery_watch.py --repo $ownerRepo --base $lastDeployedCommit --watch --prepare-head $approvedCommit --publish-cdn --module-cache $moduleCache --run $runId
+```
+
+### 8.5 从只读登录到人工审批
+
+以下流程替代 8.3 的手工计划和会话。只在授权连接目标机后运行。登录助手来自本机可信的 server-login.py，必须先独立审阅脚本、依赖、目标主机和可信主机密钥。默认从已忽略的 `.private/delivery-helper.json` 读取 path 和 sha256 两个字段。也可显式指定 `--helper` 绝对路径和 `--helper-sha`。文件发生变化时停止，重新审阅后再固定新指纹。不要传入账户密码、令牌或登录页链接。
+
+```powershell
+python -B deploy/delivery.py login --run $runId
+```
+
+终端 A 启动仅监听 127.0.0.1 的登录页，有效 10 分钟。登录成功后关闭页面监听，通过同一 SSH 会话只读核对 current、进程、服务、磁盘和受保护文件。依赖目标机已有的 yia-blog、mysql、redis-server、nginx 服务和 /etc/yia-blog 下的 Nginx 配置。配置特征只返回布尔值，不能证明运行中配置与文件完全一致。自动核验本地归档证明，生成 plan.json、reviewed/ 和 render.json，输出目标版本、Nginx 特征、两项 SHA 和有效期。在此等待期间不执行备份、传输或切换。
+
+检查目标机、旧版与新版、配置特征、计划和渲染脚本。只读探测与持锁复核使用相同的可选配置范围，包括语录服务单元、`quote-service.env`、`92-quote-provider.conf` 和三份 Nginx 配置。文件存在时必须声明指纹，新增、缺失或变化都会阻止继续。此检查不负责重启语录服务。
+
+若不批准，在当前运行目录的 session 下创建空的 STOP-SERVER-SESSION，检查 server-session-state.json 为 closed。基线有效期 30 分钟。超时、不匹配或会话中断时保留原记录，先核查实际状态。
+
+仅经用户批准后在终端 B 使用同一个运行编号和已核对的两个完整 SHA。不要自动把未审阅的输出接到 execute。省略 plan 和 session 时绑定本次登录生成的计划和会话，使用 SFTP。未确认、指纹不符、计划内容变化或浏览器路径缺失均不能启动切换。
+
+```powershell
+python -B deploy/delivery.py execute --run $runId --approve-sha $archiveSha --approve-manifest $manifestSha --playwright $playwrightModule --browser $browserExecutable
+```
+
+会话仅接受本次审阅清单中的精确任务及顺序。完成或失败后关闭连接并复核 closed。线上浏览器验收与服务激活分别记录，按 8.3 处理异常。下次监听的基线需人工核对实际已上线的提交，不能用最新推送代替。
+
+### 8.6 内置会话被拒或传输中断后的人工恢复
+
+审批、计划、运行环境等预检失败只记录独立的 `preflight-rejected-*.json`，不消耗执行标记。内置会话会请求关闭并核验 closed 和未认证状态。独立外部会话由其所有者关闭。并发执行者不能接管已有锁。遇到未释放的锁、缺失的回执、已排入切换任务或状态不明时停止并人工核查。
+
+只有原计划未过期，且原会话已关闭、预检被拒而未入队，或前两步已成功且第三步有可核对的中断证据时，才可在**重新取得连接许可**后另开尝试。首次来源是 `initial`，以后使用上次的尝试编号。新编号须唯一。新会话只读复核基线和原计划，续传还要核对目标不存在、备份成功回执、部分文件长度和前缀。不会延长原 30 分钟时限。
+
+```powershell
+python -B deploy/delivery.py login --run $runId --recover-from initial --attempt-id retry-1
+```
+
+在 `attempts/retry-1/` 审阅全新清单与脚本。确认归档 SHA、清单 SHA、传输方式及剩余有效期。以下命令仅在取得本次独立执行批准后使用。续传模式在共用锁内复核原备份，不再次备份，只发送余量。失败保留原始证据，禁止自动重试、自动换传输方式或复用旧审批。
+
+```powershell
+python -B deploy/delivery.py execute --run $runId --attempt-id retry-1 --approve-sha $archiveSha --approve-manifest $newManifestSha --playwright $playwrightModule --browser $browserExecutable
+```
