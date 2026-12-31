@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import importlib.util
+import io
 import json
 from multiprocessing import AuthenticationError, connection
 import os
@@ -16,8 +17,9 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 
 SCRIPT = Path(__file__).resolve()
@@ -53,6 +55,21 @@ def emit(packet):
     sys.stdout.buffer.flush()
 
 
+def stop_fixture_child(child):
+    """仅清理异常中断的 initialize 已启动 child，正常退出仍由 Job 负责。"""
+    try:
+        if child.poll() is not None:
+            return
+        child.terminate()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def fake_backend(folder):
     state_path = folder / 'backend-state.json'
     state = {'pid': os.getpid(), 'child_pid': 0, 'initialize_calls': 0, 'initialized_calls': 0,
@@ -71,12 +88,21 @@ def fake_backend(folder):
                 emit({'id': original, 'result': {'approvalObserved': True}})
         elif method == 'initialize':
             state['initialize_calls'] += 1
+            child = None
             if not state['child_pid']:
                 # 初始化在 Job 绑定后才到达；子进程自动继承这个真实 Job。
                 child = subprocess.Popen(helper_command('child', folder), stdin=subprocess.DEVNULL,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
                 state['child_pid'] = child.pid
-            emit({'id': identity, 'result': {'userAgent': 'isolated-native-backend', 'nativePid': os.getpid()}})
+            try:
+                # child_pid 必须在 initialize 成功响应前可靠落盘。
+                proxy.atomic_json(state_path, state)
+                emit({'id': identity, 'result': {'userAgent': 'isolated-native-backend', 'nativePid': os.getpid()}})
+            except BaseException:
+                if child is not None:
+                    stop_fixture_child(child)
+                raise
+            continue
         elif method == 'initialized':
             state['initialized_calls'] += 1
         elif method == 'thread/resume':
@@ -367,6 +393,148 @@ class NativeFixtureStateTests(unittest.TestCase):
         with patch.object(Path, 'read_text', return_value='{'):
             with self.assertRaises(json.JSONDecodeError):
                 self.fixture.state()
+
+
+class _SharingViolation(PermissionError):
+    winerror = 32
+
+
+class _NonSharingDenied(PermissionError):
+    winerror = 3
+
+
+class AtomicJsonTests(unittest.TestCase):
+    def test_transient_windows_sharing_conflict_retries_then_publishes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'state.json'
+            target.write_text('{"child_pid": 0}', encoding='utf-8')
+            original_replace = os.replace
+            calls = []
+
+            def replace(source, destination):
+                calls.append((source, destination))
+                if len(calls) == 1:
+                    raise _SharingViolation(13, 'simulated sharing violation')
+                return original_replace(source, destination)
+
+            with patch.object(os, 'replace', side_effect=replace) as replace_mock, patch.object(time, 'sleep') as sleep:
+                proxy.atomic_json(target, {'child_pid': 17})
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'child_pid': 17})
+            self.assertFalse(target.with_suffix('.tmp').exists())
+            self.assertEqual(replace_mock.call_count, 2)
+            sleep.assert_called_once_with(0.025)
+
+    def test_persistent_windows_sharing_conflict_preserves_error_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'state.json'
+            target.write_text('{"child_pid": 0}', encoding='utf-8')
+            error = _SharingViolation(13, 'persistent sharing violation')
+
+            def deny(_source, _destination):
+                raise error
+
+            with patch.object(os, 'replace', side_effect=deny) as replace_mock, patch.object(time, 'sleep') as sleep:
+                with self.assertRaises(PermissionError) as raised:
+                    proxy.atomic_json(target, {'child_pid': 17})
+            self.assertIs(raised.exception, error)
+            self.assertEqual(replace_mock.call_count, 8)
+            self.assertEqual(sleep.call_args_list, [call(0.025)] * 7)
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'child_pid': 0})
+            self.assertFalse(target.with_suffix('.tmp').exists())
+
+    def test_non_sharing_permission_error_is_not_retried(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'state.json'
+            target.write_text('{"child_pid": 0}', encoding='utf-8')
+            error = _NonSharingDenied(13, 'permission denied')
+
+            def deny(_source, _destination):
+                raise error
+
+            with patch.object(os, 'replace', side_effect=deny) as replace_mock, patch.object(time, 'sleep') as sleep:
+                with self.assertRaises(PermissionError) as raised:
+                    proxy.atomic_json(target, {'child_pid': 17})
+            self.assertIs(raised.exception, error)
+            self.assertEqual(replace_mock.call_count, 1)
+            sleep.assert_not_called()
+            self.assertFalse(target.with_suffix('.tmp').exists())
+
+    def test_held_target_file_fails_clearly_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'state.json'
+            target.write_text('{"child_pid": 0}', encoding='utf-8')
+            if os.name == 'nt':
+                with target.open('r', encoding='utf-8'):
+                    with patch.object(time, 'sleep'):
+                        with self.assertRaises(PermissionError) as raised:
+                            proxy.atomic_json(target, {'child_pid': 17})
+                self.assertIn(getattr(raised.exception, 'winerror', None), (5, 32))
+            else:
+                error = _SharingViolation(13, 'simulated occupied target')
+
+                def deny(_source, _destination):
+                    raise error
+
+                with patch.object(os, 'replace', side_effect=deny), patch.object(time, 'sleep'):
+                    with self.assertRaises(PermissionError) as raised:
+                        proxy.atomic_json(target, {'child_pid': 17})
+                self.assertIs(raised.exception, error)
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'child_pid': 0})
+            self.assertFalse(target.with_suffix('.tmp').exists())
+
+
+class FakeBackendStateTests(unittest.TestCase):
+    @staticmethod
+    def initialize_stdin():
+        packet = proxy.encode_frame({'id': 7, 'method': 'initialize', 'params': {}})
+        return types.SimpleNamespace(buffer=io.BytesIO(packet + b'\n'))
+
+    def test_initialize_response_waits_for_child_pid_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            state_path = folder / 'backend-state.json'
+            child = Mock()
+            child.pid = 4242
+            observed = []
+
+            def capture(packet):
+                if packet.get('id') == 7:
+                    observed.append(json.loads(state_path.read_text(encoding='utf-8'))['child_pid'])
+
+            with patch.object(sys, 'stdin', self.initialize_stdin()), patch.object(subprocess, 'Popen', return_value=child) as spawn, patch.dict(globals(), {'emit': capture}):
+                self.assertEqual(fake_backend(folder), 0)
+            self.assertEqual(observed, [4242])
+            self.assertEqual(spawn.call_count, 1)
+            child.terminate.assert_not_called()
+            self.assertFalse(state_path.with_suffix('.tmp').exists())
+
+    def test_failed_initialize_publication_terminates_new_child_and_preserves_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            child = Mock()
+            child.pid = 4242
+            child.poll.return_value = None
+            child.wait.return_value = 0
+            error = _SharingViolation(13, 'persistent sharing violation')
+            real_write = proxy.atomic_json
+            writes = []
+
+            def write_state(path, state):
+                writes.append(Path(path))
+                if len(writes) == 2:
+                    raise error
+                return real_write(path, state)
+
+            emitted = []
+            with patch.object(sys, 'stdin', self.initialize_stdin()), patch.object(subprocess, 'Popen', return_value=child), patch.object(proxy, 'atomic_json', side_effect=write_state), patch.dict(globals(), {'emit': emitted.append}):
+                with self.assertRaises(PermissionError) as raised:
+                    fake_backend(folder)
+            self.assertIs(raised.exception, error)
+            self.assertEqual(emitted, [])
+            self.assertEqual(len(writes), 2)
+            child.terminate.assert_called_once()
+            child.wait.assert_called_once_with(timeout=3)
+            self.assertFalse((folder / 'backend-state.json').with_suffix('.tmp').exists())
 
 
 @unittest.skipUnless(os.name == 'nt', 'Windows native IPC and process Job integration')
