@@ -1,0 +1,42 @@
+{
+  "schema": "yia.engineering.change-approval/v1",
+  "change_id": "V2.0-A-0001",
+  "classification": "A",
+  "target_plan": "V2.0 补丁",
+  "architecture_proposal_sha256": null,
+  "sensitive_path_approvals": [
+    "tools/repo-guard/check_secrets.py",
+    "tools/repo-guard/test_check_secrets.py"
+  ],
+  "title": "工程 V2.0 密钥守卫必要安全修复",
+  "proposer": "Yia-Ovo",
+  "pr": null,
+  "base_commit": "8c8b73111afbc70950cf1e5b766d1f435d5cc836",
+  "allowed_paths": [
+    "tools/repo-guard/check_secrets.py",
+    "tools/repo-guard/test_check_secrets.py"
+  ],
+  "out_of_scope": [
+    "依赖及锁文件",
+    "钩子、工作流、仓库规则和其他守卫",
+    "业务代码、生产配置及数据迁移",
+    "其他未提交改动"
+  ],
+  "evidence_sha256": [
+    "a738ab8b70e24a9dcc1377ed80819d715975f0bf874fa97fbd1fc2719bf70211",
+    "355ed3936eb98ef2323759fc7ee080aca1b89ce680b222783bc05e4c57ffe504",
+    "2fc36946534e1bc2095f3a4aabc721bc6bbf1339646f8e7ce1c174589538a186"
+  ],
+  "scope_approval": {
+    "approver": "Yia-Ovo",
+    "approved_at": "2027-01-01T15:24:05Z",
+    "reference": "https://github.com/Yia-Ovo/yia-blog/issues/9#issue-7431967619",
+    "source_type": "github_issue",
+    "source_id": "7431967619",
+    "source_created_at": "2027-01-01T15:24:05Z",
+    "source_updated_at": "2027-01-01T15:24:05Z",
+    "source_body": "## V2.0-A-0001 · 工程 V2.0 密钥守卫必要安全修复\n\n我批准以下 A 类修复的范围及两项敏感文件的修改范围。目标是保证严格检测覆盖每个匹配，并使暂存扫描结果对应同一份候选内容。\n\n评审基线为 Yia-Ovo/yia-blog 的 main 提交 `8c8b73111afbc70950cf1e5b766d1f435d5cc836`，Tree 为 `6b93cae0a1a121708b75a61be27293350f6cd273`。实现须基于已合入独立批准记录的最新 main。基线发生其他变化时先复核差异，超出范围须重新批准。\n\n### 允许修改的完整清单\n\n- `tools/repo-guard/check_secrets.py`，仅限 G1–G3 检测逻辑、必要的输入读取及脱敏诊断。\n- `tools/repo-guard/test_check_secrets.py`，仅限相应的合成样例和隔离 Git 回归测试。\n\n### 行为及验收\n\n1. G1 逐项检查严格规则的全部匹配。通用占位判断不得削弱严格检测。\n2. G2 用一致的 Git 索引快照确定待查路径和文件内容。读取失败、快照漂移或无法确认候选身份时停止并返回失败。不得更改用户暂存内容。\n3. G3 取消行内自行豁免，不新增例外。测试仅用合成材料，诊断不输出敏感原文。\n4. 保持既有调用接口和门禁强度。覆盖多匹配、例外边界、部分暂存、文件变更和异常读取。保留既有回归，执行结构、密钥、差异及完整九项 CI 核验。失败时停止，回退另行审批。\n\n本次不涉及依赖、锁文件、钩子、工作流、仓库规则、其他守卫、业务代码、生产配置或数据迁移。不得携带其他未提交改动。\n\n批准记录须单独登记到 `docs/engineering/release/approvals/V2.0-A-0001.json`，与实现分开审查。本意见只确认变更范围，不授权代理发布消息、提交、推送、创建 PR、合并、部署或回滚。实现前须完成登记并另获执行许可。\n",
+    "source_body_sha256": "cdfe67e2f9c12945a7bf24f1e14db48d6354eb0d743f498ea471880ce64979eb"
+  },
+  "merge_approval": null
+}
